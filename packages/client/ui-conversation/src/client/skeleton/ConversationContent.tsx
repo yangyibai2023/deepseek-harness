@@ -129,6 +129,14 @@ export function ConversationContent(props: ConversationContentProps) {
     const el = event.currentTarget
     const squeeze = Math.min(1, Math.max(0, el.scrollTop / 24))
     el.style.setProperty('--hl-squeeze', squeeze.toFixed(4))
+    /* O147（1129 用户：「logo 和高能实验室还是会被挡住一点点，把被挡住的内容
+     * 往上挪」）：品牌层用 **transform 上移**跟随滚动，而不是让它被
+     * overflow:auto 从顶部裁掉——裁剪会切掉 logo 上沿（实测 scrollTop=29 时
+     * logo top=12 已被栈顶 153 裁掉 141px）。上移量 = scrollTop 的 1:1 平移，
+     * 视觉等价"整体滑走"但内容完整。上限 = 品牌层自身高度（滚过就全消失）。 */
+    /* O147：品牌层**不参与滚动**——它是栈的 sticky 首元素（CSS 里定）。
+     * 这里不再做 JS 位移（试过 transform 与负 margin，都会与 overflow 裁剪
+     * 打架：视觉上移但盒仍在原位 → 顶部被切 25~37px）。 */
   }, [])
 
   /* O144（2026-11-29 用户：「只有鼠标在输入框上才能滑动，整页都该能滑，
@@ -367,6 +375,7 @@ export function ConversationContent(props: ConversationContentProps) {
     /* O144：--hl-squeeze 一并归零——否则 scrollTop 被重置后折叠态残留
      * （实测 st=0 但 squeeze=1.000、卡片停在 84px 折叠高）。 */
     el.style.removeProperty('--hl-squeeze')
+    // O147：品牌层不再由 JS 位移（见 onStackScroll 注释）。
   }, [phase])
 
   const composer = renderSlotChain(
