@@ -119,9 +119,16 @@ export function ConversationContent(props: ConversationContentProps) {
   // HeightLabVideoGrid）用 calc 消费它。品牌层不再收缩淡出（V32 的
   // --hl-collapse 已移除）——标题全程固定不动。
   const stackRef = useRef<HTMLDivElement | null>(null)
+  /* O138 两段式滚动（2026-11-29 用户拍板：不要同步出现，避免竞态）：
+   *   第一步：整体上滑——品牌层（logo 标题 + 横排标签）滚出视口，输入卡
+   *           随之升到栈顶并 pin 住（sticky top:0）；
+   *   第二步：输入框折叠——越过品牌层高度后，24px 行程把文字区从两行压
+   *           到一行（--hl-squeeze 0→1），分频执行不竞争 scrollTop。
+   * 品牌层高度用实测值（BRAND_SCROLL_PX）——与 CSS sticky 顶差值同源。 */
+  const BRAND_SCROLL_PX = 117
   const onStackScroll = useCallback((event: React.UIEvent<HTMLDivElement>): void => {
     const el = event.currentTarget
-    const squeeze = Math.min(1, Math.max(0, el.scrollTop / 24))
+    const squeeze = Math.min(1, Math.max(0, (el.scrollTop - BRAND_SCROLL_PX) / 24))
     el.style.setProperty('--hl-squeeze', squeeze.toFixed(4))
   }, [])
 

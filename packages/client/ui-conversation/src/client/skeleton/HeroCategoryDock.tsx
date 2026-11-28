@@ -252,7 +252,9 @@ export function HeroCategoryCards({ category, compact = false }: {
       display: 'grid', gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: 10,
       padding: '0 0 2px',
       width: 'min(var(--dsh-composer-card-max-width, 100%), calc(100% - 32px))',
-      margin: '56px auto 0',
+      /* O138：压缩态（2 列×4 排）上间距收紧 56→18——为第 4 排腾出空间；
+       * 完整态保持 56（用户已验收的形态不动）。 */
+      margin: compact ? '18px auto 0' : '56px auto 0',
     }}>
       {items.map((item, index) => {
         /* 2026-11-28（用户六次修正，参考截图②）：横条卡——左侧文字为主，
@@ -264,7 +266,9 @@ export function HeroCategoryCards({ category, compact = false }: {
             type="button"
             onClick={() => { openTemplatePanel(item) }}
             style={{
-              height: 76, border: 'none', borderRadius: 14,
+              /* O138：压缩态（2 列×4 排）卡高 76→64——4 排共省 48px，
+               * 让第 4 排与下边缘留出边距；完整态保持 76。 */
+              height: compact ? 64 : 76, border: 'none', borderRadius: 14,
               /* O134（2026-11-28 用户拍板）：模板卡底色与全页灰统一
                * （--dsw-specific-sidebar-fill，同胶囊/托盘/侧栏）。 */
               background: 'var(--dsw-specific-sidebar-fill, #f9fafb)', cursor: 'pointer',
