@@ -256,14 +256,14 @@ export function ConversationContent(props: ConversationContentProps) {
         ?? (workspaces.phase === 'ready' || cwd === undefined || cwd === ''
           ? undefined
           : workspaceLabel(cwd)))
-  /* O134 十一轮澄清（2026-11-28）：用户「直接就是工作区」=只改**官方默认
-   * 工作区**的读法（「我的工作区」→「工作区」），不是静态文案——选了别的
-   * 工作区要显示真实名字（DSH 原生数据驱动，用户实测纠偏）。命名锚与
-   * ui-workspace default-workspace.ts 的官方默认名匹配同源。 */
-  const nativeChipTitle = storedChipTitle === undefined
+  /* O156（2026-11-29 用户确认选 1「显示真实名字」）：**删除别名映射**——
+   * O134 十一轮曾把 provision 默认名「我的工作区」映射显示为「工作区」，
+   * 造成「同一工作区两处两个名字」（侧栏「我的工作区」/ chip「工作区」）。
+   * 现在纯 DSH 原生数据驱动：workspaceDisplayTitle 产出什么就显示什么
+   * （「我的工作区」显示「我的工作区」，其他工作区显示其真名）。 */
+  const chipTitle = storedChipTitle === undefined
     ? undefined
     : workspaceDisplayTitle(storedChipTitle, t('workspace.defaultName'))
-  const chipTitle = nativeChipTitle === '我的工作区' ? '工作区' : nativeChipTitle
 
   // The placeholder chip ("Choose workspace") and the Workspace-trigger input travel
   // together: no workspace picked yet (cold start, no session at all), or a
@@ -280,10 +280,8 @@ export function ConversationContent(props: ConversationContentProps) {
     <div className={css.heroWorkspaceRow}>
       <WorkspaceChip
         buttonRef={pickerAnchor}
-        /* O134（2026-11-28 用户拍板）：「改名不叫我的工作区了，直接就是
-         * 工作区」——选中后 chip 显示静态「工作区」（不再回显数据驱动的
-         * 工作区名）；未选时仍走 placeholder「选择工作区」。chipTitle 仍
-         * 参与 inert 判定（下方），语义不变。 */
+        /* O156：显示**真实工作区名**（DSH 原生数据驱动）；未选时走
+         * placeholder「选择工作区」。 */
         label={chipTitle}
         menuOpen={pickerOpen}
         onClick={() => { setPickerOpen(open => !open) }}
