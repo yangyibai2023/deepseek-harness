@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
-import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
+import { MessageId } from '@deepseek-ai/dsh-llm'
+import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -100,8 +101,8 @@ describe('O157 shared-conversation claim repro (real v4 jsonl.zstd)', () => {
       await handle.read()
       /* 追加一条新消息不抛 —— 对应「点开能聊」，而不只是「能看到」。 */
       await handle.append([{
-        type: 'user/message', seq: 6, time: 7, surfaceOp: 'append',
-        data: { id: 'q2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续聊' }] },
+        type: 'user/message', seq: SessionSeq(6), time: 7, surfaceOp: 'append',
+        data: { id: MessageId('q2'), role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续聊' }] },
       }])
     } finally {
       await handle.close()
