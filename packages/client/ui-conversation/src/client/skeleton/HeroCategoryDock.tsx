@@ -257,7 +257,7 @@ export function HeroCategoryCards({ category, compact = false }: {
        * 低对比灰，18px 在视觉上糊成一片；32px 才读得出"两层分开"。
        * 完整态保持 56（用户已验收形态不动）。 */
       margin: compact ? '32px auto 0' : '56px auto 0',
-    }}>
+    }} data-hl-template-grid>
       {items.map((item, index) => {
         /* 2026-11-28（用户六次修正，参考截图②）：横条卡——左侧文字为主，
          * 右侧 2 张同类目封面错落叠放（纯装饰，突出文字）。 */
