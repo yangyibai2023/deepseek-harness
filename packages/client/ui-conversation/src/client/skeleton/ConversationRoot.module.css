@@ -1235,12 +1235,19 @@
      会同步回退 scrollTop（实测 130→71），collapse 永远到不了 1——
      收缩驱动必须独占 scrollTop，锚定在此容器内禁用。 */
   overflow-anchor: none;
-  /* O154（1129 用户：「滑到最上面之后再滑不要有任何反应，一有反应就抖动」）：
-   * contain = 越界滚动不传给父级、不触发自身橡皮筋——防顶/底抖动的 CSS 双保险
-   * （JS 侧另有 wheel 边界判断）。**必须 !important**：文件上方 1152-1155 行有
-   * 全局 `[class*='tableWrap']{overscroll-behavior-y:auto !important}`（genui
-   * 修复），优先级更高，否则这里被覆盖（实测 computed=none 实锤）。 */
+  /* O154/O156（1129 用户：「使劲往上一直滑还是抖动」二轮实测）：
+   * contain = 越界滚动不传给父级、不触发自身橡皮筋。**必须 !important**：文件
+   * 上方 1152-1155 行有全局 `[class*='tableWrap']{overscroll-behavior-y:auto
+   * !important}`（genui 修复）会覆盖（实测 computed=none 实锤）。
+   * ❌ 无效项（实测排除）：程序化滚动逐帧采样 40 帧**零回退**（6,12,…72,74.5
+   * 后恒定）→ 抖动不来自 JS scrollTop 逻辑；真机 WKWebView 才有，Chromium 无
+   * → 抖动源是 **WKWebView 原生惯性/橡皮筋**。 */
   overscroll-behavior: contain !important;
+  /* O156（WKWebView 专项）：老式 iOS 弹性滚动开关。macOS WKWebView 上该属性
+   * 已废弃但保留无害；真正的关键是 overscroll-behavior（上面）。
+   * 若真机仍抖，下一步试 `scroll-snap-type: y proximity` 或把折叠从 transform
+   * 改为 top（减少合成层与惯性节拍错位）。 */
+  -webkit-overflow-scrolling: auto;
 }
 .composerHero::-webkit-scrollbar {
   display: none;
