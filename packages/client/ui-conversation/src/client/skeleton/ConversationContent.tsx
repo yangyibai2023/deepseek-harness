@@ -131,6 +131,35 @@ export function ConversationContent(props: ConversationContentProps) {
     el.style.setProperty('--hl-squeeze', squeeze.toFixed(4))
   }, [])
 
+  /* O144（2026-11-29 用户：「只有鼠标在输入框上才能滑动，整页都该能滑，
+   * 体验太差」）：**全页滚轮接管**。
+   * 根因：滚动容器是 composerStack；滚轮只有在它身上才滚（鼠标在标题/卡片/
+   * 空白处时事件走别的祖先，栈收不到）。修法：window 级 wheel——目标不在
+   * 栈内时把 deltaY 转成栈的 scrollTop；排除带修饰键、栈本身不可滚、以及
+   * 目标处在可独立滚动元素内（编辑器/下拉）的情况，保持原生。 */
+  useEffect(() => {
+    if (!hero || replicationMode) return
+    const onWheel = (event: WheelEvent): void => {
+      const el = stackRef.current
+      if (el === null || event.ctrlKey || event.metaKey || event.altKey) return
+      if (el.scrollHeight <= el.clientHeight) return
+      const target = event.target
+      if (target instanceof Node && el.contains(target)) {
+        let node: HTMLElement | null = target instanceof HTMLElement ? target : null
+        while (node !== null && node !== el) {
+          const cs = getComputedStyle(node)
+          if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return
+          node = node.parentElement
+        }
+        return
+      }
+      el.scrollTop += event.deltaY
+      event.preventDefault()
+    }
+    window.addEventListener('wheel', onWheel, { passive: false })
+    return () => { window.removeEventListener('wheel', onWheel) }
+  }, [hero, replicationMode])
+
   // Publishes the two live measurements floating View chrome reads off the
   // scroll body: the seat's height as --dsh-composer-height, so controls clear
   // the composer as it grows, and the scrollport's own height as
@@ -281,7 +310,7 @@ export function ConversationContent(props: ConversationContentProps) {
     <div
       ref={stackRef}
       className={clsx(css.composerStack, hero && (replicationMode || moduleMode ? css.composerHeroReplication : css.composerHero))}
-      onScroll={hero && !replicationMode && !moduleMode ? onStackScroll : undefined}
+      onScroll={hero && !replicationMode ? onStackScroll : undefined}
     >
       {/* O140（2026-11-29 用户实测「第一排模板和标题被白色东西挡住，能不能去掉」）：
         * 全宽不透明 sticky 遮挡带（composerShield）**移除**——它诞生于 2026-10-21
@@ -333,6 +362,9 @@ export function ConversationContent(props: ConversationContentProps) {
     if (el === null) return
     el.scrollTop = 0
     el.style.removeProperty('--hl-collapse')
+    /* O144：--hl-squeeze 一并归零——否则 scrollTop 被重置后折叠态残留
+     * （实测 st=0 但 squeeze=1.000、卡片停在 84px 折叠高）。 */
+    el.style.removeProperty('--hl-squeeze')
   }, [phase])
 
   const composer = renderSlotChain(

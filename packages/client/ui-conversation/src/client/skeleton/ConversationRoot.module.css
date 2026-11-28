@@ -1172,6 +1172,16 @@
   flex: 1;
   justify-content: flex-start;
   padding-bottom: 14px;
+  /* O144：创作台打开（moduleMode）走这条样式，此前**无 overflow** → 栈
+   * 不可滚，滚轮落在任何位置都不生效（用户实测「只有输入框上能滑」）。
+   * 补 overflow + 定高。创作台态比 hero 矮（卡片 2 列×4 排更高），
+   * 故收得更多：100vh-330px 实测留下 ~24px 折叠行程。 */
+  height: calc(100vh - 146px);
+  max-height: calc(100vh - 146px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  overflow-anchor: none;
 }
 .composerHeroReplication > :last-child {
   margin-top: auto;
