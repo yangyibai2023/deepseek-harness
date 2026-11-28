@@ -1172,9 +1172,11 @@
   flex: 1;
   justify-content: flex-start;
   padding-bottom: 14px;
-  /* O146：创作台态同规则——max-height 卡到窗口底，内容决定实际高度。 */
+  /* O152（1129 用户：「logo+横排+输入框整体上移一下，把模板露出来」）：
+   * 不用负 margin（实测会触发布局异常/白屏），改为**压缩 seat 的上边距**让
+   * 整栈自然上移，同时放宽 max-height 容纳 8 卡（2 列×4 排）+ 允许滚动。 */
   height: auto;
-  max-height: calc(100dvh - 163px - 24px);
+  max-height: calc(100dvh - 96px);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
@@ -1199,6 +1201,11 @@
 .root[data-phase='hero'] .composerSeat {
   margin-top: calc(35vh - 129.5px);
   margin-bottom: 0;
+}
+/* O152（1129）：创作台打开时 seat 上边距收掉 56px——整栈自然上移，
+ * 给下面 8 张模板卡腾出空间（比负 margin 安全：不动栈自身定位）。 */
+.root[data-phase='hero'] .composerSeat:has([class*="composerHeroReplication"]) {
+  margin-top: calc(35vh - 185.5px);
 }
 .root[data-phase='hero'] .composerHero {
   /* O138（1129 用户实测「向上滑不动、第 4 排显示不全」）：此前 height=

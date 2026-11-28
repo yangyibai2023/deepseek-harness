@@ -158,7 +158,10 @@ export function HeroCategoryBar({ selected, onSelect, compact = false }: {
     <div style={{
       display: 'flex', justifyContent: 'center',
       width: 'min(var(--dsh-composer-card-max-width, 100%), calc(100% - 32px))',
-      margin: '0 auto',
+      /* O152（1129 用户：「整体折叠往上移动一下把模板露出来，间距压缩」）：
+       * 压缩态把横排条上方留白收掉（负 margin 吃掉 barStyle 的 14px），
+       * 为下面 8 张卡全排腾高度；完整态保持原样。 */
+      margin: compact ? '-14px auto 0' : '0 auto',
     }}>
       <div style={{ ...barStyle, width: '100%' }} role="tablist" aria-label="创作分类">
         {CATEGORIES.map(({ id, label, short, Art }) => {
@@ -256,14 +259,14 @@ export function HeroCategoryCards({ category, compact = false }: {
        * 一块儿了，需要分开」）：压缩态上间距 18→32——托盘灰与卡片浅灰同为
        * 低对比灰，18px 在视觉上糊成一片；32px 才读得出"两层分开"。
        * 完整态保持 56（用户已验收形态不动）。 */
-      margin: compact ? '32px auto 0' : '56px auto 0',
+      margin: compact ? '20px auto 0' : '56px auto 0',
       /* O151（1129 用户：「不要融合就行」）：压缩态模板区**自身可滚 + 限高**——
        * 外层栈滚动时它整体上移到"贴住托盘下方"为止，之后只剩它自己内滚，
        * 因此永远钻不到托盘底下（不靠 JS clamp，无回弹/抖动）。 */
-      /* O151：留出 24px 给外层栈（折叠行程），其余溢出由网格自滚消化。 */
-      ...(compact
-        ? { maxHeight: 'calc(100dvh - 396px)', overflowY: 'auto' as const, scrollbarWidth: 'none' as const }
-        : {}),
+      /* O152（1129 用户：「这样只能显示 3 排…只要能把整个页面排出来就很好」）：
+       * **去掉限高与内滚**——8 张卡必须自然排开（2 列×4 排）。空间由
+       * 「整体上移 + 压缩间距」在 CSS 里腾出（见 ConversationRoot 的
+       * .composerHeroReplication 压缩组），不再牺牲可见排数。 */
     }} data-hl-template-grid>
       {items.map((item, index) => {
         /* 2026-11-28（用户六次修正，参考截图②）：横条卡——左侧文字为主，

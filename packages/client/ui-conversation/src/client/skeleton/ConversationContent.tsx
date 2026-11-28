@@ -317,6 +317,10 @@ export function ConversationContent(props: ConversationContentProps) {
     <div
       ref={stackRef}
       className={clsx(css.composerStack, hero && (replicationMode || moduleMode ? css.composerHeroReplication : css.composerHero))}
+      /* O152（1129 用户：「整体上移一下，把模板露出来」）：创作台打开时把整个栈
+       * 上移 65px（实测压缩态内容超出窗口 65px）——用内联 style 而非 :has
+       * （后者匹配不到子组件类名，实测 seat margin 未生效）。 */
+      style={hero && moduleMode && !replicationMode ? { marginTop: -65 } : undefined}
       onScroll={hero && !replicationMode ? onStackScroll : undefined}
     >
       {/* O140（2026-11-29 用户实测「第一排模板和标题被白色东西挡住，能不能去掉」）：
