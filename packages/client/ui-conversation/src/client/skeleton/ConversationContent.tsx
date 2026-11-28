@@ -142,6 +142,8 @@ export function ConversationContent(props: ConversationContentProps) {
     const onWheel = (event: WheelEvent): void => {
       const el = stackRef.current
       if (el === null || event.ctrlKey || event.metaKey || event.altKey) return
+      // O146：栈不可滚时**不接管**——否则滚轮会落到外层把 hero 滚成会话态
+      // （实测：模板卡全消失、页面变聊天页）。
       if (el.scrollHeight <= el.clientHeight) return
       const target = event.target
       if (target instanceof Node && el.contains(target)) {
