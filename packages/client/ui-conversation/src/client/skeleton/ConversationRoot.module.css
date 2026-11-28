@@ -1348,6 +1348,9 @@
    * top = 品牌层实测高度 138 + 12。 */
   top: 150px;
   z-index: 2;
+  /* O153：折叠时输入卡整体上移（--hl-card-rise 由滚动进度驱动 0→29px），
+   * 吃掉与横排条之间 41px 的多余间距，只留一条 12px 的缝。 */
+  transform: translateY(calc(-1 * var(--hl-card-rise, 0px)));
   /* 停靠卡与分类行之间有 8px 栈 gap，滚动的封面会从这条缝里露出来
      （elementsFromPoint 实测封面成为最顶层）——用实心投影把缝补成连续
      不透明带；静止时缝里本就是页面底色，投影不可见。

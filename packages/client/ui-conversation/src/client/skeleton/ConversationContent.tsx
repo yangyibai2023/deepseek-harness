@@ -134,6 +134,13 @@ export function ConversationContent(props: ConversationContentProps) {
      * HeroCategoryDock），因此这里无需 clamp。 */
     const squeeze = Math.min(1, Math.max(0, el.scrollTop / 24))
     el.style.setProperty('--hl-squeeze', squeeze.toFixed(4))
+    /* O153（2026-11-29 用户：「折叠的同时输入框整体也要往上移动，它和横排按钮
+     * 还有很大距离（实测 41px），可以移到只剩一条缝，分两段式，交互要丝滑」）：
+     * 折叠进度 0→1 的同时，把输入卡**上移**（吃掉那 41px 间距，留 12px 缝）。
+     * 用 CSS 变量驱动（transform），与折叠同一平滑源；只写变量不写 scrollTop
+     * → 不回弹、不抖动。上限 = 41-12=29px，正好剩一条缝。 */
+    const CARD_RISE_MAX = 29
+    el.style.setProperty('--hl-card-rise', `${(squeeze * CARD_RISE_MAX).toFixed(1)}px`)
   }, [])
 
   /* O144（2026-11-29 用户：「只有鼠标在输入框上才能滑动，整页都该能滑，
@@ -377,6 +384,7 @@ export function ConversationContent(props: ConversationContentProps) {
      * （实测 st=0 但 squeeze=1.000、卡片停在 84px 折叠高）。 */
     el.style.removeProperty('--hl-squeeze')
     // O147：品牌层不再由 JS 位移（见 onStackScroll 注释）。
+    el.style.removeProperty('--hl-card-rise')
   }, [phase])
 
   const composer = renderSlotChain(
