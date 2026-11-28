@@ -1202,13 +1202,19 @@
    * 100vh-255px —— 它让栈底离窗口底还差 76px，形成一条白带并把第 4 排
    * 硬裁掉。改为 **flex:1 填满父容器剩余高度**（父级已到窗口底），大窗口
    * 静止即可看全 8 张卡；小窗口才产生滚动（两段式逻辑不变）。 */
-  flex: 1 1 auto;
-  min-height: 0;
+  /* O142：显式定高（不靠 flex 撑满）——否则内容 < 可视高时永远无溢出，
+   * 24px 折叠行程无从产生（实测 scrollable=0）。高度=窗口高减上下 chrome，
+   * 内容+垫片超出即产生 24px 行程，滑满恰好折叠完成。 */
+  /* O142 实测校准：100vh-130px → 可滑 54px（折叠 24px 完成后还有 30px 余量，
+   * 手感不"顶死"）。试过 -160px 只剩 2px（收太狠），-255px 时 141px（滚品牌层）。
+   * ⚠ 内容高度变化（卡片行数/间距）时需重新实测校准。 */
+  height: calc(100vh - 130px);
+  max-height: calc(100vh - 130px);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
   justify-content: flex-start;
-  padding-bottom: 16px;
+  padding-bottom: 0;
   /* 关闭滚动锚定：品牌包装层收缩会让内容变矮，浏览器为保持视觉锚点
      会同步回退 scrollTop（实测 130→71），collapse 永远到不了 1——
      收缩驱动必须独占 scrollTop，锚定在此容器内禁用。 */

@@ -119,16 +119,15 @@ export function ConversationContent(props: ConversationContentProps) {
   // HeightLabVideoGrid）用 calc 消费它。品牌层不再收缩淡出（V32 的
   // --hl-collapse 已移除）——标题全程固定不动。
   const stackRef = useRef<HTMLDivElement | null>(null)
-  /* O138 两段式滚动（2026-11-29 用户拍板：不要同步出现，避免竞态）：
-   *   第一步：整体上滑——品牌层（logo 标题 + 横排标签）滚出视口，输入卡
-   *           随之升到栈顶并 pin 住（sticky top:0）；
-   *   第二步：输入框折叠——越过品牌层高度后，24px 行程把文字区从两行压
-   *           到一行（--hl-squeeze 0→1），分频执行不竞争 scrollTop。
-   * 品牌层高度用实测值（BRAND_SCROLL_PX）——与 CSS sticky 顶差值同源。 */
-  const BRAND_SCROLL_PX = 117
+
+  /* O142（2026-11-29 用户拍板）：「可以不向上滑动，但要保留输入框折叠动效」——
+   * 滑动的前 24px 直接驱动输入框两行→一行折叠（--hl-squeeze 0→1），模板
+   * 随折叠一起上移，形成可见的动态反馈；继续滑（小窗口）时才轮到品牌层滚出。
+   * 24px = 文字区两行(52) → 一行(28) 的差值（对齐 2026-10-21 V44 原始设计）。
+   * CSS 侧保证栈恒有 ≥24px 可滑量（.composerHero padding-bottom 40px）。 */
   const onStackScroll = useCallback((event: React.UIEvent<HTMLDivElement>): void => {
     const el = event.currentTarget
-    const squeeze = Math.min(1, Math.max(0, (el.scrollTop - BRAND_SCROLL_PX) / 24))
+    const squeeze = Math.min(1, Math.max(0, el.scrollTop / 24))
     el.style.setProperty('--hl-squeeze', squeeze.toFixed(4))
   }, [])
 
@@ -317,6 +316,11 @@ export function ConversationContent(props: ConversationContentProps) {
         * moduleMode 且右栏未开（0.5.7 创作模式中间不放模板）→ 维持隐藏。 */}
       {hero && !replicationMode && (!moduleMode || rightbarOpen)
         && <HeroCategoryCards category={heroCategory} compact={hero && rightbarOpen} />}
+      {/* O142（1129 用户：「可以不上滑，但滑动时要有输入框折叠动效」）：尾部
+        * 24px 透明垫片提供折叠行程（一次轻滑输入框压成一行、模板随之上移）。
+        * 注：曾试动态测量高度 → ResizeObserver 自反馈把栈撑到 12178px
+        * （垫片变高→栈变高→再测量=死循环实锤），故固定值。 */}
+      {hero && !replicationMode && <div aria-hidden style={{ height: 24, flex: 'none' }} />}
     </div>
   )
 
