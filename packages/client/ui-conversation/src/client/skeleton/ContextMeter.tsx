@@ -28,13 +28,6 @@ const READING_SLOT = '\u0000'
 /** HeightLab：积分余额采样间隔（与 QuotaNotice 同频，5 分钟）。 */
 const BALANCE_POLL_MS = 5 * 60 * 1000
 
-/** HeightLab：余额紧凑格式（1.14 亿 / 18.6 万），大数字不撑破弹层。 */
-function formatCredits(value: number): string {
-  if (value >= 100_000_000) return `${(value / 100_000_000).toFixed(2).replace(/\.?0+$/, '')} 亿`
-  if (value >= 10_000) return `${(value / 10_000).toFixed(1).replace(/\.0$/, '')} 万`
-  return String(Math.round(value))
-}
-
 /** Panel legend rows, in bar-segment order; each color class carries the shared swatch/segment tint. */
 const ROWS = [
   { key: 'systemTokens', label: 'context.system', color: css.colorSystem },
@@ -138,7 +131,8 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
   // HeightLab（2026-10-17 用户拍板）：积分余额收编进圆环弹层（ZCode 同款把
   // 余额放进圆环的形态）。数据源与 QuotaNotice 同源（/hl/balance），挂载 +
   // 每 5 分钟刷新；拉不到就不显示余额行，不干扰对话。
-  const [balance, setBalance] = useState<{ balance: number; cny: number | null } | null>(null)
+  /* O160：只保留展示口径积分，不再存 cny（换算已收敛到 /hl/credits 服务端）。 */
+  const [balance, setBalance] = useState<{ balance: number } | null>(null)
   const rootRef = useRef<HTMLSpanElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const context = contextOccupancy(pressure)
@@ -167,20 +161,33 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
   useEffect(() => {
     let alive = true
     const refresh = (): void => {
-      fetch('/hl/balance', { cache: 'no-store' })
+      /* ══ 2026-11-29 O160：口径统一到**账户面板的展示积分** ══════════════
+       * 用户实测「输入框圆环的余额显示，和左侧边栏点头像的余额不一致」，
+       * 原话「所有显示余额的地方，肯定全局都是一致的呀」。
+       *
+       * 根因（两套独立换算必然对不上）：
+       *   · 侧边栏头像 → /hl/credits → 直接读 `displayTotalUnits`（展示口径）
+       *   · 圆环      → /hl/balance → `balance / creditsPerCny × (5000/299)`
+       *     三重换算（内部 quota → CNY → 展示积分），每一步都可能因常数
+       *     漂移而与账户面板分叉（实测 5575 万 vs 464 亿，量级都不同）。
+       *
+       * 修法：**改用同一个端点、同一个字段**——`/hl/credits` 的
+       * `displayTotalUnits` 是账户面板与充值中心共用的**唯一展示口径**。
+       * 任何地方要显示"余额"，都必须读它，不得自行换算。
+       * （`displayTotalUnits` 缺失时才退回 `totalUnits`，与 AccountMenu
+       *   的 `credits?.displayTotalUnits ?? credits?.totalUnits` 同构。） */
+      fetch('/hl/credits', { cache: 'no-store' })
         .then(r => r.json())
-        .then((data: { ok?: boolean; balance?: number; creditsPerCny?: number }) => {
+        .then((data: { totalUnits?: number; displayTotalUnits?: number }) => {
           if (!alive) return
-          if (!data?.ok || typeof data.balance !== 'number') {
+          const shown = typeof data?.displayTotalUnits === 'number'
+            ? data.displayTotalUnits
+            : typeof data?.totalUnits === 'number' ? data.totalUnits : undefined
+          if (shown === undefined) {
             setBalance(null)
             return
           }
-          /* 2026-10-19 上线审计 P1-10：缺换算率时不再把内部 quota 当 CNY
-           * （会放大 7 万倍）。给 null 表示「余额未知」，UI 显示占位。 */
-          const cny = typeof data.creditsPerCny === 'number' && data.creditsPerCny > 0
-            ? data.balance / data.creditsPerCny
-            : null
-          setBalance({ balance: data.balance, cny })
+          setBalance({ balance: shown })
         })
         .catch(() => { /* 拉不到余额就保持上一态，不打断对话 */ })
     }
@@ -296,20 +303,18 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
               </button>
             </div>
             <div className={css.balanceValue}>
-              {/* 2026-10-27（1024-A3）：口径统一到账户面板——
-                  展示积分 = balance/creditsPerCny × DISPLAY_CREDITS_PER_CNY(5000/299)。
-                  此前这里显示原始 quota（token 计数，万级数字），与头像面板的
-                  换算积分不一致（用户实测两处对不上）。cny 同源，保持一致。 */}
+              {/* O160（2026-11-29）：**不再本地换算**。
+                  以前这里是 `balance/creditsPerCny × (5000/299)` 三重换算，
+                  与账户面板的 `displayTotalUnits` 分叉（用户实测 5575 万 vs
+                  464 亿）。现在直接用服务端给的展示口径，与侧边栏头像、
+                  充值中心、账户页完全同源。
+                  千分位格式也与 AccountMenu 的 toLocaleString('zh-CN') 对齐，
+                  避免同一数字在两地一个带逗号一个不带。 */}
               {balance === null
                 ? '—'
                 : <>
-                  <strong>{balance.cny !== null
-                    ? (Math.round(balance.cny * (5000 / 299) * 100) / 100).toString()
-                    : formatCredits(balance.balance)}</strong>
+                  <strong>{balance.balance.toLocaleString('zh-CN')}</strong>
                   {' 积分'}
-                  {balance.cny !== null && (
-                    <span className={css.balanceCny}>{` ≈ ¥${balance.cny.toFixed(2)}`}</span>
-                  )}
                 </>}
             </div>
           </div>

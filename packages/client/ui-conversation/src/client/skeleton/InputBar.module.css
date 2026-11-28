@@ -406,7 +406,13 @@
   /* O134（2026-11-28 用户拍板）：去灰底——加号直接裸在输入框上，整体一致。
    * 回滚=恢复 background: var(--dsw-specific-selector)。 */
   background: transparent;
-  color: var(--dsw-alias-label-primary);
+  /* ══ O160（2026-11-29 用户实测）══
+   * 输入框一行四控件 UI 统一：加号原为 label-primary（最重），与同排的
+   * 工作区 chip / 权限按钮（.footerSeat 的 label-tertiary）不一致。
+   * 用户要求「全部改成一致的」，基准取工作区/权限那套 → 改 tertiary。
+   * 注：加号是纯图标（无文字），tertiary 后图标会变淡——若实际观感太弱，
+   * 唯一可调的是这一行（不要动 footerSeat，那是基准）。 */
+  color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
 }
 
