@@ -252,9 +252,11 @@ export function HeroCategoryCards({ category, compact = false }: {
       display: 'grid', gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: 10,
       padding: '0 0 2px',
       width: 'min(var(--dsh-composer-card-max-width, 100%), calc(100% - 32px))',
-      /* O138：压缩态（2 列×4 排）上间距收紧 56→18——为第 4 排腾出空间；
-       * 完整态保持 56（用户已验收的形态不动）。 */
-      margin: compact ? '18px auto 0' : '56px auto 0',
+      /* O149（2026-11-29 用户：「模板和输入框下方没有缝，被灰条挡住融合到
+       * 一块儿了，需要分开」）：压缩态上间距 18→32——托盘灰与卡片浅灰同为
+       * 低对比灰，18px 在视觉上糊成一片；32px 才读得出"两层分开"。
+       * 完整态保持 56（用户已验收形态不动）。 */
+      margin: compact ? '32px auto 0' : '56px auto 0',
     }}>
       {items.map((item, index) => {
         /* 2026-11-28（用户六次修正，参考截图②）：横条卡——左侧文字为主，
