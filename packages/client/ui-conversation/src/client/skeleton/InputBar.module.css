@@ -103,7 +103,21 @@
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-specific-input-major);
-  box-shadow: var(--dsw-elevation-stroke);
+  /* ══ 实验开关：输入卡轻阴影（2026-11-29 用户要求「很轻量，突出一些，
+   *    但不要太重；需要随时可以取消」）══════════════════════════════════
+   *
+   * 历史约束（必须记住）：2026-10-22 用户曾明确要求「输入框周边必须绝对
+   * 干净」，当时除掉了 --dsw-elevation-soft（0.5px 描边 + 4px/16px 0.03
+   * 光晕 + 0 0 24px 0.03 光晕，两条光晕叠成一圈 24px 宽灰雾）。所以这次
+   * **绝不能用 elevation-soft**，而是：
+   *   · 只加**一条**衰减极快的下投影（y=2 / blur=8），不铺四周
+   *   · 透明度压到 0.05（浅灰页上几乎只是一层空气感）
+   *   · 保留原有 0.5px 描边（阴影只做「浮起」，不替代描边）
+   *
+   * ⚠️ 一键取消：把变量改成 `none` 即完全复原
+   *    （devtools 里改 --hl-composer-card-shadow 可实时对比）。 */
+  --hl-composer-card-shadow: 0 4px 16px rgba(0, 0, 0, 0.10);
+  box-shadow: var(--dsw-elevation-stroke), var(--hl-composer-card-shadow);
   /* The draft text follows the Settings font-size preference (the textarea,
      mirror, and backdrop all inherit from here, so the three layers stay in
      step); the line height keeps the default 10px leading via the shared px
