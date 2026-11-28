@@ -257,6 +257,13 @@ export function HeroCategoryCards({ category, compact = false }: {
        * 低对比灰，18px 在视觉上糊成一片；32px 才读得出"两层分开"。
        * 完整态保持 56（用户已验收形态不动）。 */
       margin: compact ? '32px auto 0' : '56px auto 0',
+      /* O151（1129 用户：「不要融合就行」）：压缩态模板区**自身可滚 + 限高**——
+       * 外层栈滚动时它整体上移到"贴住托盘下方"为止，之后只剩它自己内滚，
+       * 因此永远钻不到托盘底下（不靠 JS clamp，无回弹/抖动）。 */
+      /* O151：留出 24px 给外层栈（折叠行程），其余溢出由网格自滚消化。 */
+      ...(compact
+        ? { maxHeight: 'calc(100dvh - 396px)', overflowY: 'auto' as const, scrollbarWidth: 'none' as const }
+        : {}),
     }} data-hl-template-grid>
       {items.map((item, index) => {
         /* 2026-11-28（用户六次修正，参考截图②）：横条卡——左侧文字为主，

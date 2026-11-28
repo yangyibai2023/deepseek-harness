@@ -127,33 +127,13 @@ export function ConversationContent(props: ConversationContentProps) {
    * CSS 侧保证栈恒有 ≥24px 可滑量（.composerHero padding-bottom 40px）。 */
   const onStackScroll = useCallback((event: React.UIEvent<HTMLDivElement>): void => {
     const el = event.currentTarget
-    /* O150（2026-11-29 用户：「滑到最上方这两个元素还是会重合，不要让它们
-     * 重合」）：**滚动上限 clamp**——模板网格在内容流里的 offsetTop 减去
-     * 托盘可视底再减 SAFE_GAP = 最大允许 scrollTop。超过即压回。
-     * 效果：滑到位就停，模板卡永远停在托盘下方 SAFE_GAP 处。 */
-    const SAFE_GAP = 24
-    const tray = el.querySelector<HTMLElement>('[data-composer-footer]')
-    const grid = el.querySelector<HTMLElement>('[data-hl-template-grid]')
-    /* 折叠量按「用户想要的滚动量」算（clamp 前），否则 clamp 会把折叠也卡在半路。
-     * 折叠是视觉压缩（24px 行程），与 clamp 的防重合是两件事，分开算。 */
-    const intended = el.scrollTop
-    if (tray !== null && grid !== null) {
-      const elTop = el.getBoundingClientRect().top
-      const trayBottomVisible = tray.getBoundingClientRect().bottom - elTop
-      const gridTopInFlow = grid.getBoundingClientRect().top - elTop + el.scrollTop
-      const maxScroll = Math.max(0, gridTopInFlow - trayBottomVisible - SAFE_GAP)
-      if (el.scrollTop > maxScroll) el.scrollTop = maxScroll
-    }
-    const squeeze = Math.min(1, Math.max(0, intended / 24))
+    /* O151（2026-11-29 用户：「滑动会回弹、抖动，体验太差」）：**只读 scrollTop，
+     * 绝不回写**。上一版的 clamp（超限时 el.scrollTop = maxScroll）在 onScroll
+     * 里改滚动位置 = 触发新的 scroll 事件 → 反馈循环 → 浏览器回弹+抖动。
+     * 防重合改由 CSS 布局保证（压缩态模板区自带 max-height + 内滚，见
+     * HeroCategoryDock），因此这里无需 clamp。 */
+    const squeeze = Math.min(1, Math.max(0, el.scrollTop / 24))
     el.style.setProperty('--hl-squeeze', squeeze.toFixed(4))
-    /* O147（1129 用户：「logo 和高能实验室还是会被挡住一点点，把被挡住的内容
-     * 往上挪」）：品牌层用 **transform 上移**跟随滚动，而不是让它被
-     * overflow:auto 从顶部裁掉——裁剪会切掉 logo 上沿（实测 scrollTop=29 时
-     * logo top=12 已被栈顶 153 裁掉 141px）。上移量 = scrollTop 的 1:1 平移，
-     * 视觉等价"整体滑走"但内容完整。上限 = 品牌层自身高度（滚过就全消失）。 */
-    /* O147：品牌层**不参与滚动**——它是栈的 sticky 首元素（CSS 里定）。
-     * 这里不再做 JS 位移（试过 transform 与负 margin，都会与 overflow 裁剪
-     * 打架：视觉上移但盒仍在原位 → 顶部被切 25~37px）。 */
   }, [])
 
   /* O144（2026-11-29 用户：「只有鼠标在输入框上才能滑动，整页都该能滑，
