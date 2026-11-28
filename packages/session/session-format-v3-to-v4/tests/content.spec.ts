@@ -152,11 +152,13 @@ describe('V3 content conversion', () => {
     }
   })
 
-  it('leaves missing message sources for native admission to reject', () => {
+  /* O157：缺 source 由「拒绝」改「按条降级修复」（整会话 corrupt 代价太大）。 */
+  it('repairs missing message sources instead of rejecting (HeightLab O157)', () => {
     const row = event('user/message', { id: 'missing-source', role: 'user', content: [] })
     const converted = migrate(row)
     expect(converted).toBe(row)
-    expect(() => { assertV4MessageSources(converted) }).toThrow(/producer-owned source kind/)
+    const repaired = assertV4MessageSources(converted)
+    expect((repaired.data as { source?: { kind?: string } }).source?.kind).toBe('user')
   })
 
   it('rejects non-array content at the durable conversion boundary', () => {

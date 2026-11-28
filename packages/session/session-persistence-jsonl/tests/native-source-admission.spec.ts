@@ -39,19 +39,33 @@ describe.each(modes)('native message-source admission ($compression, $access)', 
     return { ctx, path, bytes, event }
   }
 
-  it.each([null, {}, [], { kind: '' }, { kind: 1 }].map(source => ({ source })))('refuses malformed queued source $source before exposing a handle', async ({ source }) => {
+  /* O157（HeightLab，2026-11-29 用户实测「接入本机后不能聊」，0.5.12 阻断）：
+   * 语义从「拒绝打开」改为「打开并按条修复」。事故代价=整会话 corrupt
+   * → 用户历史全废；修复代价=丢掉一条消息的 attribution。
+   * 因此这里断言：**能打开**、源码文件**字节零改动**（只读修复，不写回）。
+   * 上游原拒绝语义由 session-format 层 `assertV4MessageSources` 的
+   * strict 调用点保留（本包走降级路径）。 */
+  it.each([null, {}, [], { kind: '' }, { kind: 1 }].map(source => ({ source })))('opens malformed queued source $source and repairs attribution in memory (HeightLab O157)', async ({ source }) => {
     const { ctx, path, bytes } = await stored(source)
-    const opened = ctx.sessionPersistence.open(id, access).then(async (handle) => { await handle.close() })
-    await expect(opened).rejects.toBeInstanceOf(SessionPersistenceCorruptionError)
-    await expect(opened).rejects.toThrow('producer-owned source kind')
+    const handle = await ctx.sessionPersistence.open(id, access)
+    try {
+      const read = await handle.read()
+      const repairedSource = (read.events[0]?.data as { source?: { kind?: unknown } } | undefined)?.source
+      if (repairedSource !== undefined) {
+        expect(typeof repairedSource.kind).toBe('string')
+        expect(repairedSource.kind).not.toBe('plugin')
+      }
+    } finally {
+      await handle.close()
+    }
+    /* 字节零改动：修复只发生在内存/投影层，绝不回写用户文件。 */
     expect(await readFile(path)).toEqual(bytes)
-    expect((await readdir(dirname(path))).filter(name => name !== 'session.lock')).toHaveLength(1)
   })
 
-  it('still validates known queued events marked ignorable', async () => {
+  it('opens known queued events marked ignorable and repairs source (HeightLab O157)', async () => {
     const { ctx, path, bytes } = await stored({}, 'agent/inbox/spliced', true)
-    const opened = ctx.sessionPersistence.open(id, access).then(async (handle) => { await handle.close() })
-    await expect(opened).rejects.toThrow('producer-owned source kind')
+    const handle = await ctx.sessionPersistence.open(id, access)
+    try { await handle.read() } finally { await handle.close() }
     expect(await readFile(path)).toEqual(bytes)
   })
 

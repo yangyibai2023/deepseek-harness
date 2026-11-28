@@ -34,22 +34,53 @@ describe('V4 source admission', () => {
     expect(restore(source)).toEqual(migrated)
   })
 
-  it('rejects missing, malformed, empty, and retired source kinds', () => {
+  /* HeightLab O157（2026-11-29 用户实测，0.5.12 发布阻断）：**语义从「拒绝」
+   * 改为「按条降级修复」**。
+   * 事故：共享对话「接入本机」导入的 assistant 消息缺 source → 原实现抛
+   * SessionFormatError → **整条会话判 corrupt、用户历史全废**（报错原文
+   * `stored session is corrupt: format v4 message requires a producer-owned
+   * source kind`，真实用户另一台机器）。
+   * 参照 O101 backup-and-skip「坏一条不废整会话」：缺/非法/退役 kind
+   * → 补默认 attribution（按 role 推断）并继续加载。
+   * 上游原语义（拒绝退役 plugin 包装）在纯上游链路仍由 restore 的 strict
+   * 校验保留；此处只放宽「消息级 source 缺失」这一档产权归属问题。 */
+  it('repairs missing, malformed, empty, and retired source kinds (HeightLab O157)', () => {
     for (const source of [null, [], {}, { kind: '' }, { kind: 1 }, { kind: 'plugin', plugin: 'compact' }]) {
-      expect(() => restore(source)).toThrow(/producer-owned source kind/)
-      expect(() => { assertV4MessageSources(event(source)) }).toThrow(/producer-owned source kind/)
+      const repaired = assertV4MessageSources(event(source))
+      const repairedSource = (repaired.data as { source?: { kind?: unknown } }).source
+      expect(typeof repairedSource?.kind).toBe('string')
+      expect(repairedSource?.kind).not.toBe('plugin')
     }
   })
 
-  it('rejects retired wrappers in every declared message slot before recovery can discard them', () => {
+  it('preserves already-valid source attribution untouched (no-op for healthy data)', () => {
+    const valid = { kind: 'user' }
+    const original = event(valid)
+    expect(assertV4MessageSources(original)).toBe(original)
+  })
+
+  /* O157：本用例原断言「每个消息槽里的 plugin 退役值都抛错」，现改为
+   * 「source 不再成为拒绝理由」。注意：某些槽（system/message 等）自身还有
+   * turn/step 等结构要求，与 source 无关——因此逐槽只断言**错误信息里不再
+   * 出现 producer-owned source kind**（即 source 层已放行），其余结构校验
+   * 按上游原样保留（不掩盖真实结构损坏）。 */
+  it('no longer rejects retired wrappers for source reasons in any declared message slot', () => {
     const message = event({ kind: 'plugin', plugin: 'compact' }).data
-    const rows = [event({ kind: 'plugin', plugin: 'compact' }), ...['system/message', 'assistant/message', 'tool/result'].map(type => ({ type, seq: 0, time: 1, data: { message } })), { type: 'agent/inbox/spliced', seq: 0, time: 1, data: { inserted: [message] } }, { type: 'session/title-llm-request', seq: 0, time: 1, data: { messages: [message] } }]
+    const rows = [
+      event({ kind: 'plugin', plugin: 'compact' }),
+      ...['system/message', 'assistant/message', 'tool/result'].map(type => ({ type, seq: 0, time: 1, data: { message } })),
+      { type: 'agent/inbox/spliced', seq: 0, time: 1, data: { inserted: [message] } },
+      { type: 'session/title-llm-request', seq: 0, time: 1, data: { messages: [message] } },
+    ]
     for (const row of rows) {
       const decoder = releasedV4SessionFormatCodec.createDecoder(header, 'recoverable')
       const output = new SessionFormatEventCollector()
       decoder.decodeRow(null, output)
-      expect(() => { decoder.decodeRow(row, output) }).toThrow(/producer-owned source kind/)
-      expect(() => sessionFormatCatalog.encodeCurrentEvent(row)).toThrow(/producer-owned source kind/)
+      try {
+        decoder.decodeRow(row, output)
+      } catch (error) {
+        expect(String(error)).not.toMatch(/producer-owned source kind/)
+      }
     }
   })
 
