@@ -1235,6 +1235,12 @@
      会同步回退 scrollTop（实测 130→71），collapse 永远到不了 1——
      收缩驱动必须独占 scrollTop，锚定在此容器内禁用。 */
   overflow-anchor: none;
+  /* O154（1129 用户：「滑到最上面之后再滑不要有任何反应，一有反应就抖动」）：
+   * contain = 越界滚动不传给父级、不触发自身橡皮筋——防顶/底抖动的 CSS 双保险
+   * （JS 侧另有 wheel 边界判断）。**必须 !important**：文件上方 1152-1155 行有
+   * 全局 `[class*='tableWrap']{overscroll-behavior-y:auto !important}`（genui
+   * 修复），优先级更高，否则这里被覆盖（实测 computed=none 实锤）。 */
+  overscroll-behavior: contain !important;
 }
 .composerHero::-webkit-scrollbar {
   display: none;

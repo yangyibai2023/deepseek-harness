@@ -167,6 +167,17 @@ export function ConversationContent(props: ConversationContentProps) {
         }
         return
       }
+      /* O154（1129 用户：「滑到最上面之后再滑就不要有任何反应，一有反应就抖动」）：
+       * **边界判断**——已经到顶还向下滚（deltaY<0）/ 到底还向上滚（deltaY>0）时
+       * 直接吞掉事件、不写 scrollTop。此前无条件 `scrollTop += deltaY` 会在越界
+       * 位置反复赋值，浏览器橡皮筋/回弹 → 抖动（用户实测）。
+       * 同时在容器上设了 overscroll-behavior: contain（见 CSS），双保险。 */
+      const atTop = el.scrollTop <= 0
+      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+      if ((event.deltaY < 0 && atTop) || (event.deltaY > 0 && atBottom)) {
+        event.preventDefault()
+        return
+      }
       el.scrollTop += event.deltaY
       event.preventDefault()
     }
