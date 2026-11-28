@@ -559,7 +559,18 @@ export function ModelPickerPanel({
          * 位置由 placeOverlay 决定 —— 一级面板贴底时，向下展开会超出视口
          * （实测 bottom=741 / 视口 720），所以这里同样要 flip + 限高。 */}
         {pickingProvider && (
-          <div
+          /* ══ O160 五轮（2026-11-29 用户实测「二级菜单还是白色的底」）══════
+           * 一级面板已改用 MenuSurface（玻璃材质 + 圆角），但二级这个仍是
+           * **裸 div 自绘**：自己写了 `background: --dsw-alias-bg-base`（不透明
+           * 白）+ 自己的圆角/投影 → 一级玻璃、二级白，同一浮层两套材质。
+           *
+           * 按用户要求「直接复用它原来的 UI（其他按钮那套）」→ 换成同一个
+           * `MenuSurface` 组件：材质层（`--dsw-menu-surface-fill` +
+           * `backdrop-filter`）、`radius-lg` 圆角、macOS backing 全部自动继承，
+           * 无需再手写任何背景/圆角/投影。
+           * 位置与限高仍由 providerMenuStyle（inline）给，MenuSurface 会合并
+           * 到 style 上（inline 的 position:fixed 覆盖 .surface 的 relative）。 */
+          <MenuSurface
             onMouseEnter={() => { cancelMenuClose() }}
             /* N3 v7：离开二级不再立即卸载——统一走 150ms 延迟（与表头路径一致），
              * 快速滑动扫出又扫回时 cancelMenuClose 兜住，菜单不再闪没重建。 */
@@ -597,7 +608,7 @@ export function ModelPickerPanel({
               </button>
             ))}
             <div className={css.footer} role="presentation">{manageLabel}</div>
-          </div>
+          </MenuSurface>
         )}
       </div>
 

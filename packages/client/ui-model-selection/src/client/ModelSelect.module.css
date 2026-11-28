@@ -21,16 +21,9 @@
   /* Rounded chip chrome, matching the sibling permission trigger. */
   border-radius: 24px;
   outline: none;
+  /* O160：trigger 保持无底色（用户澄清「我指的不是那个，把灰色去掉」—
+   * 真正要改的是**弹出的浮层**本身，不是 trigger 的底色）。 */
   background: transparent;
-  /* ══ O160（2026-11-29 用户实测）══
-   * 用户指出输入框一行的四个控件 UI 不一致：「第二个模型选择框 / 加号 /
-   * 输入框下方的选工作区 / 权限选择按钮」，要求「全部改成一致的，即把输入框
-   * 的模型选择框改成和它们 UI 一致」。
-   *
-   * 基准 = 工作区 chip 与权限按钮（InputBar.module.css 的 .footerSeat）：
-   *   color: var(--dsw-alias-label-tertiary) / 13px / 500
-   * 此处原为 label-secondary（重一档），改为 tertiary 对齐基准。
-   * 字号/字重/高度/圆角本就一致（13px/500/28px/24px），只有颜色分叉。 */
   color: var(--dsw-alias-label-tertiary);
   font-size: 13px;
   line-height: 20px;
