@@ -1172,12 +1172,9 @@
   flex: 1;
   justify-content: flex-start;
   padding-bottom: 14px;
-  /* O144：创作台打开（moduleMode）走这条样式，此前**无 overflow** → 栈
-   * 不可滚，滚轮落在任何位置都不生效（用户实测「只有输入框上能滑」）。
-   * 补 overflow + 定高。创作台态比 hero 矮（卡片 2 列×4 排更高），
-   * 故收得更多：100vh-330px 实测留下 ~24px 折叠行程。 */
-  height: calc(100vh - 146px);
-  max-height: calc(100vh - 146px);
+  /* O146：创作台态同规则——max-height 卡到窗口底，内容决定实际高度。 */
+  height: auto;
+  max-height: calc(100dvh - 163px - 24px);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
@@ -1215,11 +1212,13 @@
   /* O142：显式定高（不靠 flex 撑满）——否则内容 < 可视高时永远无溢出，
    * 24px 折叠行程无从产生（实测 scrollable=0）。高度=窗口高减上下 chrome，
    * 内容+垫片超出即产生 24px 行程，滑满恰好折叠完成。 */
-  /* O142 实测校准：100vh-130px → 可滑 54px（折叠 24px 完成后还有 30px 余量，
-   * 手感不"顶死"）。试过 -160px 只剩 2px（收太狠），-255px 时 141px（滚品牌层）。
-   * ⚠ 内容高度变化（卡片行数/间距）时需重新实测校准。 */
-  height: calc(100vh - 130px);
-  max-height: calc(100vh - 130px);
+  /* O146 终极（1129 用户：「折叠状态下鼠标在任何位置都滑不动」）：
+   * 真根因=**栈底超出窗口**（seat 的 margin-top:35vh-129.5px 把栈推到 163,
+   * 高度撑满 → bottom 753~806 > 窗口 720）。flex:1 更糟（撑过头）。
+   * 修法：**max-height 卡到窗口底**（100dvh − seat 上边距），height:auto
+   * 让内容决定；内容超出即产生滚动，且栈底永不越窗。 */
+  height: auto;
+  max-height: calc(100dvh - 163px - 24px);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
