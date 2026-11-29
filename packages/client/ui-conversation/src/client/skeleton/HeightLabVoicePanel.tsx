@@ -115,10 +115,10 @@ async function errorText(response: Response): Promise<string> {
 }
 
 interface AvatarItem {
-  avatar_reference: string
+  face_reference: string
   name?: string | null
   status: string
-  preview_url?: string | null
+  image_url?: string | null
 }
 
 export function HeightLabVoicePanel() {
@@ -151,7 +151,7 @@ export function HeightLabVoicePanel() {
 
   const loadAvatars = useCallback(async (): Promise<void> => {
     try {
-      const response = await fetch('/hl/avatars')
+      const response = await fetch('/hl/faces')
       if (!response.ok) return
       const data = (await response.json().catch(() => ({}))) as { items?: AvatarItem[] }
       if (Array.isArray(data.items)) setAvatars(data.items)
@@ -160,8 +160,14 @@ export function HeightLabVoicePanel() {
 
   useEffect(() => { void loadVoices(); void loadAvatars() }, [loadVoices, loadAvatars])
 
-  /* O162：克隆形象。走既有 /hl/avatars（HeyGen 标准照片形象），
-   * 与声音**完全独立**——不共享任何状态或前置条件。 */
+  /* O162（2026-11-29 用户纠正）：形象 = 照片，走 MiniMax H3 的
+   * reference_image（≤9 张），**不是 HeyGen 数字人**。
+   * 数字人已于 2026-10-22 用户拍板下线，不得复活。
+   *
+   * 关键差异：H3 没有「创建主体」这一步，也没有可复用的 subject_id——
+   * 每次生成视频时把照片 URL 重新传一遍。所以这里**只存照片**：
+   *   同步返回、无需轮询、零上游调用、零费用。
+   * 费用发生在真正生成视频的那一刻（走既有视频计费）。 */
   const cloneAvatar = async (file: File): Promise<void> => {
     setAvatarBusy(true)
     setNotice(null)
@@ -172,7 +178,7 @@ export function HeightLabVoicePanel() {
         reader.onerror = () => reject(new Error('read-failed'))
         reader.readAsDataURL(file)
       })
-      const response = await fetch('/hl/avatars', {
+      const response = await fetch('/hl/faces', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -184,30 +190,15 @@ export function HeightLabVoicePanel() {
       const data = (await response.json().catch(() => ({}))) as {
         ok?: boolean
         message?: string
-        avatar_reference?: string
-        operation_reference?: string
+        face_reference?: string
+        price_note?: string
       }
-      if (!response.ok || data.ok !== true || typeof data.avatar_reference !== 'string') {
-        setNotice(typeof data.message === 'string' && data.message !== '' ? data.message : '形象创建失败，请稍后重试。')
+      if (!response.ok || data.ok !== true || typeof data.face_reference !== 'string') {
+        setNotice(typeof data.message === 'string' && data.message !== '' ? data.message : '形象保存失败，请稍后重试。')
         return
       }
-      // 照片形象生成是异步的：轮询到 ready/failed（与设置页同一节奏）。
-      const reference = data.avatar_reference
-      setNotice('形象正在生成中，通常需要 1–2 分钟…')
-      for (let i = 0; i < 60; i += 1) {
-        await new Promise(r => window.setTimeout(r, 5_000))
-        try {
-          const statusResponse = await fetch('/hl/avatars/status', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ avatar_reference: reference, operation_reference: data.operation_reference }),
-          })
-          const statusData = (await statusResponse.json().catch(() => ({}))) as { ok?: boolean; status?: string }
-          if (statusData.status === 'ready' || statusData.status === 'failed') break
-        } catch { /* 继续轮询 */ }
-      }
       setAvatarName('')
-      setNotice('形象已保存，可以反复使用。')
+      setNotice(data.price_note ?? '形象已保存，可以反复使用。')
       await loadAvatars()
     } catch {
       setNotice('网络异常，请稍后重试。')
@@ -311,7 +302,7 @@ export function HeightLabVoicePanel() {
       {/* ⓪ 形象（O162）——与声音完全独立的分区 */}
       <div style={cardStyle}>
         <div style={labelStyle}>克隆我的形象</div>
-        <p style={hintStyle}>上传一张清晰正面照（jpg / png）。生成需要 1–2 分钟。</p>
+        <p style={hintStyle}>上传一张清晰正面照（jpg / png）。保存免费，用它生成视频时才按视频计费。</p>
         <input
           style={{ ...textareaStyle, minHeight: 'auto', padding: '6px 10px', fontSize: '12px' }}
           value={avatarName}
@@ -331,20 +322,19 @@ export function HeightLabVoicePanel() {
             }}
             style={{ fontSize: '12px' }}
           />
-          {avatarBusy && <span style={hintStyle}>生成中…</span>}
+          {avatarBusy && <span style={hintStyle}>保存中…</span>}
         </div>
         {avatars.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             {avatars.map(item => (
-              <div key={item.avatar_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
+              <div key={item.face_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
                 <span style={{ fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }}>
-                  {item.name ?? item.avatar_reference}
-                  {' · '}
-                  {item.status === 'ready' ? '可用' : item.status === 'failed' ? '生成失败' : '生成中'}
+                  {item.name ?? item.face_reference}
+                  {' · 可用'}
                 </span>
-                {typeof item.preview_url === 'string' && item.preview_url !== '' && (
+                {typeof item.image_url === 'string' && item.image_url !== '' && (
                   <img
-                    src={item.preview_url}
+                    src={item.image_url}
                     alt=""
                     style={{ width: '32px', height: '32px', borderRadius: '8px', objectFit: 'cover' }}
                   />

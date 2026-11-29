@@ -1073,19 +1073,25 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
                     style={studioCardStyle}
                     onClick={() => {
                       if (item.target.kind === 'voice') {
-                        /* O161：开新会话并让右栏落到「声音」面板。
-                         * 走既有 hl:start-module 事件（与创作台模板卡同一条链路），
-                         * 不新造事件名——少一个事件就少一处接线遗漏。 */
                         window.dispatchEvent(new CustomEvent('hl:close-hub'))
-                        /* 用 hl:open-console + hl:open-module-console（ConsoleBody
-                         * 直接监听的那一对），不用 hl:start-module——后者是
-                         * 「新会话」链路，声音面板不需要新会话，开在右栏即可。 */
-                        window.dispatchEvent(new CustomEvent('hl:open-console'))
+                        /* O162 实测修正（1129）：**不要先发 hl:open-console**。
+                         *
+                         * 事故现象：点了「形象与声音」，右栏却渲染出上次残存的
+                         * 「视频复刻 · 创作控制台」。
+                         * 根因：hl:open-console 触发 ConsoleBody 的 onClear，
+                         * 它会 removeItem('hl-module-console')；而右栏**打开本身是
+                         * 异步的**（open-console 后轮询才挂载），新挂载的 ConsoleBody
+                         * 在挂载恢复时 sessionStorage 已被清空 → 回落到「非 module
+                         * 态」的默认控制台（即上次那套复刻面板）。
+                         *
+                         * 正确做法：只发 hl:open-module-console —— 它内部会
+                         * setItem('hl-module-console')，正好成为异步挂载时的恢复依据。
+                         * 先清后设的顺序在同一帧里救不了异步挂载，这是关键。 */
                         window.dispatchEvent(new CustomEvent('hl:open-module-console', {
                           detail: {
                             moduleId: 'voice-studio',
-                            name: '声音克隆',
-                            desc: '上传录音克隆你的声音，输入文案即可朗读',
+                            name: '形象与声音',
+                            desc: '克隆你的形象和声音——各自独立，做成资产后可反复使用',
                             templates: [],
                           },
                         }))
