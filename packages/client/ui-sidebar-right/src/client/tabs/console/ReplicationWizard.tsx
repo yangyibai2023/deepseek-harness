@@ -42,11 +42,12 @@ interface VoiceAssetRow {
 
 /** O175 v6：workflow-state 响应两种形态（裸内容 / workflow 包裹）兼容类型。 */
 interface WfStateResponse {
-  workflow?: { template?: string; stage?: string; status?: string; detail?: string } | null
+  workflow?: { template?: string; stage?: string; status?: string; detail?: string; updated_at?: string } | null
   template?: string
   stage?: string
   status?: string
   detail?: string
+  updated_at?: string
 }
 
 const ANALYZE_TEXTS = ['读取视频信息…', '按秒抽帧建立画面网格…', '提取脚本与口播文案…', '定位分镜切点…', '分析前 3 秒钩子结构…']
@@ -135,6 +136,8 @@ export function ReplicationWizard(props: {
   }, [screen])
 
   const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
+  /* O175 v6 终修：派发时刻——轮询只认此之后的完成汇报（旧汇报不误触发）。 */
+  const dispatchTimeRef = useRef(0)
 
   /* O172 demo 专用导航（定稿时移除）：sessionStorage hl-wiz-demo-screen 跳屏，
    * 供逐屏预览与验收；正常用户路径不受影响（不设置即从 upload 开始）。 */
@@ -245,11 +248,15 @@ export function ReplicationWizard(props: {
     }, 1000)
     const poll = window.setInterval(async () => {
       try {
-        const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
-        /* O175 v6 终修（端到端实锤）：/hl/workflow-state 返回的是状态文件**裸内容**
-         * （template 在顶层，无 workflow 包裹）——按两种形态兼容解析。 */
+        /* O175 v6 终修（量测定案）：模型经 workflowStage 工具写「最新工作流文件」
+         * （工具拿不到 UI 会话 id → 落 default，读取端取目录最新）——向导**轮询
+         * latest** 与之配对（经典控制台同款）。钉会话由任务文本「禁止 new_chat」
+         * 承担；updated_at ≥ 派发时刻-5s 作时间窗，旧汇报不误触发。 */
+        const res = await fetch('/hl/workflow-state')
         const raw = (await res.json()) as WfStateResponse
         const w = raw.workflow ?? raw
+        const updatedAt = Date.parse(raw.updated_at ?? w.updated_at ?? '')
+        if (Number.isFinite(updatedAt) && updatedAt < dispatchTimeRef.current - 5000) return
         /* O175 v7（用户实测「拆解失败却显示成功」）：失败必须显性呈现——
          * blocked=抓取/拆解失败 → 失败屏（原因+重试+上传指引），绝不假装成功。 */
         if (w.status === 'blocked') {
@@ -290,7 +297,7 @@ export function ReplicationWizard(props: {
         const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
         /* O175 v6：响应形态兼容（裸内容或 workflow 包裹）。 */
         const raw = (await res.json()) as WfStateResponse
-        const w = raw.workflow ?? raw
+        const w = raw.workflow ?? (raw as WfStateResponse)
         /* O175 v7：只有「进行中」的工作流才续显加载态——done/blocked 不跳
          *（用户实测：别的会话的失败/完成态让新会话啥也没干就"正在拆解"）。 */
         if (w.template !== '视频复刻' || w.status === 'done' || w.status === 'blocked') return
@@ -515,7 +522,7 @@ export function ReplicationWizard(props: {
           </>
         )}
         <div className={css.wizActions}>
-          {primaryBtn('下一步', nextDisabled, () => { dispatchAnalyze(); setScreen('analyzing') })}
+          {primaryBtn('下一步', nextDisabled, () => { dispatchTimeRef.current = Date.now() - 5000; dispatchAnalyze(); setScreen('analyzing') })}
         </div>
       </>,
     )
