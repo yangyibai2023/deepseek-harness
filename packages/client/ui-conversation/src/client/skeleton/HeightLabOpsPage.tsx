@@ -1936,6 +1936,41 @@ function ActionRow({ item }: { item: OpsActionItem }): React.JSX.Element {
   )
 }
 
+/* O171：分页左侧 SVG 图标（WorkBuddy 风格）——16px 单色线性，strokeWidth 1.3~1.4
+ * 与 15px 文字粗细协调；当前概况（总览）不带，其余分页各带语义图标。 */
+const OpsIconProjects = (): React.JSX.Element => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M2.5 4.5c0-1.1.9-2 2-2h2l1.5 2h4a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5h-8a1.5 1.5 0 0 1-1.5-1.5v-6.5Z" stroke="currentColor" strokeWidth="1.4" />
+  </svg>
+)
+const OpsIconBench = (): React.JSX.Element => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M3 13V6.5M8 13V3M13 13V9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+  </svg>
+)
+const OpsIconSignals = (): React.JSX.Element => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M8 1.5 9.8 6l4.7.3-3.6 3 1.1 4.6L8 11.3l-4 2.6 1.1-4.6-3.6-3L6.2 6 8 1.5Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+  </svg>
+)
+const OpsIconPool = (): React.JSX.Element => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+  </svg>
+)
+const OpsIconContent = (): React.JSX.Element => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <rect x="2.5" y="2.5" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.4" />
+    <path d="M5.5 6h5M5.5 8.5h5M5.5 11h3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+  </svg>
+)
+const OpsIconRetro = (): React.JSX.Element => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M2.5 8a5.5 5.5 0 1 1 5.5 5.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    <path d="M8 4.5V8l2.5 1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+  </svg>
+)
+
 function OverviewSection(): React.JSX.Element {
   const [, setTick] = useState(0)
 
@@ -1954,8 +1989,7 @@ function OverviewSection(): React.JSX.Element {
   const own = loadOwnExtra()
   const projects = loadO56Projects()
 
-  /* ── 今日行动队列（2026-11-16，O49 总览主区）────────────────
-   * 规则在 HeightLabOpsActions.ts，纯函数确定性生成。 */
+  /* 今日行动队列（2026-11-16，O49）：规则在 HeightLabOpsActions.ts，纯函数生成 */
   const actionItems = buildActionItems({
     hasAnyData:
       Object.keys(snaps).length > 0 || bench.length > 0 || own.length > 0,
@@ -1972,7 +2006,7 @@ function OverviewSection(): React.JSX.Element {
     })),
   })
 
-  /* 让 AI 分析：胶囊 + 隐藏上下文（O57 六轮；codec 由 heightlab-ops-reference 提供） */
+  /* AI 分析：胶囊 + 隐藏上下文（O57 六轮；codec 由 heightlab-ops-reference 提供） */
   const startSummary = (): void => {
     const ctx = buildOpsContext({ kind: 'all', label: '全部账号' })
     const stamp = new Date()
@@ -1987,90 +2021,151 @@ function OverviewSection(): React.JSX.Element {
     }, 300)
   }
 
-  /* ── O170 v2（2026-11-29 用户二轮拍板）────────────────────────────
-   * 「核心要突出的是下面没有加灰底的那些数据」——总叙事（总粉丝等大字）
-   * 是最突出层：无边框无底色，大数字直接说话。
-   * 四个平台模块（视频号/抖音/小红书/B站）= 灰底圆角卡区块（不突出层）。
-   * 「今日行动」放下方；账号列表与筛选标签去掉（账号信息在「所有项目」页）。
-   * 行动项可以有底色但不能有边框。 */
+  /* ── O171 v4（2026-11-29 用户定稿页面结构）────────────────────────
+   * 最上：分页（tab，无分割线）
+   * 下方：总览模块（趋势图表——各账号粉丝柱状对比 + 涨跌标注 + 总粉丝大字）
+   * 再下方：各账号核心数据（四平台模块卡，粉丝大数字 + 核心 metrics）
+   * 最下：今日行动（沉底，行动项无边框、可有底色）
+   * 设计理念沉淀见 docs/70-PLANS/2026-11-29-HeightLab一级页设计规范.md */
   const cardBg = 'rgba(127, 127, 127, 0.07)'
 
-  /* 每平台模块：主账号粉丝（snap highlights）+ 账号数（主 1 + 额外） */
-  const platformModules = PLATFORM_ORDER.map((pid) => {
-    const def = PROVIDERS.find(d => d.id === pid)
-    const snap = snaps[pid]
-    const ownCount = own.filter(a => a.platform === pid).length
-    const fansH = snap?.highlights ?? [] as Array<{ label: string; metric: { value: unknown } }>
-    const fansRaw = (fansH as Array<{ label: string; metric: { value: unknown } }>).find(h => h.label.includes('粉丝'))
-    const fans = typeof fansRaw?.metric.value === 'number' ? fansRaw.metric.value : null
-    const accounts = (snap !== undefined ? 1 : 0) + ownCount
-    return {
-      pid,
-      name: def?.name ?? pid,
-      dot: PLATFORM_DOT[pid],
-      fans,
-      accounts,
-      hasData: snap !== undefined || ownCount > 0,
-    }
-  })
+  /* 全部有粉丝数据的账号（主平台登录 + 额外自有，均带 PlatformSnapshot） */
+  const fanAccounts: Array<{ name: string; fans: number; delta: number | null | undefined; platform: ProviderId }> = [
+    ...PROVIDERS.flatMap((d) => {
+      const snap = snaps[d.id]
+      if (snap === undefined) return []
+      const h = (snap.highlights ?? []).find(x => x.label.includes('粉丝'))
+      const fans = typeof h?.metric.value === 'number' ? h.metric.value : 0
+      return [{ name: snap.nickname ?? d.name, fans, delta: h?.metric.delta ?? null, platform: d.id }]
+    }),
+    ...own.map((a) => {
+      const h = (a.snap.highlights ?? []).find(x => x.label.includes('粉丝'))
+      const fans = typeof h?.metric.value === 'number' ? h.metric.value : 0
+      return { name: a.nickname, fans, delta: h?.metric.delta ?? null, platform: a.platform }
+    }),
+  ].sort((a, b) => b.fans - a.fans)
 
-  /* 总叙事数字 */
-  const totalFans = platformModules.reduce((s2, m) => s2 + (m.fans ?? 0), 0)
-  const totalAccounts = platformModules.reduce((s2, m) => s2 + m.accounts, 0)
+  const totalFans = fanAccounts.reduce((s2, a) => s2 + a.fans, 0)
+  const rising = fanAccounts.filter(a => typeof a.delta === 'number' && a.delta > 0).length
   const totalBenchWorks = bench.reduce((s2, a) => s2 + a.works.filter(w => w.missing !== true).length, 0)
 
-  const fmt = (n: number): string =>
-    n > 10000 ? `${(n / 10000).toFixed(1)}万` : String(n)
+  /* 核心指标小字：取 highlights 里「粉丝」之外的前 2 项（作品/获赞/观看等） */
+  const coreStats = (snap: PlatformSnapshot): string => {
+    const others = (snap.highlights ?? []).filter(h => !h.label.includes('粉丝')).slice(0, 2)
+    return others.map(h => `${h.label} ${h.metric.value ?? '—'}`).join('  ·  ') || '暂无更多数据'
+  }
+
+  /* SVG 粉丝柱状图：平台色柱 + 涨跌标注（↑绿 / ↓红），柱高按粉丝占比 */
+  const chartH = 96
+  const barW = 34
+  const slotW = 64
+  const maxFans = Math.max(1, ...fanAccounts.map(a => a.fans))
+  const chartW = Math.max(slotW * fanAccounts.length, 320)
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minHeight: 0 }}>
-      {/* 最突出层：总叙事（无边框无底色，大数字直接说话） */}
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-            <span style={{ fontSize: 40, fontWeight: 600, lineHeight: '48px', color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }}>
-              {fmt(totalFans)}
-            </span>
-            <span style={{ fontSize: 14, color: 'var(--dsw-alias-label-secondary)' }}>总粉丝</span>
-          </div>
-          <div style={{ fontSize: 13, color: 'var(--dsw-alias-label-tertiary)', marginTop: 4 }}>
-            {totalAccounts} 个自有账号 · {projects.length} 个项目分组 · 对标作品 {totalBenchWorks} 条
-          </div>
-        </div>
-        <span style={{ flex: 1 }} />
-        <button type="button" onClick={startSummary} style={primaryBtnStyle(false)}>
-          让 AI 分析
-        </button>
-      </div>
-
-      {/* 四平台模块：灰底圆角卡（不突出层，各平台一块） */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-        {platformModules.map(m => (
-          <div key={m.pid} style={{ background: cardBg, borderRadius: 'var(--dsw-radius-lg, 16px)', padding: '16px 18px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <span style={{ width: 8, height: 8, borderRadius: 4, background: m.dot, flex: 'none' }} />
-              <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-secondary)' }}>{m.name}</span>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minHeight: 0, paddingBottom: 8 }}>
+      {/* ── 总览模块（趋势图表；tab 与内容区之间拉开距离由外层 gap 24 承担）── */}
+      <section style={{ background: cardBg, borderRadius: 'var(--dsw-radius-lg, 16px)', padding: '18px 20px' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, marginBottom: 14, flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+              <span style={{ fontSize: 34, fontWeight: 600, lineHeight: '42px', color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                {totalFans.toLocaleString('zh-CN')}
+              </span>
+              <span style={{ fontSize: 14, color: 'var(--dsw-alias-label-secondary)' }}>总粉丝</span>
+              {rising > 0 && (
+                <span style={{ fontSize: 12, fontWeight: 500, color: '#1a9e5c', background: 'rgba(26,158,92,0.12)', borderRadius: 999, padding: '2px 10px' }}>
+                  {rising} 个账号涨粉中
+                </span>
+              )}
             </div>
-            {m.hasData ? (
-              <>
-                <div style={{ fontSize: 26, fontWeight: 600, lineHeight: '34px', color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                  {m.fans !== null ? fmt(m.fans) : '—'}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', marginTop: 2 }}>
-                  粉丝 · {m.accounts} 个账号
-                </div>
-              </>
-            ) : (
-              <div style={{ fontSize: 12.5, color: 'var(--dsw-alias-label-tertiary)', padding: '10px 0 14px' }}>
-                还没有该平台的账号
-              </div>
-            )}
+            <div style={{ fontSize: 13, color: 'var(--dsw-alias-label-tertiary)', marginTop: 4 }}>
+              {fanAccounts.length} 个账号 · {projects.length} 个项目分组 · 对标作品 {totalBenchWorks} 条
+            </div>
           </div>
-        ))}
+          <button type="button" onClick={startSummary} style={primaryBtnStyle(false)}>
+            AI 分析
+          </button>
+        </div>
+        {/* 柱状图：柱=账号粉丝（平台色渐变），柱顶=涨跌 delta 标注 */}
+        {fanAccounts.length === 0 ? (
+          <div style={{ fontSize: 13, color: 'var(--dsw-alias-label-tertiary)', padding: '12px 0' }}>还没有账号数据，先到「所有项目」页添加。</div>
+        ) : (
+          <svg viewBox={`0 0 ${chartW} ${chartH + 34}`} style={{ width: '100%', display: 'block' }} role="img" aria-label="各账号粉丝柱状图">
+            {fanAccounts.map((a, i) => {
+              const h = Math.max(6, Math.round((a.fans / maxFans) * chartH))
+              const x = i * slotW + (slotW - barW) / 2
+              const y = chartH - h
+              const cx = i * slotW + slotW / 2
+              /* PLATFORM_DOT 的抖音值是 CSS linear-gradient()，SVG fill 不认 →
+               * 回退黑色；柱图用单色平台代表色（色点仍用渐变）。 */
+              const color = a.platform === 'douyin' ? '#FE2C55' : PLATFORM_DOT[a.platform]
+              const deltaText = typeof a.delta === 'number' && a.delta !== 0
+                ? `${a.delta > 0 ? '↑' : '↓'}${Math.abs(a.delta)}`
+                : ''
+              const deltaColor = typeof a.delta === 'number' && a.delta < 0 ? '#d54941' : '#1a9e5c'
+              return (
+                <g key={`${a.name}-${i}`}>
+                  {deltaText !== '' && (
+                    <text x={cx} y={y - 8} textAnchor="middle" fontSize={11} fontWeight={600} fill={deltaColor}>{deltaText}</text>
+                  )}
+                  <rect x={x} y={y} width={barW} height={h} rx={6} fill={color} opacity={0.85} />
+                  <text x={cx} y={chartH + 16} textAnchor="middle" fontSize={11} fill="var(--dsw-alias-label-secondary)">
+                    {a.name.length > 7 ? `${a.name.slice(0, 7)}…` : a.name}
+                  </text>
+                  <text x={cx} y={chartH + 30} textAnchor="middle" fontSize={10} fill="var(--dsw-alias-label-tertiary)">
+                    {a.fans.toLocaleString('zh-CN')}
+                  </text>
+                </g>
+              )
+            })}
+          </svg>
+        )}
+      </section>
+
+      {/* ── 各账号核心数据：四平台模块卡 ── */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
+        {PLATFORM_ORDER.map((pid) => {
+          const def = PROVIDERS.find(d => d.id === pid)
+          const snap = snaps[pid]
+          const ownCount = own.filter(a => a.platform === pid).length
+          const accounts = (snap !== undefined ? 1 : 0) + ownCount
+          const fansH = snap !== undefined ? (snap.highlights ?? []).find(h => h.label.includes('粉丝')) : undefined
+          const fans = typeof fansH?.metric.value === 'number' ? fansH.metric.value : null
+          const delta = fansH?.metric.delta
+          const hasData = snap !== undefined || ownCount > 0
+          return (
+            <div key={pid} style={{ background: cardBg, borderRadius: 'var(--dsw-radius-lg, 16px)', padding: '16px 18px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 4, background: PLATFORM_DOT[pid], flex: 'none' }} />
+                <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-secondary)' }}>{def?.name ?? pid}</span>
+                <span style={{ flex: 1 }} />
+                <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>{accounts} 个账号</span>
+              </div>
+              {hasData ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                    <span style={{ fontSize: 26, fontWeight: 600, lineHeight: '34px', color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                      {fans !== null ? fans.toLocaleString('zh-CN') : '—'}
+                    </span>
+                    {typeof delta === 'number' && delta !== 0 && (
+                      <span style={{ fontSize: 12, fontWeight: 600, color: delta > 0 ? '#1a9e5c' : '#d54941' }}>
+                        {delta > 0 ? '↑' : '↓'}{Math.abs(delta)}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', marginTop: 4 }}>粉丝{snap !== undefined ? ` · ${coreStats(snap)}` : ''}</div>
+                </>
+              ) : (
+                <div style={{ fontSize: 12.5, color: 'var(--dsw-alias-label-tertiary)', padding: '8px 0 10px' }}>还没有该平台的账号</div>
+              )}
+            </div>
+          )
+        })}
       </div>
 
-      {/* 今日行动（放下方；灰底圆角卡；行动项无边框、可有底色） */}
-      <section style={{ background: cardBg, borderRadius: 'var(--dsw-radius-lg, 16px)', padding: '16px 18px' }}>
+      {/* ── 今日行动（沉底；行动项无边框、可有底色）── */}
+      <section style={{ background: cardBg, borderRadius: 'var(--dsw-radius-lg, 16px)', padding: '16px 18px', marginBottom: 4 }}>
         <h3 style={{ ...sectionTitleStyle, margin: '0 0 10px' }}>今日行动</h3>
         {actionItems.length === 0 ? (
           <div style={rowDescStyle}>数据都在有效期内，暂无待办。</div>
@@ -4951,7 +5046,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'accounts' && css.opsTabModernActive)}
           onClick={() => { setTab('accounts'); setDetail(null) }}
         >
-          所有项目
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconProjects /></span>所有项目
         </button>
         <button
           type="button"
@@ -4960,7 +5055,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'bench' && css.opsTabModernActive)}
           onClick={() => { setTab('bench'); setDetail(null) }}
         >
-          对标
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconBench /></span>对标
         </button>
         <button
           type="button"
@@ -4969,7 +5064,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'signals' && css.opsTabModernActive)}
           onClick={() => { setTab('signals'); setDetail(null) }}
         >
-          热点
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconSignals /></span>热点
         </button>
         <button
           type="button"
@@ -4978,7 +5073,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'pool' && css.opsTabModernActive)}
           onClick={() => { setTab('pool'); setDetail(null) }}
         >
-          选题池{poolPendingCount(loadPool()) > 0 ? `（${String(poolPendingCount(loadPool()))}）` : ''}
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconPool /></span>选题池{poolPendingCount(loadPool()) > 0 ? `（${String(poolPendingCount(loadPool()))}）` : ''}
         </button>
         <button
           type="button"
@@ -4987,7 +5082,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'content' && css.opsTabModernActive)}
           onClick={() => { setTab('content'); setDetail(null) }}
         >
-          内容
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconContent /></span>内容
         </button>
         <button
           type="button"
@@ -4996,7 +5091,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'retro' && css.opsTabModernActive)}
           onClick={() => { setTab('retro'); setDetail(null) }}
         >
-          复盘
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconRetro /></span>复盘
         </button>
       </div>
 
