@@ -810,9 +810,32 @@
   /* O172 v3（1130 用户）：两列整体下移到视觉居中——顶距 18→72（面板头 ~38
    * + 72 ≈ 起点 110，与中间 seat margin 70 对同一条线）。 */
   padding: 72px 20px 24px;
+  /* O175 v3（1130 用户实测「拖窄面板上传框溢出右边缘」）：整链收缩安全——
+   * min-width 0 + max-width 100% + overflow-x 裁剪兜底；面板拖多窄都不越界。
+   * 子元素全部 min-width:0（flex min-width:auto 是溢出根因族）。 */
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  box-sizing: border-box;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* O175 v3 根因修复（量测定案）：向导元素是 flex 列容器的子项，content-box
+ * 下横向 padding 必溢出 2×padding（实测 wizDrop +27px）——全域 border-box。 */
+.wizShell, .wizShell *, .wizShell *::before, .wizShell *::after {
+  box-sizing: border-box;
+}
+
+/* 全部子元素收缩安全（flex min-width:auto 是溢出根因族）。 */
+.wizTutorial, .wizTutorialText, .wizTutorialSteps, .wizTop, .wizStepBar,
+.wizTitle, .wizSub, .wizFieldBlock, .wizSegCtrl, .wizDrop, .wizPreview,
+.wizFileRow, .wizSummary, .wizStatRow, .wizCompare, .wizCompareCard,
+.wizCompareMedia, .wizActions, .wizLoadingBar, .wizLinkArea, .wizLinkInput,
+.wizImgGrid, .wizChoices, .wizSpecRow {
+  min-width: 0;
 }
 
 .wizTop {
