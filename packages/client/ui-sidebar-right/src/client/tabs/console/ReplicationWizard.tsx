@@ -133,7 +133,7 @@ export function ReplicationWizard(props: {
   const [characterImgs, setCharacterImgs] = useState<PickedFile[]>([])
   const [sceneImgs, setSceneImgs] = useState<PickedFile[]>([])
   const [copyMode, setCopyMode] = useState<'keep' | 'rewrite'>('keep')
-  const [voiceMode, setVoiceMode] = useState<'auto' | 'asset'>('auto')
+  const [voiceMode, setVoiceMode] = useState<'keep' | 'ai' | 'asset'>('keep')
   const [voiceAsset, setVoiceAsset] = useState<VoiceAssetRow | null>(null)
   const [assetList, setAssetList] = useState<VoiceAssetRow[]>([])
   const [ratio, setRatio] = useState<'9:16' | '16:9' | '1:1'>('9:16')
@@ -143,6 +143,15 @@ export function ReplicationWizard(props: {
   /* O175 v12：文案预览草案（用户可编辑；确认后随任务文本下发）。 */
   const [copyDraft, setCopyDraft] = useState('')
   const [copyDraftLoading, setCopyDraftLoading] = useState(false)
+  /* O175 v16：成片/原片绝对路径（模型交付时经 workflow_stage 回传，结果页播放器用）。 */
+  const [deliverable, setDeliverable] = useState<string | null>(null)
+  const [sourceVideo, setSourceVideo] = useState<string | null>(null)
+  /* O175 v16：标题封面真链路——模型回传 3 组「标题+封面图路径」，结果页渲染。 */
+  const [posterSets, setPosterSets] = useState<Array<{ title: string; cover: string; image?: string }>>([])
+  const [posterNote, setPosterNote] = useState('')
+  const [posterLoading, setPosterLoading] = useState(false)
+  /* 生成是否已结束（结果页占位文案用）。 */
+  const [generating, setGenerating] = useState(false)
   /* O175 v8：兜底按钮只在引擎真正空闲时亮（替代纯 45s 定时——引擎还在跑也
    * 亮按钮会诱用户提前翻页，第 3 步数据不完整）。判据 [data-chat-running]：
    * 聊天侧 RunningStatus 仅在回合运行期间渲染（/hl/app-state 的 running 同源，
@@ -243,10 +252,15 @@ export function ReplicationWizard(props: {
       req.push('- ⭐文案定稿（用户在向导确认，逐字使用，禁止改写）：')
       for (const line of copyDraft.trim().split('\n')) req.push(`  ${line}`)
     }
-    /* 声音/字幕/复刻方式缺省行与经典 generate() 逐字同源（2026-09 拍板文本）。 */
+    /* O175 v16：声音三档（用户实测「每一步都该有选项」）。语义互斥，模型严格照做；
+     * 并加**禁系统 TTS 硬令**——1130 真机实测中 TTS 失败后模型擅自用 macOS
+     * `say -v Tingting` 冒充配音，成片是人造机器音却汇报「自检通过」。 */
+    const voiceHardRule = '- ⛔声音红线：禁止用系统 TTS（macOS 的 say 命令 / 系统语音 / 本地朗读工具）合成配音冒充人声。人声只能来自①原片音轨，或②voice_studio 的 TTS（资产声音必须带 voice_reference）。若 TTS 调用失败：**立即停止并如实报 surfacing 错误**（workflow_stage blocked + 明确告知可在向导「声音」里改选「保留原片原声」），绝不许静默降级。'
     const voiceLine = voiceMode === 'asset' && voiceAsset !== null
-      ? `- 语音：有声（忠实原片表演形态）· 音色使用用户资产声音「${voiceAsset.name}」（${voiceAsset.path ?? ''}），显式指定，非自动附加`
-      : '- 语音：智能识别（跟随原片）——以阶段1/2 对原片的真实分析为准：原片有人声 → 按原片形态生成人声（唱则唱、说则说，不得改成口播）；原片无人声（仅背景音/环境音）→ 不生成任何人声。判定依据须在方案确认里说明，禁止猜测。'
+      ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与两段画面拼接对齐原片时长。${voiceHardRule}`
+      : voiceMode === 'ai'
+        ? `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`
+        : `- 语音：**保留原片原声**——直接把原片音轨（source.mp4 的 audio stream）复用到成片，**不要生成任何新的人声**、不要调 TTS、不要用系统 say 命令；需要压长度时用 atempo 微调原声。${voiceHardRule}`
     const text = [
       '【视频复刻 · 向导执行】一切工作必须在当前会话执行（禁止新建/切换会话）。拆解已完成（上一轮），请按以下参数执行复刻，以下参数为用户在创作向导的指定：',
       '- 模型：MiniMax-H3',
@@ -262,6 +276,11 @@ export function ReplicationWizard(props: {
         ? '- 复刻方式：像素复刻——先用 ffmpeg 按分镜切点把原片分段（落盘工作区），逐段调 heightlab_video_generate 时必须传 video_paths=[该段原片分段]（视频参考生视频），prompt 只描述「保持该段原片画面构图节奏 + 替换控制台指定元素」，上一段末帧作为下一段 image_paths 首图压跳变'
         : '- 复刻方式：分镜驱动（原版）——按分镜方案逐段生成新画面，携带产品/人物/场景参考图（image_paths），以分镜提示词驱动，不要求也不得伪造原片分段视频参考',
       '- 执行方式：一次生成——无需中途确认，但每个阶段完成时必须调用 workflow_stage 输出进度',
+      /* O175 v16（1130 真机实测：模型先调生成被闸门连拦 2 次才补 confirmed）：
+       * 第一个动作就把确认落盘，避免无谓往返。 */
+      '- ⭐**第一个动作**必须先调 workflow_stage（action=update，stage=生成，status=start，confirmed=true，execution=once）——把「用户已在向导确认」落盘，否则生成闸门会拦住你的第一次 heightlab_video_generate（实测会连拦两次、白烧往返）',
+      /* O175 v16：交付时把可播放路径回传，右栏结果页靠它内嵌播放器。 */
+      '- ⭐交付时必须调 workflow_stage（stage=交付，status=done）并在 detail 之外回传 `deliverable`（成片**绝对路径**）与 `source_video`（原片绝对路径）——右侧结果页直接用它们内嵌播放器；同时 present 这两个文件',
       ...req,
       ...markers,
     ].join('\n')
@@ -317,14 +336,57 @@ export function ReplicationWizard(props: {
     if (screen !== 'copyPreview') draftRequestedRef.current = false
   }, [screen, copyMode])
 
-  const dispatchPoster = (): void => {
+  const dispatchPoster = async (): Promise<void> => {
+    if (posterLoading) return
+    setPosterLoading(true)
+    setPosterNote('')
     sendTask([
-      '【向导追加任务】为刚才的复刻成片生成标题与封面：',
+      '【向导追加任务】为刚才的复刻成片生成标题与封面（结果会直接显示在右侧向导里）：',
       '- 依据成片内容拟 3 组「标题 + 封面描述」（标题 ≤20 字，带钩子）',
-      '- 用 heightlab_image_generate 依每组封面描述生成 9:16 竖版封面图',
-      '- 全部交付并编号供挑选',
+      '- 用 heightlab_image_generate 依每组封面描述生成 9:16 竖版封面图，**必须落盘**并记录绝对路径',
+      '- ⭐交付硬令：调 workflow_stage（stage=交付，status=done）时必须回传 `poster_sets` 字段，格式：',
+      '  poster_sets = [{"title":"标题文字","cover":"封面描述一句话","image":"封面图绝对路径"}]（3 组）',
+      '- 漏传 poster_sets = 右侧向导拿不到封面（用户会看到「未回传」），此调用为硬性要求',
     ].join('\n'))
+    /* 25s 兜底：模型若没按期回传，明确告知用户而不是无限转圈。 */
+    window.setTimeout(() => {
+      setPosterLoading(false)
+      setPosterNote(prev => (prev === '' ? '封面任务已发出，但暂未收到回传（可在左侧对话查看生成结果）。' : prev))
+    }, 120_000)
   }
+
+  /* O175 v16：结果页轮询交付字段（deliverable / source_video / poster_sets）。 */
+  useEffect(() => {
+    if (screen !== 'result') return
+    const iv = window.setInterval(async () => {
+      try {
+        const res = await fetch('/hl/workflow-state?latest=1')
+        const raw = (await res.json()) as Record<string, unknown>
+        const w = (raw.workflow ?? raw) as Record<string, unknown>
+        const k = (key: string): unknown => raw[key] ?? w[key]
+        const d = k('deliverable')
+        if (typeof d === 'string' && d !== '') setDeliverable(d)
+        const sv = k('source_video')
+        if (typeof sv === 'string' && sv !== '') setSourceVideo(sv)
+        const ps = k('poster_sets')
+        if (Array.isArray(ps) && ps.length > 0) {
+          const rows = ps
+            .filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
+            .map(x => ({
+              title: String(x.title ?? ''),
+              cover: String(x.cover ?? ''),
+              ...(typeof x.image === 'string' && x.image !== '' ? { image: x.image } : {}),
+            }))
+          if (rows.length > 0) {
+            setPosterSets(rows)
+            setPosterLoading(false)
+            setPosterNote('已生成 3 组标题与封面，选一个即可用于发布。')
+          }
+        }
+      } catch { /* 宿主未就绪：保持现状 */ }
+    }, 3000)
+    return () => { window.clearInterval(iv) }
+  }, [screen])
 
   /* —— 真实工作流进度轮询（与经典 ConsoleBody 同端点）—— */
   useEffect(() => {
@@ -420,6 +482,12 @@ export function ReplicationWizard(props: {
             setResultNote(typeof w.detail === 'string' ? w.detail : '')
             setScreen('analyzeResult')
           } else {
+            /* O175 v16：交付即带上模型回传的成片/原片路径（结果页播放器用）。 */
+            setGenerating(false)
+            const dd = (w as Record<string, unknown>).deliverable
+            if (typeof dd === 'string' && dd !== '') setDeliverable(dd)
+            const svv = (w as Record<string, unknown>).source_video
+            if (typeof svv === 'string' && svv !== '') setSourceVideo(svv)
             setScreen('result')
           }
           return
@@ -838,9 +906,19 @@ export function ReplicationWizard(props: {
             <span className={css.wizChoiceTitle}>按原片结构重写</span>
             <span className={css.wizChoiceDesc}>AI 仿写同节奏新文案</span>
           </button>
-          <button type="button" className={`${css.wizChoice} ${voiceMode === 'auto' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('auto')}>
-            <span className={css.wizChoiceTitle}>声音跟随原片</span>
-            <span className={css.wizChoiceDesc}>唱则唱、说则说，智能识别</span>
+          {/* O175 v16（用户实测「每个细节都该有选项」+ 声音链路假成功）：
+           * 声音改成三档并列单选，语义互斥、成本递增，模型必须严格照做：
+           *   keep  保留原片原声 —— 直接沿用原片音轨（最稳、零额外成本）
+           *   ai    AI 生成人声 —— TTS 按定稿文案合成（不依赖原片音色）
+           *   asset 我的资产声音 —— 用户已配置音色（voice_reference 显式指定）
+           * 硬令：禁止用系统 TTS（say / 系统语音 / 本地朗读）冒充任何一档。 */}
+          <button type="button" className={`${css.wizChoice} ${voiceMode === 'keep' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('keep')}>
+            <span className={css.wizChoiceTitle}>保留原片原声</span>
+            <span className={css.wizChoiceDesc}>直接沿用原片音轨，最稳（推荐）</span>
+          </button>
+          <button type="button" className={`${css.wizChoice} ${voiceMode === 'ai' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('ai')}>
+            <span className={css.wizChoiceTitle}>AI 生成人声</span>
+            <span className={css.wizChoiceDesc}>按定稿文案合成新配音</span>
           </button>
           <button type="button" className={`${css.wizChoice} ${voiceMode === 'asset' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('asset')}>
             <span className={css.wizChoiceTitle}>用我的资产声音</span>
@@ -919,36 +997,64 @@ export function ReplicationWizard(props: {
           ))}
         </div>
         <div className={css.wizActions}>
-          {primaryBtn('开始生成', false, () => { dispatchGenerate(); setScreen('generating') })}
+          {primaryBtn('开始生成', false, () => { setGenerating(true); dispatchGenerate(); setScreen('generating') })}
         </div>
       </>,
     )
   }
 
   /* screen === 'result' */
+  /* O175 v16（用户实测「原视频和复刻视频都没传到右侧，不能在那查看」）：
+   * 结果页两栏都走真实播放器——原片用抓取落盘路径，成片用交付回传路径，
+   * 统一经 /hl/local-media（宿主白名单沙箱端点）供 <video> 直接播放+下载。
+   * 取不到的栏位如实标注（不再一律写「在左侧查看」糊过去）。 */
+  const mediaUrl = (p: string | null | undefined): string | undefined =>
+    p === null || p === undefined || p === ''
+      ? undefined
+      : `/hl/local-media?path=${encodeURIComponent(p)}`
+  const sourcePlay = mediaUrl(sourceVideo) ?? mediaUrl(source?.path) ?? source?.localUrl
+  const finalPlay = mediaUrl(deliverable)
   return shell(
     <>
       <div className={css.wizTitle}>完成了</div>
-      <div className={css.wizSub}>{resultNote !== '' ? resultNote : '成片已交付到左侧对话，点开即可播放与下载。'}</div>
+      <div className={css.wizSub}>{resultNote !== '' ? resultNote : '成片已生成，可直接在下方播放与下载。'}</div>
       <div className={css.wizCompare}>
         <div className={css.wizCompareCard}>
           <span className={css.wizCompareLabel}>原视频</span>
           <div className={css.wizCompareMedia}>
-            {source?.localUrl !== undefined
-              ? <video src={source.localUrl} controls={false} muted />
-              : <span className={css.wizCompareEmpty}>未上传</span>}
+            {sourcePlay !== undefined
+              ? <video src={sourcePlay} controls muted playsInline preload="metadata" />
+              : <span className={css.wizCompareEmpty}>原片路径未回传</span>}
           </div>
         </div>
         <div className={css.wizCompareCard}>
           <span className={css.wizCompareLabel}>最终效果</span>
           <div className={css.wizCompareMedia}>
-            <span className={css.wizCompareEmpty}>✨ 成片在左侧对话中查看</span>
+            {finalPlay !== undefined
+              ? <video src={finalPlay} controls playsInline preload="metadata" />
+              : <span className={css.wizCompareEmpty}>{generating === false && deliverable === null ? '成片路径未回传（可在左侧对话查看）' : '成片准备中…'}</span>}
           </div>
         </div>
       </div>
+      {posterNote !== '' ? <div className={css.wizSub}>{posterNote}</div> : null}
+      {posterSets.length > 0
+        ? (
+          <div className={css.wizChoices}>
+            {posterSets.map((p, i) => (
+              <div key={`${p.title}-${i}`} className={css.wizChoice}>
+                <span className={css.wizChoiceTitle}>{p.title}</span>
+                <span className={css.wizChoiceDesc}>{p.cover}</span>
+                {mediaUrl(p.image) !== undefined
+                  ? <img src={mediaUrl(p.image)} alt={p.title} style={{ width: '100%', borderRadius: 8, marginTop: 6 }} />
+                  : null}
+              </div>
+            ))}
+          </div>
+        )
+        : null}
       <div className={css.wizActions}>
         {ghostBtn('换种剪辑手法', () => { dispatchedRef.current = null; setScreen('select') })}
-        {primaryBtn('生成标题封面', false, dispatchPoster)}
+        {primaryBtn(posterLoading ? '封面生成中…' : '生成标题封面', posterLoading, () => { void dispatchPoster() })}
       </div>
     </>,
   )
