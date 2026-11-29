@@ -173,6 +173,11 @@ export function apply(ctx: ClientContext): void {
   const assetSource: InputTriggerSource = {
     trigger: '@',
     name: 'asset',
+    /* O168（2026-11-29 用户实测）：「因为'声音'和'形象'一般都比较少，所以
+     * 应该把它们分别作为一个分组，并排在最上面。」source 自带 order 字段
+     * （lower = higher；default 0），-10 让形象/声音两组稳定排在
+     * 技能/项目/账号/文件/对话之前——不放最上用户根本翻不到。 */
+    order: -10,
     showGroupTitle: false,
     async candidates(_session, { query, signal }) {
       const keyword = query.trim().toLowerCase()

@@ -38,6 +38,9 @@ interface VoiceItem {
 
 type View = 'menu' | 'faces' | 'voices'
 
+/* O168（2026-11-29 用户实测「溢出页面了，太丑」）：左右内距必须与
+ * HubPage 的 hubPageStyle 同款 clamp(24px,4vw,48px)——此前写的 '8px 0'
+ * 左右为 0，卡片图标与文字直接贴边甚至溢出。 */
 const pageStyle: CSSProperties = {
   width: '100%',
   flex: 1,
@@ -45,39 +48,48 @@ const pageStyle: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 12,
-  padding: '8px 0',
+  padding: '12px clamp(24px, 4vw, 48px) 48px',
   overflowY: 'auto',
+  boxSizing: 'border-box',
   background: 'var(--dsw-alias-bg-base)',
 }
 
+/* ── 行式卡（与「更多能力」页 studioCard 同值，O168 改齐 DSH 原生形态）──
+ * 此前是 minmax(220px) 两列网格，卡片内图标+文字布局与原生行卡不一致且溢出。
+ * 以下值逐一照抄 HeightLabHubPage.tsx 的 studioGridStyle / studioCardStyle /
+ * studioIconWrapStyle / studioTextStyle / studioNameStyle / studioDescStyle。 */
 const sectionGridStyle: CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-  gap: 16,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
   maxWidth: 960,
 }
 
 const cardStyle: CSSProperties = {
   display: 'flex',
-  flexDirection: 'column',
-  gap: 6,
-  minWidth: 0,
-  padding: 0,
+  alignItems: 'center',
+  gap: 14,
+  padding: 8,
+  margin: '0 -8px',
   border: 'none',
-  borderRadius: 12,
+  borderRadius: 'var(--dsw-radius-xl, 20px)',
   background: 'transparent',
   textAlign: 'left',
+  boxSizing: 'border-box',
   cursor: 'pointer',
 }
 
 const iconWrapStyle: CSSProperties = {
-  width: 44,
-  height: 44,
-  borderRadius: 12,
-  display: 'flex',
+  flex: 'none',
+  display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  background: 'var(--dsw-alias-bg-l2, rgba(127,127,127,0.08))',
+  width: 48,
+  height: 48,
+  borderRadius: 'var(--dsw-radius-lg, 12px)',
+  border: '0.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,0.12))',
+  background: 'transparent',
+  color: 'var(--dsw-alias-label-secondary, #61666B)',
 }
 
 const nameStyle: CSSProperties = {
@@ -85,12 +97,19 @@ const nameStyle: CSSProperties = {
   fontWeight: 500,
   lineHeight: '20px',
   color: 'var(--dsw-alias-label-primary)',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
 }
 
 const descStyle: CSSProperties = {
-  fontSize: 12,
+  fontSize: 13,
   lineHeight: '18px',
   color: 'var(--dsw-alias-label-tertiary)',
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 1,
+  overflow: 'hidden',
 }
 
 const listStyle: CSSProperties = {
@@ -460,8 +479,10 @@ export function HeightLabAssetLibraryPage() {
               <path d="M18 24v6M14 30h8" stroke="#54ECE7" strokeWidth="2.6" strokeLinecap="round" />
             </svg>
           </span>
-          <span style={nameStyle}>声音</span>
-          <span style={descStyle}>已有的克隆声音——试听、改名、删除</span>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
+            <span style={nameStyle}>声音</span>
+            <span style={descStyle}>已有的克隆声音——试听、改名、删除</span>
+          </span>
         </button>
         <button
           type="button"
@@ -476,8 +497,10 @@ export function HeightLabAssetLibraryPage() {
               <path d="M7 31c0-5.7 4.9-10.3 11-10.3S29 25.3 29 31" stroke="#B14BD8" strokeWidth="2.8" strokeLinecap="round" />
             </svg>
           </span>
-          <span style={nameStyle}>形象</span>
-          <span style={descStyle}>已保存的形象照片——预览、改名、删除</span>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
+            <span style={nameStyle}>形象</span>
+            <span style={descStyle}>已保存的形象照片——预览、改名、删除</span>
+          </span>
         </button>
       </div>
     </div>
