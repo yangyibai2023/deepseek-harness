@@ -10,8 +10,11 @@
  *   结果页对齐参考图②：原片 vs 成片对比 + 「换种剪辑手法」+「生成标题封面」。
  * - 可回滚：localStorage hl-replication-wizard='0' 回经典单页表单（ConsoleBody
  *   原实现零删改）；组件内部不落盘草稿（demo 阶段，切换会话即重置）。
- * - 进度：轮询 /hl/workflow-state 真实工作流；宿主未就绪时缓动模拟至上限 92%
- *   并如实标注「仍在执行」，绝不伪造完成。
+ * - 进度：轮询 /hl/workflow-state 真实工作流；O175 v9 起进度数字只按真实
+ *   信号前进（workflow_stage 台阶+引擎运行窄带爬升，done 前硬顶 90%），
+ *   引擎空闲即冻结——绝不时间空跑到 92% 伪造进度。
+ * - 兜底：引擎空闲（v8，[data-chat-running]）才亮「引擎已结束？」按钮；
+ *   引擎始终未运行 45s 兜底亮「引擎可能未启动？」——绝不无限卡死。
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -185,6 +188,7 @@ export function ReplicationWizard(props: {
         `[用户未下载视频，粘贴的是分享文案，原文：${linkUrl.trim()}]`,
         `[提取到的视频链接：${url}]`,
         '- 由爆款复刻 Agent（章程 skill: heightlab-agent-baokuan-replication）路由。⭐抓取通道按固定次序，禁止自由发挥：①首选=客户端浏览器通道（douyin_video_analysis，本机登录态直取——通道报未登录时，提示用户扫码即可，登录态会保留）；②兜底一=服务端自部署抓取（网关 douyin-video）；③兜底二=直连解析短链+复刻包下载。前一通道失败自动按序进下一通道，每个通道的结果/失败原因都要在回复里说明',
+        '- ⭐通道①若「不报错但返回空数据」（拿不到标题/时长/原片）=本机登录态可能已失效或被风控拦截——必须在回复里向用户明确说明这一判定（「本机登录态存疑」），提示可扫码重新登录，然后继续按次序兜底；后续通道若成功取到原片，也要说明「登录态存疑但兜底通道成功」',
         '- 若原片是录屏：手机信号栏/状态栏/聊天界面等无关信息一律忽略，只以参考视频画面内容为准',
         '- 取得原片后执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：摸清时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
         '- 只做获取与拆解，不生成任何画面；改造参数由向导后续步骤下发',
@@ -256,12 +260,23 @@ export function ReplicationWizard(props: {
   useEffect(() => {
     if (screen !== 'analyzing' && screen !== 'generating') return
     const start = Date.now()
+    /* O175 v9（用户 05:39 三截图「左侧任务才 1/5，右侧已 92%」）：进度数字
+     * **禁止时间空跑**——旧版每秒向 92% 缓动封顶，与真实进度完全脱钩（引擎
+     * 还在第一步，数字已 92%）。新规则=只按真实信号前进：
+     * ①workflow_stage 汇报是唯一台阶（poll 里 STAGE_PCT 跳变）；
+     * ②引擎运行中（[data-chat-running] 在）才允许向「台阶+12」窄带缓慢
+     *   爬升（done 前硬顶 90%——旧版假 92% 从此不可能出现）；
+     * ③引擎空闲即冻结——宁可停在低位也不虚报。 */
+    let stageBase = 0
+    const cap = (): number => Math.min(stageBase > 0 ? stageBase + 12 : (screen === 'analyzing' ? 24 : 48), 90)
     const tick = window.setInterval(() => {
+      const running = document.querySelector('[data-chat-running]') !== null
+      if (!running) return
       setProg((p) => {
-        const next = p.pct + (92 - p.pct) * 0.035
+        const next = p.pct < 6 ? 6 : p.pct + Math.max((cap() - p.pct) * 0.06, 0.15)
         const texts = screen === 'analyzing' ? ANALYZE_TEXTS : GENERATE_TEXTS
         const idx = Math.min(texts.length - 1, Math.floor((Date.now() - start) / 9000))
-        return { pct: Math.min(92, next), text: texts[idx] ?? p.text }
+        return { pct: Math.min(cap(), next), text: texts[idx] ?? p.text }
       })
     }, 1000)
     const poll = window.setInterval(async () => {
@@ -298,6 +313,8 @@ export function ReplicationWizard(props: {
         }
         if (typeof w.stage === 'string' && STAGE_PCT[w.stage] !== undefined) {
           const base = STAGE_PCT[w.stage] ?? 0
+          /* O175 v9：真实台阶同时抬高爬升窄带（cap 由 stageBase 派生）。 */
+          stageBase = Math.max(stageBase, base)
           setProg(p => (base > p.pct ? { pct: base, text: `${w.stage}中…` } : p))
         }
       } catch { /* 宿主未就绪：继续模拟进度 */ }
