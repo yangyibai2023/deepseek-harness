@@ -154,6 +154,12 @@ export function ConversationContent(props: ConversationContentProps) {
     const onWheel = (event: WheelEvent): void => {
       const el = stackRef.current
       if (el === null || event.ctrlKey || event.metaKey || event.altKey) return
+      /* O173（2026-11-30 用户：「右侧不小心鼠标上滑，左侧输入框页面会跟着
+       * 抖动」）：**右栏子树永不接管**。接管把 deltaY 转成中间栈 scrollTop，
+       * 右栏（创作工作台/控制台/媒体等）里滚动会驱动开始页折叠=抖动。
+       * data-sidebar-right-session 是右栏整个面板的根标记（含 tab 条与
+       * 内容体，SidebarRight.tsx SidebarPanel）；右栏滚动容器原生自滚。 */
+      if (event.target instanceof Element && event.target.closest('[data-sidebar-right-session]') !== null) return
       // O146：栈不可滚时**不接管**——否则滚轮会落到外层把 hero 滚成会话态
       // （实测：模板卡全消失、页面变聊天页）。
       if (el.scrollHeight <= el.clientHeight) return

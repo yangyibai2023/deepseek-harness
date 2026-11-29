@@ -1245,3 +1245,9 @@
 .wizShellAligned {
   padding-top: 205px;
 }
+
+/* O173（1130）：向导滚动容器滚动链隔离双保险——到顶/到底不把滚动链交给
+ * 祖先（window 接管层已按 data-sidebar-right-session 排除右栏子树）。 */
+.wizShell {
+  overscroll-behavior: contain;
+}
