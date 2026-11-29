@@ -429,7 +429,6 @@ export function ReplicationWizard(props: {
     return shell(
       <>
         <div className={css.wizTitle}>上传要复刻的视频</div>
-        <div className={css.wizSub}>选一条对标爆款，AI 自动拆脚本、分镜与钩子，换品换人换文案重新生成。</div>
         {/* O175 v2（用户拍板）：复刻方式=滑块分段（个人/OPC 团队同款；默认分镜驱动）。 */}
         <div className={css.wizFieldBlock}>
           <span className={css.wizFieldLabel}>复刻方式</span>
@@ -446,7 +445,7 @@ export function ReplicationWizard(props: {
               <input
                 className={css.wizLinkInput}
                 value={linkUrl}
-                placeholder="没下载视频？直接粘贴链接，Agent 自动抓取"
+                placeholder="没下载视频？直接粘贴链接，heightlab 自动抓取"
                 onChange={(e) => { setLinkUrl(e.target.value); setSourceMode(e.target.value.trim() === '' ? 'upload' : 'link') }}
               />
             </div>)
