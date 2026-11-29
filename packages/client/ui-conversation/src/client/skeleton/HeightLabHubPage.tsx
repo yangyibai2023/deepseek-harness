@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { HeightLabVoicePanel } from './HeightLabVoicePanel.tsx'
+import { VoiceClonePanel, FaceClonePanel } from './HeightLabAssetPanels.tsx'
 import { TEMPLATE_CARDS, TEMPLATE_ORDER, loadTemplateCatalog, templateThumb, type Recommendation, type TemplateCategory } from './HeightLabTemplates.ts'
 import { VIDEO_CATALOG } from './HeightLabVideoCatalog.ts'
 import { TemplatePreview } from './TemplatePreview.tsx'
@@ -461,31 +461,41 @@ const LabIconEdit = (): ReactNode => {
   )
 }
 
-/* O162（2026-11-29 用户明确要求「用彩色 logo 等 UI 设计的」）：
- * 「形象与声音」合并入口图标——人像轮廓 + 声波，双色渐变。
- *
- * 与 O133 十三轮「图标全 SVG 化」一致（不用 emoji），但**刻意用彩色渐变**
- * 而非单色线性：用户对这张卡的要求是「彩色 logo」，与创作中心那套
- * 彩色渐变图标同族（artSvg + linearGradient），不是实验室那套单色线性。
- * 渐变方向与配色参照 ArtFlame/ArtCopyStrategy 的既有体系（蓝→青 + 粉→紫）。 */
-const LabIconVoiceAvatar = (): ReactNode => {
+/* O165（2026-11-29 用户要求「彩色 logo 等 UI 设计的」）：两个独立资产入口图标。
+ * 声音 = 麦克风（紫→青）；形象 = 人像轮廓（蓝→紫）。
+ * 与创作中心那套彩色渐变图标同族（artSvg + linearGradient），
+ * 刻意区别于实验室其他单色线性图标——这两张是「资产」不是「工具」。 */
+const LabIconVoice = (): ReactNode => {
   const uid = useArtworkId()
   return (
     <svg {...artSvg} width={36} height={36} aria-hidden="true">
-      {/* 人像：肩线 + 头 */}
-      <circle cx="14" cy="12.5" r="5.2" stroke={`url(#${uid}a)`} strokeWidth="2.6" />
-      <path d="M5.5 30c0-4.7 3.8-8.5 8.5-8.5s8.5 3.8 8.5 8.5" stroke={`url(#${uid}a)`} strokeWidth="2.6" strokeLinecap="round" />
-      {/* 声波：三道弧线（越外越短，形成扩散感） */}
-      <path d="M25.5 14.5a5 5 0 0 1 0 7" stroke={`url(#${uid}b)`} strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M29 11a9.5 9.5 0 0 1 0 14" stroke={`url(#${uid}b)`} strokeWidth="2.4" strokeLinecap="round" opacity="0.72" />
-      <path d="M32 7.5a14 14 0 0 1 0 21" stroke={`url(#${uid}b)`} strokeWidth="2.4" strokeLinecap="round" opacity="0.45" />
+      <rect x="14" y="5" width="8" height="15" rx="4" stroke={`url(#${uid}a)`} strokeWidth="2.8" />
+      <path d="M10.5 16.5a7.5 7.5 0 0 0 15 0" stroke={`url(#${uid}a)`} strokeWidth="2.8" strokeLinecap="round" />
+      <path d="M18 24v6M14 30h8" stroke={`url(#${uid}b)`} strokeWidth="2.6" strokeLinecap="round" />
       <defs>
-        <linearGradient id={`${uid}a`} x1="6" y1="7" x2="22" y2="30" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#69B9FF" />
+        <linearGradient id={`${uid}a`} x1="11" y1="6" x2="26" y2="24" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#7C6BE8" />
           <stop offset="1" stopColor="#324DE2" />
         </linearGradient>
-        <linearGradient id={`${uid}b`} x1="25" y1="8" x2="33" y2="29" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#FF8FC7" />
+        <linearGradient id={`${uid}b`} x1="14" y1="24" x2="22" y2="30" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#54ECE7" />
+          <stop offset="1" stopColor="#4B8CF7" />
+        </linearGradient>
+      </defs>
+    </svg>
+  )
+}
+
+const LabIconFace = (): ReactNode => {
+  const uid = useArtworkId()
+  return (
+    <svg {...artSvg} width={36} height={36} aria-hidden="true">
+      <circle cx="18" cy="12.8" r="6.2" stroke={`url(#${uid}a)`} strokeWidth="2.8" />
+      <path d="M7 31c0-5.7 4.9-10.3 11-10.3S29 25.3 29 31" stroke={`url(#${uid}a)`} strokeWidth="2.8" strokeLinecap="round" />
+      <defs>
+        <linearGradient id={`${uid}a`} x1="8" y1="7" x2="29" y2="31" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#69B9FF" />
+          <stop offset="0.55" stopColor="#324DE2" />
           <stop offset="1" stopColor="#B14BD8" />
         </linearGradient>
       </defs>
@@ -513,7 +523,7 @@ const LabIconAutomation = (): ReactNode => {
 /* 实验室条目两型：hub=嵌套打开另一 hub 页（剪辑台）/ panel=原生面板（自动化）。 */
 const LAB_SECTIONS: ReadonlyArray<{
   title: string
-  items: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; target: { kind: 'hub'; page: string } | { kind: 'panel'; panelId: string } | { kind: 'voice' } }>
+  items: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; target: { kind: 'hub'; page: string } | { kind: 'panel'; panelId: string } | { kind: 'asset'; moduleId: 'voice-clone' | 'face-clone' } }>
 }> = [
   {
     title: '生产工具',
@@ -523,22 +533,30 @@ const LAB_SECTIONS: ReadonlyArray<{
     ],
   },
   {
-    /* O162（2026-11-29 用户需求升级）：
-     * 「我需要在'更多功能'里面增加一个'形象与声音'的功能，也是用彩色 logo
-     *  等 UI 设计的。这里面可以单独克隆形象，也可以单独克隆声音。」
+    /* O165（2026-11-29 用户拍板）：从「形象与声音」一张卡拆成**两张独立卡**。
+     * 用户原话：「你把它拆成两个：一个叫'声音克隆'，一个叫'形象定制'。
+     * 那他们每一个都是独立右侧边栏的创作面板，面板就不会乱了。」
      *
-     * 因此从「声音」单卡升级为「形象与声音」合并卡：一张卡进合并面板，
-     * 面板内两个**互相独立**的分区（形象、声音各管各的，不强制绑定）。
-     * 独立于「生产工具」分组：它管理的是**自有资产**（我的脸、我的声音），
-     * 不是生产流程；资产管理本来就该有自己的位置。 */
+     * 拆开的理由（用户给的）：两件事本来就独立，挤在一个面板里状态互相干扰、
+     * 界面也乱；两个面板各自足够简单。
+     *
+     * 独立于「生产工具」分组：它们管理的是**自有资产**（我的脸、我的声音），
+     * 不是生产流程。 */
     title: '形象与声音',
     items: [
       {
-        key: 'voice-avatar',
-        name: '形象与声音',
-        desc: '克隆你的形象和声音——各自独立，做成资产后可反复使用',
-        svg: <LabIconVoiceAvatar />,
-        target: { kind: 'voice' },
+        key: 'voice-clone',
+        name: '声音克隆',
+        desc: '上传一段录音克隆你的声音，之后输入文案就能用它朗读',
+        svg: <LabIconVoice />,
+        target: { kind: 'asset', moduleId: 'voice-clone' },
+      },
+      {
+        key: 'face-clone',
+        name: '形象定制',
+        desc: '上传一张正面照保存为你的形象，之后做视频可反复使用',
+        svg: <LabIconFace />,
+        target: { kind: 'asset', moduleId: 'face-clone' },
       },
     ],
   },
@@ -718,12 +736,14 @@ const creationTabsStyle: CSSProperties = {
 /* O44：'automation'（死值）与 'skill-hub'（ConversationRoot 在到达本组件前
  * 就分流到 HeightLabSkillHub，永远渲染不到）两个键删除；video-studio 页即
  * 「创作中心」四分页容器；library 一级名 2026-11-09 用户拍板改「资产空间」。 */
-/* O161：把声音面板注册到全局，供右栏 ConsoleBody 在 moduleId='voice-studio'
- * 时取用。为什么不直接把组件放 ui-sidebar-right：HeightLabVoices（克隆/录音/
- * 上传）在 ui-settings-general，ui-conversation 已依赖它；若把面板放进
- * ui-sidebar-right 会多一层跨包依赖与注入顺序风险。放在这里加载即注册。 */
+/* O165：把两个资产面板注册到全局，供右栏 ConsoleBody 按 moduleId 取用
+ * （'voice-clone' / 'face-clone'）。为什么不直接放 ui-sidebar-right：
+ * 面板依赖本包已有的 fetch 约定与 token 变量，放这里加载即注册，
+ * 少一层跨包依赖与激活顺序风险。 */
 try {
-  ;(globalThis as { __hlVoicePanel?: () => JSX.Element }).__hlVoicePanel = HeightLabVoicePanel
+  ;(globalThis as {
+    __hlAssetPanels?: Record<string, () => JSX.Element>
+  }).__hlAssetPanels = { 'voice-clone': VoiceClonePanel, 'face-clone': FaceClonePanel }
 } catch { /* 非致命：右栏会显示「面板正在加载」占位 */ }
 
 const PAGE_TITLES: Partial<Record<HubPage, string>> = {
@@ -1072,41 +1092,36 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
                     className={css.studioCard}
                     style={studioCardStyle}
                     onClick={() => {
-                      if (item.target.kind === 'voice') {
-                        window.dispatchEvent(new CustomEvent('hl:close-hub'))
-                        /* O163 二次修正（1129 用户实测仍然弹出创作工作台）：
+                      if (item.target.kind === 'asset') {
+                        /* O165（2026-11-29 用户拍板）：
+                         * 「点击'声音克隆'或'形象克隆'之后，它不用和主页的模板一样，
+                         *  中间变成聊天框，中间更多能力面板以及左侧边栏都不用变，
+                         *  只弹右侧面板就行。因为它不是从模板里面进的，这不属于模板。」
                          *
-                         * 上一版我修成「只发 hl:open-module-console」，仍然不对。
-                         * 真因（现在才看清）：右栏首次打开时 **ConsoleBody 还没挂载**，
-                         * 事件派发出去没有任何监听者，直接丢失；随后 ConsoleBody 挂载，
-                         * 它的恢复逻辑要求
-                         *   localStorage['hl-console-mode']==='module'
-                         *   || sessionStorage['hl-module-console-browse']==='1'
-                         * 我两者都没写 → 不恢复模块态 → 回落到默认「创作控制台」。
-                         * 用户猜得对：**这就是「没做右侧内容所以随便挑了一个」**。
+                         * ⇒ **不发 hl:close-hub**（那正是让中间变回聊天框的原因），
+                         *   也不建新会话、不切 mode。只做两件事：
+                         *   ①落 storage 双凭据（右栏打开是异步的，事件可能丢）
+                         *   ②发事件打开右栏
                          *
-                         * 正解 = 照抄分类卡已验证的写法（本文件 :696 同款）：
-                         *  ① 先直接写 storage 双凭据（因为可能没有监听者）
-                         *  ② 再发事件（有监听者时即时更新）
-                         * 写 browse 标记而不写 hl-console-mode —— 浏览态不标记会话。 */
+                         * 与模板链路的本质区别：模板会进会话（中间变聊天），
+                         * 资产面板只是右栏工具，中间页原地不动。 */
                         try {
                           sessionStorage.setItem('hl-module-console', JSON.stringify({
-                            moduleId: 'voice-studio',
-                            name: '形象与声音',
-                            desc: '克隆你的形象和声音——各自独立，做成资产后可反复使用',
+                            moduleId: item.target.moduleId,
+                            name: item.name,
+                            desc: item.desc,
                             icon: '',
                             templates: [],
                           }))
                           sessionStorage.setItem('hl-module-console-browse', '1')
-                          // 清掉上一次可能残留的模板工作台凭据，否则恢复时优先走模板面板。
+                          // 清掉模板工作台凭据，否则恢复时优先走模板面板。
                           sessionStorage.removeItem('hl-template-console')
                         } catch { /* 非致命 */ }
-                        window.dispatchEvent(new CustomEvent('hl:open-console'))
                         window.dispatchEvent(new CustomEvent('hl:open-module-console', {
                           detail: {
-                            moduleId: 'voice-studio',
-                            name: '形象与声音',
-                            desc: '克隆你的形象和声音——各自独立，做成资产后可反复使用',
+                            moduleId: item.target.moduleId,
+                            name: item.name,
+                            desc: item.desc,
                             templates: [],
                           },
                         }))

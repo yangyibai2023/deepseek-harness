@@ -783,21 +783,25 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     subtitleSummary,
   ].join(' · ')
 
-  /* O161（2026-11-29）：声音面板没有模板概念——它是「克隆 + 朗读」两段式，
-   * 不走模板网格。单独短路在模板分支之前，避免落到「模板整理中」的空态。
-   * 面板本体在 ui-conversation 里（那里有 HeightLabVoices 的完整实现），
-   * 通过全局注册点取用，不在本包重复实现录音/上传逻辑。 */
-  if (moduleConsole !== null && moduleConsole.moduleId === 'voice-studio') {
-    const VoicePanel = (globalThis as { __hlVoicePanel?: () => JSX.Element }).__hlVoicePanel
+  /* O165（2026-11-29 用户拍板拆分）：资产面板没有模板概念——它们是
+   * 「上传→保存→列表」的单一动作，不走模板网格。
+   * 两个独立 moduleId 各渲染自己的面板，互不干扰：
+   *   'voice-clone' → 声音克隆面板
+   *   'face-clone'  → 形象定制面板
+   * 单独短路在模板分支之前，避免落到「模板整理中」的空态。
+   * 面板本体在 ui-conversation 里（那里有 fetch 约定），通过全局注册点取用。 */
+  if (moduleConsole !== null && (moduleConsole.moduleId === 'voice-clone' || moduleConsole.moduleId === 'face-clone')) {
+    const panels = (globalThis as { __hlAssetPanels?: Record<string, () => JSX.Element> }).__hlAssetPanels
+    const AssetPanel = panels?.[moduleConsole.moduleId]
     return (
       <div className={css.console}>
         <div className={css.head}>
           <div className={css.schemaTitle}>{moduleConsole.name}</div>
           <div className={css.headHint}>{moduleConsole.desc}</div>
         </div>
-        {VoicePanel !== undefined
-          ? <VoicePanel />
-          : <div className={css.headHint}>声音面板正在加载，请稍后重试。</div>}
+        {AssetPanel !== undefined
+          ? <AssetPanel />
+          : <div className={css.headHint}>面板正在加载，请稍后重试。</div>}
       </div>
     )
   }
