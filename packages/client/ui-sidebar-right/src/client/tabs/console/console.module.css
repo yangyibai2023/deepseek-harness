@@ -1325,6 +1325,14 @@
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10);
 }
 
+/* O175 v5：链接识别实时反馈（提取到=绿，未检测到=灰底明示原因）。 */
+.wizLinkHintOk { color: #0a8f4b; font-size: 12px; }
+.wizLinkHintBad {
+  color: var(--dsw-alias-text-secondary, #595959);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 /* O175 v2：上传卡内链接区（「或」分隔 + 无边框输入）。 */
 .wizLinkArea {
   display: flex;

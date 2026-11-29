@@ -137,12 +137,13 @@ export function ReplicationWizard(props: {
     if (dispatchedRef.current === 'analyze') return
     /* O175：链接模式——用户没下载视频，交爆款复刻 Agent 下载/转写（含录屏甄别）。 */
     if (sourceMode === 'link') {
-      const url = linkUrl.trim()
-      if (!/^https?:\/\//.test(url)) return
+      const url = extractedLink
+      if (url === null) return
       dispatchedRef.current = 'analyze'
       sendTask([
         '【视频复刻 · 向导第一步：获取并拆解原片（链接模式）】',
-        `[用户未下载视频，直接提供了视频链接：${url}]`,
+        `[用户未下载视频，粘贴的是分享文案，原文：${linkUrl.trim()}]`,
+        `[提取到的视频链接：${url}]`,
         '- 由爆款复刻 Agent（章程 skill: heightlab-agent-baokuan-replication）路由：先用视频抓取能力取得原片（抖音等平台链接用 douyin_video_analysis 抓取与转写；可直连下载的链接用 ffmpeg 落盘工作区）',
         '- 若原片是录屏：手机信号栏/状态栏/聊天界面等无关信息一律忽略，只以参考视频画面内容为准',
         '- 取得原片后执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：摸清时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
@@ -338,9 +339,15 @@ export function ReplicationWizard(props: {
     if (!on && screen === key) setScreen('select')
   }
 
-  /* O175：第一步「下一步」可用条件——上传模式须已上传成功；链接模式须合法 URL。 */
+  /* O175 v5（用户实测「粘贴抖音分享文案没法点下一步」）：用户常**整段粘贴**
+   * 分享文案（链接在中间而非开头）——从任意位置提取 http(s) 链接（排除
+   * 中文标点尾巴）；提取不到=下一步保持禁用并明示提示，不静默。 */
+  const extractedLink = (() => {
+    const m = linkUrl.match(/https?:\/\/[^\s"'<>，。；、！？）】『「]+/i)
+    return m === null ? null : m[0]
+  })()
   const nextDisabled = sourceMode === 'link'
-    ? !/^https?:\/\//.test(linkUrl.trim())
+    ? extractedLink === null
     : source === null || source.path === undefined
 
   /* 从选择页跳到第一个选中的子步骤（或直接到规格页）。 */
@@ -448,6 +455,12 @@ export function ReplicationWizard(props: {
                 placeholder="没下载视频？直接粘贴链接，heightlab 自动抓取"
                 onChange={(e) => { setLinkUrl(e.target.value); setSourceMode(e.target.value.trim() === '' ? 'upload' : 'link') }}
               />
+              {linkUrl.trim() !== '' && extractedLink === null
+                ? <div className={`${css.wizLinkHint} ${css.wizLinkHintBad}`}>未检测到链接：请粘贴包含 https:// 链接的分享文案，或直接上传视频文件</div>
+                : null}
+              {linkUrl.trim() !== '' && extractedLink !== null
+                ? <div className={`${css.wizLinkHint} ${css.wizLinkHintOk}`}>已识别链接 ✓</div>
+                : null}
             </div>)
         ) : (
           <>
