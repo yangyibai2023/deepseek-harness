@@ -259,10 +259,10 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   }
   const [execution, setExecution] = useState<'step' | 'once'>('step')
   const [count, setCount] = useState(1)
-  // 拆解抽帧密度（interval 秒/帧，云镜 extract_frames 参数）：1=标准（每秒1帧）、
+  // 拆解抽帧密度（interval 秒/帧，内置 extract_frames 参数）：1=标准（每秒1帧）、
   // 0.5=精细、2=快速。35s 视频默认出 35 帧。
   const [frameInterval, setFrameInterval] = useState<'0.5' | '1' | '2'>('1')
-  // 复刻方式（2026-09-19 用户拍板）：storyboard=分镜驱动（云镜原版，默认）；
+  // 复刻方式（2026-09-19 用户拍板）：storyboard=分镜驱动（原版，默认）；
   // pixel=像素复刻（逐段带原片分段 video_paths 视频参考）。
   const [repMode, setRepMode] = useState<'storyboard' | 'pixel'>('storyboard')
   const [fields, setFields] = useState<Record<string, string>>(defaultFields)

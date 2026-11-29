@@ -995,7 +995,7 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
                         style={studioCardStyle}
                         onClick={() => {
                           if (card.moduleId === 'replication') {
-                            // 爆款复刻：专属 FY1 云镜链（既有通道，0.5.7 已修工作区解析）。
+                            // 爆款复刻：专属 FY1 复刻链（既有通道，0.5.7 已修工作区解析）。
                             window.dispatchEvent(new CustomEvent('hl:start-replication'))
                             window.dispatchEvent(new CustomEvent('hl:close-hub'))
                             return

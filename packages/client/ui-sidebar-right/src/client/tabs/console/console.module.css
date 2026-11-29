@@ -98,6 +98,25 @@
 .field input[type='text']:focus {
   border-color: #1a1a1a;
 }
+/* O175 v12：文案预览可编辑框（长文本，行高放宽便于逐行核对）。 */
+.field textarea.wizCopyArea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l3, #d9d9d9);
+  border-radius: 8px;
+  background: var(--dsw-alias-surface-primary, #fff);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--dsw-alias-label-primary, #1a1a1a);
+  outline: none;
+  resize: vertical;
+  min-height: 160px;
+}
+.field textarea.wizCopyArea:focus {
+  border-color: #1a1a1a;
+}
 .slot {
   display: flex;
   flex-direction: column;

@@ -27,7 +27,7 @@ import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 type Screen =
   | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
   | 'product' | 'character' | 'scene' | 'copyVoice'
-  | 'specs' | 'generating' | 'result' | 'analyzeFailed'
+  | 'copyPreview' | 'specs' | 'generating' | 'result' | 'analyzeFailed'
 
 interface PickedFile {
   name: string
@@ -140,6 +140,9 @@ export function ReplicationWizard(props: {
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
+  /* O175 v12：文案预览草案（用户可编辑；确认后随任务文本下发）。 */
+  const [copyDraft, setCopyDraft] = useState('')
+  const [copyDraftLoading, setCopyDraftLoading] = useState(false)
   /* O175 v8：兜底按钮只在引擎真正空闲时亮（替代纯 45s 定时——引擎还在跑也
    * 亮按钮会诱用户提前翻页，第 3 步数据不完整）。判据 [data-chat-running]：
    * 聊天侧 RunningStatus 仅在回合运行期间渲染（/hl/app-state 的 running 同源，
@@ -199,7 +202,7 @@ export function ReplicationWizard(props: {
         '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话，换了会话=进度永久丢失）',
         `[用户未下载视频，粘贴的是分享文案，原文：${linkUrl.trim()}]`,
         `[提取到的视频链接：${url}]`,
-        '- 由爆款复刻 Agent（章程 skill: heightlab-agent-baokuan-replication）路由。⭐抓取通道按固定次序，禁止自由发挥：①首选=客户端浏览器通道（douyin_video_analysis，本机登录态直取——通道报未登录时，提示用户扫码即可，登录态会保留）；②兜底一=服务端自部署抓取（网关 douyin-video）；③兜底二=直连解析短链+复刻包下载。前一通道失败自动按序进下一通道，每个通道的结果/失败原因都要在回复里说明',
+        '- 由爆款复刻 Agent（章程 skill: heightlab-agent-baokuan-replication）路由。⛔禁止自行探测：拿到链接就直接调工具，不许先用 curl/WebFetch/终端解析短链、抓分享页、猜 API 域名——抖音风控下这些全部无效且极慢（用户实测实锤）。⭐抓取通道按固定次序：①首选=客户端浏览器通道（douyin_video_analysis，本机登录态直取；通道报未登录→提示用户扫码）；②兜底一=客户端复刻包（video_replication_pack，同样本机登录态，一步出文案+抽帧+分镜）；③兜底二=请用户直接上传视频文件（最稳）。任一步成功即停止，禁止继续试后续通道；每个通道的结果/失败原因都要在回复里说明',
         '- ⭐通道①结果必须如实区分并告知用户：「报未登录」→提示扫码（该弹窗会自动亮出）；「报 data-wall/风控扣留/空数据」→这是抖音风控扣留数据，**不是登录问题，登录态正常，禁止说「登录态为空/失效」**，通道已自动重试一次，仍失败按次序进下一通道或建议用户直接上传视频文件；「成功」→正常继续',
         '- 若原片是录屏：手机信号栏/状态栏/聊天界面等无关信息一律忽略，只以参考视频画面内容为准',
         '- 取得原片后执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：摸清时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
@@ -234,6 +237,12 @@ export function ReplicationWizard(props: {
     const req: string[] = []
     if (changes.product && productName.trim() !== '') req.push(`- 替换产品：${productName.trim()}`)
     if (changes.copy) req.push(copyMode === 'keep' ? '- 文案：保留原片文案' : '- 文案：按原片结构重写')
+    /* O175 v12：用户在文案预览屏确认（可编辑）的草案是最终口播稿——优先级
+     * 高于上面的文案模式行，模型必须逐字使用。 */
+    if (copyDraft.trim() !== '') {
+      req.push('- ⭐文案定稿（用户在向导确认，逐字使用，禁止改写）：')
+      for (const line of copyDraft.trim().split('\n')) req.push(`  ${line}`)
+    }
     /* 声音/字幕/复刻方式缺省行与经典 generate() 逐字同源（2026-09 拍板文本）。 */
     const voiceLine = voiceMode === 'asset' && voiceAsset !== null
       ? `- 语音：有声（忠实原片表演形态）· 音色使用用户资产声音「${voiceAsset.name}」（${voiceAsset.path ?? ''}），显式指定，非自动附加`
@@ -258,6 +267,55 @@ export function ReplicationWizard(props: {
     ].join('\n')
     sendTask(text)
   }
+
+  /* O175 v12：索取「改版文案草案」（只出文案不生成画面）。用户点「让 AI
+   * 重写一版」或首次进预览屏时调用；模型把草案写成一行 `[文案草案] ...`
+   * 便于前端取回，同时正文里给用户看。 */
+  const requestCopyDraft = async (rewrite: boolean): Promise<void> => {
+    if (copyDraftLoading) return
+    setCopyDraftLoading(true)
+    try {
+      const detail = rewrite ? '请按原片结构重写一版' : '请输出本片原口播文案'
+      sendTask([
+        '【视频复刻 · 向导文案预览（只出文案，禁止生成任何画面）】',
+        '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具',
+        `- ${detail}：同节奏、同句数、同钩子位置；一句一行，不加解释、不加序号`,
+        '- ⭐输出格式（必须严格）：先一行 `[文案草案]`，然后逐行给出最终要用的口播文案原文，最后一行 `[/文案草案]`',
+        '- 该文案将作为本次复刻的唯一口播稿；用户确认后会随生成任务下发',
+      ].join('\n'))
+    } finally {
+      /* 草案由轮询读取（见下方 copyPreview 侦听）；此处只解除 loading 兜底 45s。 */
+      window.setTimeout(() => setCopyDraftLoading(false), 45_000)
+    }
+  }
+
+  /* O175 v12：读取模型回写到对话的文案草案（工作流状态里的 copy_draft）。 */
+  useEffect(() => {
+    if (screen !== 'copyPreview') return
+    const iv = window.setInterval(async () => {
+      try {
+        const res = await fetch('/hl/workflow-state')
+        const raw = (await res.json()) as WfStateResponse & { copy_draft?: unknown }
+        const w = (raw.workflow ?? raw) as { copy_draft?: unknown }
+        const draft = raw.copy_draft ?? w.copy_draft
+        if (typeof draft === 'string' && draft.trim() !== '' && draft !== copyDraft) {
+          setCopyDraft(draft.trim())
+          setCopyDraftLoading(false)
+        }
+      } catch { /* 宿主未就绪：保持占位 */ }
+    }, 2500)
+    return () => { window.clearInterval(iv) }
+  }, [screen, copyDraft])
+
+  /* O175 v12：进入文案预览屏时自动索取草案（每次进入只发一次）。 */
+  const draftRequestedRef = useRef(false)
+  useEffect(() => {
+    if (screen === 'copyPreview' && !draftRequestedRef.current) {
+      draftRequestedRef.current = true
+      void requestCopyDraft(copyMode === 'rewrite')
+    }
+    if (screen !== 'copyPreview') draftRequestedRef.current = false
+  }, [screen, copyMode])
 
   const dispatchPoster = (): void => {
     sendTask([
@@ -457,6 +515,9 @@ export function ReplicationWizard(props: {
   if (changes.character) order.push('character')
   if (changes.scene) order.push('scene')
   if (changes.copy) order.push('copyVoice')
+  /* O175 v12（用户实测「更换之前应该先出文案让我预览，我确认没问题再进行
+   * 下一步」）：改造项填完后、出规格前固定插入「文案预览确认」屏。 */
+  if (changes.copy || changes.product || changes.character || changes.scene) order.push('copyPreview')
   order.push('specs', 'generating', 'result')
   const stepIdx = order.indexOf(screen)
   const stepLabel = stepIdx >= 0 ? `第 ${stepIdx + 1} 步 · 共 ${order.length} 步` : ''
@@ -479,13 +540,14 @@ export function ReplicationWizard(props: {
     ? extractedLink === null
     : source === null || source.path === undefined
 
-  /* 从选择页跳到第一个选中的子步骤（或直接到规格页）。 */
+  /* 从选择页跳到第一个选中的子步骤（或直接到文案预览/规格页）。 */
+  const anyChange = changes.product || changes.character || changes.scene || changes.copy
   const firstSubAfterSelect = (): Screen => {
     if (changes.product) return 'product'
     if (changes.character) return 'character'
     if (changes.scene) return 'scene'
     if (changes.copy) return 'copyVoice'
-    return 'specs'
+    return anyChange ? 'copyPreview' : 'specs'
   }
   const nextAfter = (cur: 'product' | 'character' | 'scene' | 'copyVoice'): Screen => {
     const seq: Array<'product' | 'character' | 'scene' | 'copyVoice'> = ['product', 'character', 'scene', 'copyVoice']
@@ -494,7 +556,8 @@ export function ReplicationWizard(props: {
       const selKey = s === 'copyVoice' ? 'copy' : s
       if (changes[selKey]) return s
     }
-    return 'specs'
+    /* v12：子步骤走完 → 有任一改造就先进文案预览确认。 */
+    return anyChange ? 'copyPreview' : 'specs'
   }
 
   /* —— 小部件 —— */
@@ -800,6 +863,35 @@ export function ReplicationWizard(props: {
           : null}
         <div className={css.wizActions}>
           {primaryBtn('下一步', voiceMode === 'asset' && voiceAsset === null, () => setScreen(nextAfter('copyVoice')))}
+        </div>
+      </>,
+    )
+  }
+
+  /* O175 v12（用户令「更换之前先出文案让我预览，确认没问题再进行下一步」）：
+   * 进入本屏即向对话索取「改版文案草案」（只出文案，不生成任何画面）；用户
+   * 确认后才进规格页走生成。文案草案同时回填到可编辑框，用户可直接改字。 */
+  if (screen === 'copyPreview') {
+    return shell(
+      <>
+        <div className={css.wizTitle}>先看文案，确认再生成</div>
+        <div className={css.wizSub}>
+          下面是这次要用的口播文案草案。满意就点「确认，开始生成」；要改直接在框里改。
+        </div>
+        <label className={css.field}>
+          <span>口播文案（可编辑）</span>
+          <textarea
+            className={css.wizCopyArea}
+            rows={8}
+            value={copyDraft}
+            placeholder={copyDraftLoading ? '正在按原片结构起草文案…（也可自己直接写）' : '文案草案会显示在这里'}
+            onChange={e => setCopyDraft(e.target.value)}
+          />
+        </label>
+        {copyDraftLoading ? <div className={css.wizSub}>正在起草…（不生成任何画面）</div> : null}
+        <div className={css.wizActions}>
+          {ghostBtn('让 AI 重写一版', () => { void requestCopyDraft(true) })}
+          {primaryBtn('确认，开始生成', copyDraft.trim() === '' || copyDraftLoading, () => setScreen('specs'))}
         </div>
       </>,
     )
