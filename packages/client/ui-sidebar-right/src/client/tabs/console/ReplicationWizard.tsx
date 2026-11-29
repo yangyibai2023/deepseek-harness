@@ -151,9 +151,10 @@ export function ReplicationWizard(props: {
       dispatchedRef.current = 'analyze'
       sendTask([
         '【视频复刻 · 向导第一步：获取并拆解原片（链接模式）】',
+        '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话，换了会话=进度永久丢失）',
         `[用户未下载视频，粘贴的是分享文案，原文：${linkUrl.trim()}]`,
         `[提取到的视频链接：${url}]`,
-        '- 由爆款复刻 Agent（章程 skill: heightlab-agent-baokuan-replication）路由：先用视频抓取能力取得原片（抖音等平台链接用 douyin_video_analysis 抓取与转写；可直连下载的链接用 ffmpeg 落盘工作区）',
+        '- 由爆款复刻 Agent（章程 skill: heightlab-agent-baokuan-replication）路由。⭐抓取通道按固定次序，禁止自由发挥：①首选=客户端浏览器通道（douyin_video_analysis，本机登录态直取——通道报未登录时，提示用户扫码即可，登录态会保留）；②兜底一=服务端自部署抓取（网关 douyin-video）；③兜底二=直连解析短链+复刻包下载。前一通道失败自动按序进下一通道，每个通道的结果/失败原因都要在回复里说明',
         '- 若原片是录屏：手机信号栏/状态栏/聊天界面等无关信息一律忽略，只以参考视频画面内容为准',
         '- 取得原片后执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：摸清时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
         '- 只做获取与拆解，不生成任何画面；改造参数由向导后续步骤下发',
@@ -165,6 +166,7 @@ export function ReplicationWizard(props: {
     dispatchedRef.current = 'analyze'
     sendTask([
       '【视频复刻 · 向导第一步：拆解原片】',
+      '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话）',
       `[用户上传了一个视频，本地路径：${source.path}]`,
       '请执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：',
       '- 摸清原片时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
@@ -189,7 +191,7 @@ export function ReplicationWizard(props: {
       ? `- 语音：有声（忠实原片表演形态）· 音色使用用户资产声音「${voiceAsset.name}」（${voiceAsset.path ?? ''}），显式指定，非自动附加`
       : '- 语音：智能识别（跟随原片）——以阶段1/2 对原片的真实分析为准：原片有人声 → 按原片形态生成人声（唱则唱、说则说，不得改成口播）；原片无人声（仅背景音/环境音）→ 不生成任何人声。判定依据须在方案确认里说明，禁止猜测。'
     const text = [
-      '【视频复刻 · 向导执行】拆解已完成（上一轮），请按以下参数执行复刻，以下参数为用户在创作向导的指定：',
+      '【视频复刻 · 向导执行】一切工作必须在当前会话执行（禁止新建/切换会话）。拆解已完成（上一轮），请按以下参数执行复刻，以下参数为用户在创作向导的指定：',
       '- 模型：MiniMax-H3',
       '- 拆解抽帧密度：每 1 秒一帧',
       `- 清晰度：${resolution}`,
@@ -508,7 +510,7 @@ export function ReplicationWizard(props: {
         {stalled
           ? (
             <button type="button" className={css.wizBtn} onClick={() => { if (analyzing) { setResultNote('拆解已在左侧对话完成（引擎已结束）。'); setScreen('analyzeResult') } else { setScreen('result') } }}>
-              引擎已结束？进入下一步 →
+              引擎可能已完成？进入下一步 →
             </button>
           )
           : null}
