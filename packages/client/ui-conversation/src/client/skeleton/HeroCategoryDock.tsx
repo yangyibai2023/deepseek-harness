@@ -213,11 +213,17 @@ export function HeroCategoryCards({ category, compact = false }: {
       }))
       return
     }
-    /* O172 第一步（2026-11-29 用户拍板）：开始页保持原样——八卡点击维持
-     * 原模板工作台行为，中间页不动；向导接入等第二步指令再接。
-     * （此前一版曾把爆款卡特判到 hl:start-replication，已撤。）
-     * 届时注意：运行时 item.name 是目录名「爆款1比1对标复刻」，特判要用
-     * 目录 id（含 baokuan）匹配，不能用展示名。 */
+    /* O172（2026-11-29 用户拍板）：中间开始页（高能实验室/输入框/八卡）保持
+     * 原样——「爆款复刻」卡点击**不建会话、不切模式**（hl:start-replication
+     * 会新建会话导致中间被切走，用户实测否决两次），只派发 hl:open-console
+     * 弹右侧傻瓜式 7 步向导（ConsoleBody 向导分支：wizardOn 且无模块/模板态），
+     * 任务走当前会话。其余七卡维持原模板工作台。
+     * ⭐判定用目录 id 含 baokuan——运行时 item.name 是目录名
+     * 「爆款1比1对标复刻」，展示名匹配永不命中（实测踩过）。 */
+    if (String(item.id ?? '').includes('baokuan') || item.name === '爆款视频复刻') {
+      window.dispatchEvent(new CustomEvent('hl:open-console'))
+      return
+    }
     try {
       sessionStorage.setItem('hl-template-console', JSON.stringify({ id: item.id, template: item.name, skill: item.skill }))
     } catch { /* 非致命 */ }
