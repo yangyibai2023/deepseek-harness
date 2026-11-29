@@ -115,6 +115,15 @@ export function ReplicationWizard(props: {
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
+  /* O175 v5（用户实测卡 92%）：引擎完成但 workflow_stage 漏报时，45s 后亮出
+   * 手动兜底按钮（诚实标注），绝不无限卡死。 */
+  const [stalled, setStalled] = useState(false)
+  useEffect(() => {
+    if (screen !== 'analyzing' && screen !== 'generating') { setStalled(false); return }
+    const t0 = Date.now()
+    const iv = window.setInterval(() => { if (Date.now() - t0 > 45_000) setStalled(true) }, 2000)
+    return () => { window.clearInterval(iv) }
+  }, [screen])
 
   const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
 
@@ -148,7 +157,7 @@ export function ReplicationWizard(props: {
         '- 若原片是录屏：手机信号栏/状态栏/聊天界面等无关信息一律忽略，只以参考视频画面内容为准',
         '- 取得原片后执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：摸清时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
         '- 只做获取与拆解，不生成任何画面；改造参数由向导后续步骤下发',
-        '- 完成后调用 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）',
+        '- ⭐开工第一件事先调 workflow_stage（stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
       ].join('\n'))
       return
     }
@@ -160,7 +169,7 @@ export function ReplicationWizard(props: {
       '请执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：',
       '- 摸清原片时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
       '- 只做拆解，不生成任何画面；改造参数由向导后续步骤下发',
-      '- 拆解完成后调用 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）',
+      '- ⭐开工第一件事先调 workflow_stage（stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
     ].join('\n'))
   }
 
@@ -496,6 +505,13 @@ export function ReplicationWizard(props: {
         <div className={css.wizLoadingPct}>{analyzing ? '正在拆解' : '正在剪辑'} {Math.round(prog.pct)}%</div>
         <div className={css.wizLoadingBar}><div style={{ width: `${prog.pct}%` }} /></div>
         <div className={css.wizLoadingStage}>{prog.text}（进度可在左侧对话查看实时执行）</div>
+        {stalled
+          ? (
+            <button type="button" className={css.wizBtn} onClick={() => { if (analyzing) { setResultNote('拆解已在左侧对话完成（引擎已结束）。'); setScreen('analyzeResult') } else { setScreen('result') } }}>
+              引擎已结束？进入下一步 →
+            </button>
+          )
+          : null}
         {!analyzing
           ? (
             <button type="button" className={css.wizDemoLink} onClick={() => { setResultNote('演示预览：以下为结果页版式，真实成片以左侧对话交付为准。'); setScreen('result') }}>
