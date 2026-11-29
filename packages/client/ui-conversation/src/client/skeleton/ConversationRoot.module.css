@@ -1216,7 +1216,8 @@
  * 16px ≈ 与右栏教程卡顶（面板头 ~38 + 壳 padding 18）视觉同一起始线。
  * 折叠/间距体系不动：本规则只改栈的顶部起始位置。 */
 .root[data-phase='hero'][data-console-open='1'] .composerSeat {
-  margin-top: 16px;
+  /* v3（1130）：16→70——与右栏壳顶距 72 对同一条线（≈110），整体居中。 */
+  margin-top: 70px;
 }
 .root[data-phase='hero'] .composerHero {
   /* O138（1129 用户实测「向上滑不动、第 4 排显示不全」）：此前 height=

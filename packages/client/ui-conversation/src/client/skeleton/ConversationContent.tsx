@@ -132,15 +132,19 @@ export function ConversationContent(props: ConversationContentProps) {
      * 里改滚动位置 = 触发新的 scroll 事件 → 反馈循环 → 浏览器回弹+抖动。
      * 防重合改由 CSS 布局保证（压缩态模板区自带 max-height + 内滚，见
      * HeroCategoryDock），因此这里无需 clamp。 */
-    const squeeze = Math.min(1, Math.max(0, el.scrollTop / 24))
+    /* O173 续（1130 用户反馈「上滑过程中仍抖」）：**量化到整数像素步进**——
+     * WebKit 触控板 scrollTop 是小数，fractional 值流入 calc() 高度/边距
+     * （shield 高度、margin-bottom、rise）→ 每帧亚像素布局噪声 = 逐帧抖。
+     * Math.round 后 1px 步进在 24px 折叠行程里不可感知，端点与间距不变。 */
+    const squeeze = Math.min(1, Math.max(0, Math.round(el.scrollTop) / 24))
     el.style.setProperty('--hl-squeeze', squeeze.toFixed(4))
     /* O153（2026-11-29 用户：「折叠的同时输入框整体也要往上移动，它和横排按钮
      * 还有很大距离（实测 41px），可以移到只剩一条缝，分两段式，交互要丝滑」）：
      * 折叠进度 0→1 的同时，把输入卡**上移**（吃掉那 41px 间距，留 12px 缝）。
-     * 用 CSS 变量驱动（transform），与折叠同一平滑源；只写变量不写 scrollTop
+     * 用 CSS 变量驱动，与折叠同一平滑源；只写变量不写 scrollTop
      * → 不回弹、不抖动。上限 = 41-12=29px，正好剩一条缝。 */
     const CARD_RISE_MAX = 29
-    el.style.setProperty('--hl-card-rise', `${(squeeze * CARD_RISE_MAX).toFixed(1)}px`)
+    el.style.setProperty('--hl-card-rise', `${Math.round(squeeze * CARD_RISE_MAX)}px`)
   }, [])
 
   /* O144（2026-11-29 用户：「只有鼠标在输入框上才能滑动，整页都该能滑，
