@@ -59,19 +59,24 @@ function DropZone(props: {
   accept: string
   multiple: boolean
   onFiles: (files: FileList) => void
+  /* O175 v2：卡片内底部扩展区（如「或粘贴链接」）；点击不触发选文件。 */
+  footer?: ReactNode
 }): ReactNode {
   const ref = useRef<HTMLInputElement | null>(null)
   return (
     <>
-      <button type="button" className={css.wizDrop} onClick={() => ref.current?.click()}>
-        <span className={css.wizDropIcon}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 16V4" /><path d="m6 10 6-6 6 6" /><path d="M4 20h16" />
-          </svg>
-        </span>
-        <span className={css.wizDropText}>{props.label}</span>
-        <span className={css.wizDropHint}>{props.hint}</span>
-      </button>
+      <div className={css.wizDrop}>
+        <button type="button" className={css.wizDropClick} onClick={() => ref.current?.click()}>
+          <span className={css.wizDropIcon}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 16V4" /><path d="m6 10 6-6 6 6" /><path d="M4 20h16" />
+            </svg>
+          </span>
+          <span className={css.wizDropText}>{props.label}</span>
+          <span className={css.wizDropHint}>{props.hint}</span>
+        </button>
+        {props.footer}
+      </div>
       <input
         ref={ref}
         type="file"
@@ -372,8 +377,11 @@ export function ReplicationWizard(props: {
     <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`} onClick={onClick}>{label}</button>
   )
 
-  const dropZone = (label: string, hint: string, accept: string, multiple: boolean, onFiles: (files: FileList) => void): ReactNode => (
-    <DropZone label={label} hint={hint} accept={accept} multiple={multiple} onFiles={onFiles} />
+  const dropZone = (
+    label: string, hint: string, accept: string, multiple: boolean,
+    onFiles: (files: FileList) => void, footer?: ReactNode,
+  ): ReactNode => (
+    <DropZone label={label} hint={hint} accept={accept} multiple={multiple} onFiles={onFiles} footer={footer} />
   )
 
   const imageRows = (list: PickedFile[], onRemove: (idx: number) => void): ReactNode => (
@@ -422,62 +430,44 @@ export function ReplicationWizard(props: {
       <>
         <div className={css.wizTitle}>上传要复刻的视频</div>
         <div className={css.wizSub}>选一条对标爆款，AI 自动拆脚本、分镜与钩子，换品换人换文案重新生成。</div>
-        {/* O175：复刻方式胶囊（第一步可选；默认分镜驱动）。 */}
+        {/* O175 v2（用户拍板）：复刻方式=滑块分段（个人/OPC 团队同款；默认分镜驱动）。 */}
         <div className={css.wizFieldBlock}>
           <span className={css.wizFieldLabel}>复刻方式</span>
-          <div className={css.wizSegRow}>
-            <button type="button" className={`${css.wizSeg} ${repMode === 'storyboard' ? css.wizSegOn : ''}`} onClick={() => setRepMode('storyboard')}>
-              <span className={css.wizSegName}>分镜驱动</span>
-              <span className={css.wizSegDesc}>按分镜重新演绎（推荐）</span>
-            </button>
-            <button type="button" className={`${css.wizSeg} ${repMode === 'pixel' ? css.wizSegOn : ''}`} onClick={() => setRepMode('pixel')}>
-              <span className={css.wizSegName}>像素复刻</span>
-              <span className={css.wizSegDesc}>逐段贴原片 · 更像原片</span>
-            </button>
+          <div className={css.wizSegCtrl}>
+            <button type="button" className={`${css.wizSeg} ${repMode === 'storyboard' ? css.wizSegOn : ''}`} onClick={() => setRepMode('storyboard')}>分镜驱动</button>
+            <button type="button" className={`${css.wizSeg} ${repMode === 'pixel' ? css.wizSegOn : ''}`} onClick={() => setRepMode('pixel')}>像素复刻</button>
           </div>
         </div>
-        {/* O175：素材来源切换（上传视频 / 视频链接）。 */}
-        <div className={css.wizFieldBlock}>
-          <span className={css.wizFieldLabel}>素材来源</span>
-          <div className={css.wizSegRow}>
-            <button type="button" className={`${css.wizSeg} ${sourceMode === 'upload' ? css.wizSegOn : ''}`} onClick={() => setSourceMode('upload')}>
-              <span className={css.wizSegName}>上传视频</span>
-            </button>
-            <button type="button" className={`${css.wizSeg} ${sourceMode === 'link' ? css.wizSegOn : ''}`} onClick={() => setSourceMode('link')}>
-              <span className={css.wizSegName}>视频链接</span>
-            </button>
-          </div>
-        </div>
-        {sourceMode === 'upload' ? (
-          source === null ? (
-            dropZone('点击选择视频文件', '支持 MP4 / MOV / WebM，建议 60 秒以内', 'video/mp4,video/quicktime,video/webm,video/x-m4v', false, (files) => { void pickVideo(files[0] as File) })
-          ) : (
-            <>
-              <div className={css.wizPreview}>
-                {source.localUrl !== undefined ? <video src={source.localUrl} controls={false} muted /> : null}
-              </div>
-              <div className={css.wizFileRow}>
-                <span className={css.wizFileName}>{source.name}</span>
-                <span className={css.wizFileSize}>{formatSize(source.size)}</span>
-                {source.uploading ? (
-                  <>
-                    <span className={css.wizFileBar}><div /></span>
-                    <span className={css.wizFileState}>上传中…</span>
-                  </>
-                ) : (
-                  <span className={css.wizFileOk}>已上传 ✓</span>
-                )}
-                <button type="button" className={css.wizFileBtn} onClick={() => setSource(null)}>重选</button>
-              </div>
-            </>
-          )
+        {/* O175 v2（用户拍板）：素材来源胶囊撤掉——链接入口并入上传卡（傻瓜式）。 */}
+        {source === null ? (
+          dropZone('点击选择视频文件', '支持 MP4 / MOV / WebM，建议 60 秒以内', 'video/mp4,video/quicktime,video/webm,video/x-m4v', false, (files) => { void pickVideo(files[0] as File) },
+            <div className={css.wizLinkArea}>
+              <div className={css.wizOr}><span>或</span></div>
+              <input
+                className={css.wizLinkInput}
+                value={linkUrl}
+                placeholder="没下载视频？直接粘贴链接，Agent 自动抓取"
+                onChange={(e) => { setLinkUrl(e.target.value); setSourceMode(e.target.value.trim() === '' ? 'upload' : 'link') }}
+              />
+            </div>)
         ) : (
           <>
-            <label className={css.field}>
-              <span>视频链接</span>
-              <input value={linkUrl} placeholder="粘贴抖音等平台分享链接，Agent 自动下载并转写" onChange={e => setLinkUrl(e.target.value)} />
-            </label>
-            <div className={css.wizLinkHint}>没下载视频也没关系：粘贴链接交给 Agent 抓取转写；录屏素材会自动忽略手机信号栏等无关信息，只取参考视频内容。</div>
+            <div className={css.wizPreview}>
+              {source.localUrl !== undefined ? <video src={source.localUrl} controls={false} muted /> : null}
+            </div>
+            <div className={css.wizFileRow}>
+              <span className={css.wizFileName}>{source.name}</span>
+              <span className={css.wizFileSize}>{formatSize(source.size)}</span>
+              {source.uploading ? (
+                <>
+                  <span className={css.wizFileBar}><div /></span>
+                  <span className={css.wizFileState}>上传中…</span>
+                </>
+              ) : (
+                <span className={css.wizFileOk}>已上传 ✓</span>
+              )}
+              <button type="button" className={css.wizFileBtn} onClick={() => setSource(null)}>重选</button>
+            </div>
           </>
         )}
         <div className={css.wizActions}>
