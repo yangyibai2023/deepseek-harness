@@ -1,9 +1,14 @@
 /**
- * 声音面板（O161，2026-11-29）
+ * 形象与声音面板（O161 声音 / O162 合并形象，2026-11-29）
  *
- * 用户需求：
- *   「支持声音克隆，例如上传一段音频后，即可将声音克隆并存为资产；
- *    调用时输入文案，它就能将其读出来。」
+ * 用户需求演进：
+ *   O161「支持声音克隆，例如上传一段音频后，即可将声音克隆并存为资产；
+ *        调用时输入文案，它就能将其读出来。」
+ *   O162「我需要在'更多功能'里面增加一个'形象与声音'的功能……
+ *        这里面可以单独克隆形象，也可以单独克隆声音。」
+ *
+ * ⇒ 两个分区**互相独立**：只克隆形象、只克隆声音、或两者都做，都成立。
+ *   不强制「先有形象才能用声音」，也不把两者绑成一个流程。
  *
  * 本面板必须同时具备两件事，缺一不算完成：
  *   ① 声音资产：上传录音克隆 / 列表 / 试听 / 删除
@@ -109,7 +114,18 @@ async function errorText(response: Response): Promise<string> {
   return typeof message === 'string' && message !== '' ? message : '操作失败，请稍后重试。'
 }
 
+interface AvatarItem {
+  avatar_reference: string
+  name?: string | null
+  status: string
+  preview_url?: string | null
+}
+
 export function HeightLabVoicePanel() {
+  const [avatars, setAvatars] = useState<AvatarItem[]>([])
+  const [avatarName, setAvatarName] = useState('')
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const avatarFileRef = useRef<HTMLInputElement | null>(null)
   const [voices, setVoices] = useState<VoiceItem[]>([])
   const [selected, setSelected] = useState<string>('')
   const [text, setText] = useState('')
@@ -133,7 +149,73 @@ export function HeightLabVoicePanel() {
     } catch { /* 列表失败不打扰用户 */ }
   }, [])
 
-  useEffect(() => { void loadVoices() }, [loadVoices])
+  const loadAvatars = useCallback(async (): Promise<void> => {
+    try {
+      const response = await fetch('/hl/avatars')
+      if (!response.ok) return
+      const data = (await response.json().catch(() => ({}))) as { items?: AvatarItem[] }
+      if (Array.isArray(data.items)) setAvatars(data.items)
+    } catch { /* 列表失败不打扰用户 */ }
+  }, [])
+
+  useEffect(() => { void loadVoices(); void loadAvatars() }, [loadVoices, loadAvatars])
+
+  /* O162：克隆形象。走既有 /hl/avatars（HeyGen 标准照片形象），
+   * 与声音**完全独立**——不共享任何状态或前置条件。 */
+  const cloneAvatar = async (file: File): Promise<void> => {
+    setAvatarBusy(true)
+    setNotice(null)
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result ?? ''))
+        reader.onerror = () => reject(new Error('read-failed'))
+        reader.readAsDataURL(file)
+      })
+      const response = await fetch('/hl/avatars', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          image_base64: base64.includes(',') ? base64.slice(base64.indexOf(',') + 1) : base64,
+          image_filename: file.name,
+          ...(avatarName.trim() !== '' ? { name: avatarName.trim() } : {}),
+        }),
+      })
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean
+        message?: string
+        avatar_reference?: string
+        operation_reference?: string
+      }
+      if (!response.ok || data.ok !== true || typeof data.avatar_reference !== 'string') {
+        setNotice(typeof data.message === 'string' && data.message !== '' ? data.message : '形象创建失败，请稍后重试。')
+        return
+      }
+      // 照片形象生成是异步的：轮询到 ready/failed（与设置页同一节奏）。
+      const reference = data.avatar_reference
+      setNotice('形象正在生成中，通常需要 1–2 分钟…')
+      for (let i = 0; i < 60; i += 1) {
+        await new Promise(r => window.setTimeout(r, 5_000))
+        try {
+          const statusResponse = await fetch('/hl/avatars/status', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ avatar_reference: reference, operation_reference: data.operation_reference }),
+          })
+          const statusData = (await statusResponse.json().catch(() => ({}))) as { ok?: boolean; status?: string }
+          if (statusData.status === 'ready' || statusData.status === 'failed') break
+        } catch { /* 继续轮询 */ }
+      }
+      setAvatarName('')
+      setNotice('形象已保存，可以反复使用。')
+      await loadAvatars()
+    } catch {
+      setNotice('网络异常，请稍后重试。')
+    } finally {
+      setAvatarBusy(false)
+      if (avatarFileRef.current !== null) avatarFileRef.current.value = ''
+    }
+  }
 
   const speak = async (): Promise<void> => {
     const body = text.trim()
@@ -222,12 +304,60 @@ export function HeightLabVoicePanel() {
   return (
     <div style={panelStyle}>
       <p style={hintStyle}>
-        克隆一段你自己的声音，之后输入文案就能用它朗读。克隆免费，用它配音时按字符计费。
+        形象与声音各自独立：可以只克隆形象，也可以只克隆声音，或两者都做。
+        声音克隆免费，用它配音时按字符计费。
       </p>
+
+      {/* ⓪ 形象（O162）——与声音完全独立的分区 */}
+      <div style={cardStyle}>
+        <div style={labelStyle}>克隆我的形象</div>
+        <p style={hintStyle}>上传一张清晰正面照（jpg / png）。生成需要 1–2 分钟。</p>
+        <input
+          style={{ ...textareaStyle, minHeight: 'auto', padding: '6px 10px', fontSize: '12px' }}
+          value={avatarName}
+          placeholder="给这个形象起个名字（可留空）"
+          onChange={event => setAvatarName(event.target.value)}
+          disabled={avatarBusy}
+        />
+        <div style={rowStyle}>
+          <input
+            ref={avatarFileRef}
+            type="file"
+            accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+            disabled={avatarBusy}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file !== undefined) void cloneAvatar(file)
+            }}
+            style={{ fontSize: '12px' }}
+          />
+          {avatarBusy && <span style={hintStyle}>生成中…</span>}
+        </div>
+        {avatars.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {avatars.map(item => (
+              <div key={item.avatar_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }}>
+                  {item.name ?? item.avatar_reference}
+                  {' · '}
+                  {item.status === 'ready' ? '可用' : item.status === 'failed' ? '生成失败' : '生成中'}
+                </span>
+                {typeof item.preview_url === 'string' && item.preview_url !== '' && (
+                  <img
+                    src={item.preview_url}
+                    alt=""
+                    style={{ width: '32px', height: '32px', borderRadius: '8px', objectFit: 'cover' }}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* ① 克隆 */}
       <div style={cardStyle}>
-        <div style={labelStyle}>克隆我的声音</div>
+        <div style={labelStyle}>克隆我的声音（独立于形象）</div>
         <p style={hintStyle}>上传一段 10 秒～5 分钟的录音（mp3 / wav / m4a，不超过 8MB）。</p>
         <input
           style={{ ...textareaStyle, minHeight: 'auto', padding: '6px 10px', fontSize: '12px' }}
@@ -297,7 +427,12 @@ export function HeightLabVoicePanel() {
       {/* ③ 我的声音 */}
       {voices.length > 0 && (
         <div style={cardStyle}>
-          <div style={labelStyle}>我的声音</div>
+          <div style={labelStyle}>
+            我的声音
+            <span style={{ ...hintStyle, marginLeft: '8px' }}>
+              已用 {voices.filter(v => v.status !== 'deleting').length} 个
+            </span>
+          </div>
           {voices.map(item => (
             <div key={item.voice_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
               <span style={{ fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }}>

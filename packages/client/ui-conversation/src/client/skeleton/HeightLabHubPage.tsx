@@ -461,15 +461,37 @@ const LabIconEdit = (): ReactNode => {
   )
 }
 
-/* O161：声音渠道图标——麦克风。沿用 O133 十三轮定下的「单色线性 SVG」风格
- * （不用 emoji，不用彩色填充），与同页其他实验室图标同族。 */
-const LabIconVoice = (): ReactNode => (
-  <svg {...artSvg} width={36} height={36} aria-hidden="true">
-    <rect x="14" y="6" width="8" height="15" rx="4" stroke="#7C6BE8" strokeWidth="2.6" />
-    <path d="M10.5 17.5a7.5 7.5 0 0 0 15 0" stroke="#7C6BE8" strokeWidth="2.6" strokeLinecap="round" />
-    <path d="M18 25v5M14.5 30h7" stroke="#41B9A6" strokeWidth="2.6" strokeLinecap="round" />
-  </svg>
-)
+/* O162（2026-11-29 用户明确要求「用彩色 logo 等 UI 设计的」）：
+ * 「形象与声音」合并入口图标——人像轮廓 + 声波，双色渐变。
+ *
+ * 与 O133 十三轮「图标全 SVG 化」一致（不用 emoji），但**刻意用彩色渐变**
+ * 而非单色线性：用户对这张卡的要求是「彩色 logo」，与创作中心那套
+ * 彩色渐变图标同族（artSvg + linearGradient），不是实验室那套单色线性。
+ * 渐变方向与配色参照 ArtFlame/ArtCopyStrategy 的既有体系（蓝→青 + 粉→紫）。 */
+const LabIconVoiceAvatar = (): ReactNode => {
+  const uid = useArtworkId()
+  return (
+    <svg {...artSvg} width={36} height={36} aria-hidden="true">
+      {/* 人像：肩线 + 头 */}
+      <circle cx="14" cy="12.5" r="5.2" stroke={`url(#${uid}a)`} strokeWidth="2.6" />
+      <path d="M5.5 30c0-4.7 3.8-8.5 8.5-8.5s8.5 3.8 8.5 8.5" stroke={`url(#${uid}a)`} strokeWidth="2.6" strokeLinecap="round" />
+      {/* 声波：三道弧线（越外越短，形成扩散感） */}
+      <path d="M25.5 14.5a5 5 0 0 1 0 7" stroke={`url(#${uid}b)`} strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M29 11a9.5 9.5 0 0 1 0 14" stroke={`url(#${uid}b)`} strokeWidth="2.4" strokeLinecap="round" opacity="0.72" />
+      <path d="M32 7.5a14 14 0 0 1 0 21" stroke={`url(#${uid}b)`} strokeWidth="2.4" strokeLinecap="round" opacity="0.45" />
+      <defs>
+        <linearGradient id={`${uid}a`} x1="6" y1="7" x2="22" y2="30" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#69B9FF" />
+          <stop offset="1" stopColor="#324DE2" />
+        </linearGradient>
+        <linearGradient id={`${uid}b`} x1="25" y1="8" x2="33" y2="29" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FF8FC7" />
+          <stop offset="1" stopColor="#B14BD8" />
+        </linearGradient>
+      </defs>
+    </svg>
+  )
+}
 
 const LabIconAutomation = (): ReactNode => {
   const uid = useArtworkId()
@@ -501,17 +523,21 @@ const LAB_SECTIONS: ReadonlyArray<{
     ],
   },
   {
-    /* O161（2026-11-29 用户需求）：声音克隆是独立能力品类——
-     * 「我想在'更多功能'里接入一个新的声音克隆功能」。
-     * 单独一个分组而不是塞进「生产工具」：它既生产音频，也管理资产，
-     * 与剪辑/自动化不是同一类；分组名直说「声音」让用户一眼找到。 */
-    title: '声音',
+    /* O162（2026-11-29 用户需求升级）：
+     * 「我需要在'更多功能'里面增加一个'形象与声音'的功能，也是用彩色 logo
+     *  等 UI 设计的。这里面可以单独克隆形象，也可以单独克隆声音。」
+     *
+     * 因此从「声音」单卡升级为「形象与声音」合并卡：一张卡进合并面板，
+     * 面板内两个**互相独立**的分区（形象、声音各管各的，不强制绑定）。
+     * 独立于「生产工具」分组：它管理的是**自有资产**（我的脸、我的声音），
+     * 不是生产流程；资产管理本来就该有自己的位置。 */
+    title: '形象与声音',
     items: [
       {
-        key: 'voice-clone',
-        name: '声音克隆',
-        desc: '上传一段录音就能克隆你的声音，之后输入文案即可用它朗读',
-        svg: <LabIconVoice />,
+        key: 'voice-avatar',
+        name: '形象与声音',
+        desc: '克隆你的形象和声音——各自独立，做成资产后可反复使用',
+        svg: <LabIconVoiceAvatar />,
         target: { kind: 'voice' },
       },
     ],
