@@ -359,8 +359,25 @@ export function ReplicationWizard(props: {
   )
 
   /* —— 各屏渲染 —— */
+  /* O172 终版交互（1129 用户拍板）：顶部空间放「教程预览占位」（先静态卡，
+   * 后续换真实教程图/视频），向导内容行与中间「高能实验室」标题齐平；
+   * 最终结果只在最后一步结果页整页出现。加载/结果屏不显示教程卡（聚焦）。 */
+  const showTutorial = screen !== 'analyzing' && screen !== 'generating' && screen !== 'result'
+  const tutorialCard: ReactNode = showTutorial ? (
+    <div className={css.wizTutorial} title="复刻教程">
+      <div className={css.wizTutorialText}>
+        <span className={css.wizTutorialTitle}>30 秒看懂视频复刻</span>
+        <span className={css.wizTutorialSteps}>① 上传对标原片&ensp;② AI 拆解脚本分镜&ensp;③ 选改造点，一键生成</span>
+      </div>
+      <span className={css.wizTutorialPlay} aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z" /></svg>
+      </span>
+    </div>
+  ) : null
+
   const shell = (children: ReactNode): ReactNode => (
     <div className={css.wizShell}>
+      {tutorialCard}
       <div className={css.wizTop}>
         <span className={css.wizStepLabel}>{stepLabel}</span>
         <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button>

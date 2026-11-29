@@ -1193,3 +1193,48 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* O172 终版：顶部教程预览占位（后续换真实教程图/视频；高度=向导内容行
+ * 与中间「高能实验室」标题齐平的定准值，随实测微调）。暗卡+播放角标，
+ * 无边框（设计规范）。 */
+.wizTutorial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 148px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(17, 17, 17, 0.94), rgba(58, 58, 58, 0.94));
+  color: #fff;
+}
+
+.wizTutorialText {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wizTutorialTitle {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.wizTutorialSteps {
+  font-size: 12px;
+  line-height: 19px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.wizTutorialPlay {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #fff;
+}
