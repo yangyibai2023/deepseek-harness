@@ -311,7 +311,9 @@ const hubPageStyle: CSSProperties = {
  * 照原生 .groupHead/.groupTitle（14px/500/22px）加分组标题，与插件页的
  * 「内置插件配置/实验性插件」同一语言。 */
 const STUDIO_GROUPS: ReadonlyArray<{ title: string; modules: readonly string[] }> = [
-  { title: '对标复刻', modules: ['replication'] },
+  /* O175（1130 用户拍板）：「对标复刻」模块入口退场——视频复刻改走 A 傻瓜式
+   * 向导 + B 经典控制台，模板工作台 V2 表单（C）停用不删码。恢复=取消注释。
+   * { title: '对标复刻', modules: ['replication'] }, */
   { title: '流量转化', modules: ['influencer-selling', 'product-review', 'drama-short', 'live-clip'] },
   { title: '人设与知识', modules: ['ip-talk', 'knowledge-tutorial', 'interview-video'] },
 ]

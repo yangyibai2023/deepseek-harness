@@ -92,6 +92,11 @@ export function ReplicationWizard(props: {
 
   const [screen, setScreen] = useState<Screen>('upload')
   const [source, setSource] = useState<PickedFile | null>(null)
+  /* O175（1130 用户拍板）：第一步新增——复刻方式胶囊（分镜驱动默认/像素复刻）
+   * 与素材来源（上传视频/视频链接）。链接模式交给爆款复刻 Agent 下载转写。 */
+  const [repMode, setRepMode] = useState<'storyboard' | 'pixel'>('storyboard')
+  const [sourceMode, setSourceMode] = useState<'upload' | 'link'>('upload')
+  const [linkUrl, setLinkUrl] = useState('')
   const [changes, setChanges] = useState({ product: false, character: false, scene: false, copy: false })
   const [productName, setProductName] = useState('')
   const [productImgs, setProductImgs] = useState<PickedFile[]>([])
@@ -124,7 +129,24 @@ export function ReplicationWizard(props: {
   }
 
   const dispatchAnalyze = (): void => {
-    if (dispatchedRef.current === 'analyze' || source?.path === undefined) return
+    if (dispatchedRef.current === 'analyze') return
+    /* O175：链接模式——用户没下载视频，交爆款复刻 Agent 下载/转写（含录屏甄别）。 */
+    if (sourceMode === 'link') {
+      const url = linkUrl.trim()
+      if (!/^https?:\/\//.test(url)) return
+      dispatchedRef.current = 'analyze'
+      sendTask([
+        '【视频复刻 · 向导第一步：获取并拆解原片（链接模式）】',
+        `[用户未下载视频，直接提供了视频链接：${url}]`,
+        '- 由爆款复刻 Agent（章程 skill: heightlab-agent-baokuan-replication）路由：先用视频抓取能力取得原片（抖音等平台链接用 douyin_video_analysis 抓取与转写；可直连下载的链接用 ffmpeg 落盘工作区）',
+        '- 若原片是录屏：手机信号栏/状态栏/聊天界面等无关信息一律忽略，只以参考视频画面内容为准',
+        '- 取得原片后执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：摸清时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
+        '- 只做获取与拆解，不生成任何画面；改造参数由向导后续步骤下发',
+        '- 完成后调用 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）',
+      ].join('\n'))
+      return
+    }
+    if (source?.path === undefined) return
     dispatchedRef.current = 'analyze'
     sendTask([
       '【视频复刻 · 向导第一步：拆解原片】',
@@ -161,7 +183,10 @@ export function ReplicationWizard(props: {
       '- 生成数量：1 条',
       voiceLine,
       '- 字幕：智能识别（跟随原片）——以真实抽帧网格图判断原片画面是否带烧录字幕：有 → 同样烧录字幕；无 → 画面不得出现任何字幕文字。',
-      '- 复刻方式：分镜驱动（原版）——按分镜方案逐段生成新画面，携带产品/人物/场景参考图（image_paths），以分镜提示词驱动，不要求也不得伪造原片分段视频参考',
+      /* O175：复刻方式由第一步胶囊选择（与经典 generate() 逐字同源）。 */
+      repMode === 'pixel'
+        ? '- 复刻方式：像素复刻——先用 ffmpeg 按分镜切点把原片分段（落盘工作区），逐段调 heightlab_video_generate 时必须传 video_paths=[该段原片分段]（视频参考生视频），prompt 只描述「保持该段原片画面构图节奏 + 替换控制台指定元素」，上一段末帧作为下一段 image_paths 首图压跳变'
+        : '- 复刻方式：分镜驱动（原版）——按分镜方案逐段生成新画面，携带产品/人物/场景参考图（image_paths），以分镜提示词驱动，不要求也不得伪造原片分段视频参考',
       '- 执行方式：一次生成——无需中途确认，但每个阶段完成时必须调用 workflow_stage 输出进度',
       ...req,
       ...markers,
@@ -308,6 +333,11 @@ export function ReplicationWizard(props: {
     if (!on && screen === key) setScreen('select')
   }
 
+  /* O175：第一步「下一步」可用条件——上传模式须已上传成功；链接模式须合法 URL。 */
+  const nextDisabled = sourceMode === 'link'
+    ? !/^https?:\/\//.test(linkUrl.trim())
+    : source === null || source.path === undefined
+
   /* 从选择页跳到第一个选中的子步骤（或直接到规格页）。 */
   const firstSubAfterSelect = (): Screen => {
     if (changes.product) return 'product'
@@ -392,30 +422,66 @@ export function ReplicationWizard(props: {
       <>
         <div className={css.wizTitle}>上传要复刻的视频</div>
         <div className={css.wizSub}>选一条对标爆款，AI 自动拆脚本、分镜与钩子，换品换人换文案重新生成。</div>
-        {source === null ? (
-          dropZone('点击选择视频文件', '支持 MP4 / MOV / WebM，建议 60 秒以内', 'video/mp4,video/quicktime,video/webm,video/x-m4v', false, (files) => { void pickVideo(files[0] as File) })
+        {/* O175：复刻方式胶囊（第一步可选；默认分镜驱动）。 */}
+        <div className={css.wizFieldBlock}>
+          <span className={css.wizFieldLabel}>复刻方式</span>
+          <div className={css.wizSegRow}>
+            <button type="button" className={`${css.wizSeg} ${repMode === 'storyboard' ? css.wizSegOn : ''}`} onClick={() => setRepMode('storyboard')}>
+              <span className={css.wizSegName}>分镜驱动</span>
+              <span className={css.wizSegDesc}>按分镜重新演绎（推荐）</span>
+            </button>
+            <button type="button" className={`${css.wizSeg} ${repMode === 'pixel' ? css.wizSegOn : ''}`} onClick={() => setRepMode('pixel')}>
+              <span className={css.wizSegName}>像素复刻</span>
+              <span className={css.wizSegDesc}>逐段贴原片 · 更像原片</span>
+            </button>
+          </div>
+        </div>
+        {/* O175：素材来源切换（上传视频 / 视频链接）。 */}
+        <div className={css.wizFieldBlock}>
+          <span className={css.wizFieldLabel}>素材来源</span>
+          <div className={css.wizSegRow}>
+            <button type="button" className={`${css.wizSeg} ${sourceMode === 'upload' ? css.wizSegOn : ''}`} onClick={() => setSourceMode('upload')}>
+              <span className={css.wizSegName}>上传视频</span>
+            </button>
+            <button type="button" className={`${css.wizSeg} ${sourceMode === 'link' ? css.wizSegOn : ''}`} onClick={() => setSourceMode('link')}>
+              <span className={css.wizSegName}>视频链接</span>
+            </button>
+          </div>
+        </div>
+        {sourceMode === 'upload' ? (
+          source === null ? (
+            dropZone('点击选择视频文件', '支持 MP4 / MOV / WebM，建议 60 秒以内', 'video/mp4,video/quicktime,video/webm,video/x-m4v', false, (files) => { void pickVideo(files[0] as File) })
+          ) : (
+            <>
+              <div className={css.wizPreview}>
+                {source.localUrl !== undefined ? <video src={source.localUrl} controls={false} muted /> : null}
+              </div>
+              <div className={css.wizFileRow}>
+                <span className={css.wizFileName}>{source.name}</span>
+                <span className={css.wizFileSize}>{formatSize(source.size)}</span>
+                {source.uploading ? (
+                  <>
+                    <span className={css.wizFileBar}><div /></span>
+                    <span className={css.wizFileState}>上传中…</span>
+                  </>
+                ) : (
+                  <span className={css.wizFileOk}>已上传 ✓</span>
+                )}
+                <button type="button" className={css.wizFileBtn} onClick={() => setSource(null)}>重选</button>
+              </div>
+            </>
+          )
         ) : (
           <>
-            <div className={css.wizPreview}>
-              {source.localUrl !== undefined ? <video src={source.localUrl} controls={false} muted /> : null}
-            </div>
-            <div className={css.wizFileRow}>
-              <span className={css.wizFileName}>{source.name}</span>
-              <span className={css.wizFileSize}>{formatSize(source.size)}</span>
-              {source.uploading ? (
-                <>
-                  <span className={css.wizFileBar}><div /></span>
-                  <span className={css.wizFileState}>上传中…</span>
-                </>
-              ) : (
-                <span className={css.wizFileOk}>已上传 ✓</span>
-              )}
-              <button type="button" className={css.wizFileBtn} onClick={() => setSource(null)}>重选</button>
-            </div>
+            <label className={css.field}>
+              <span>视频链接</span>
+              <input value={linkUrl} placeholder="粘贴抖音等平台分享链接，Agent 自动下载并转写" onChange={e => setLinkUrl(e.target.value)} />
+            </label>
+            <div className={css.wizLinkHint}>没下载视频也没关系：粘贴链接交给 Agent 抓取转写；录屏素材会自动忽略手机信号栏等无关信息，只取参考视频内容。</div>
           </>
         )}
         <div className={css.wizActions}>
-          {primaryBtn('下一步', source === null || source.path === undefined, () => { dispatchAnalyze(); setScreen('analyzing') })}
+          {primaryBtn('下一步', nextDisabled, () => { dispatchAnalyze(); setScreen('analyzing') })}
         </div>
       </>,
     )
