@@ -24,7 +24,7 @@ import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 type Screen =
   | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
   | 'product' | 'character' | 'scene' | 'copyVoice'
-  | 'specs' | 'generating' | 'result'
+  | 'specs' | 'generating' | 'result' | 'analyzeFailed'
 
 interface PickedFile {
   name: string
@@ -168,6 +168,7 @@ export function ReplicationWizard(props: {
         '- 取得原片后执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：摸清时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
         '- 只做获取与拆解，不生成任何画面；改造参数由向导后续步骤下发',
         '- ⭐开工第一件事先调 workflow_stage（stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
+        '- ⭐若抓取或拆解失败：按通道次序兜底；全部通道失败后必须调 workflow_stage（stage=拆解，status=blocked，detail=失败原因+需要用户提供什么），并在回复里明确告知用户「请上传视频文件或重新登录」——失败必须显性上报，禁止假装成功',
       ].join('\n'))
       return
     }
@@ -181,6 +182,7 @@ export function ReplicationWizard(props: {
       '- 摸清原片时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
       '- 只做拆解，不生成任何画面；改造参数由向导后续步骤下发',
       '- ⭐开工第一件事先调 workflow_stage（stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
+      '- ⭐若抓取或拆解失败：按通道次序兜底；全部通道失败后必须调 workflow_stage（stage=拆解，status=blocked，detail=失败原因+需要用户提供什么），并在回复里明确告知用户「请上传视频文件或重新登录」——失败必须显性上报，禁止假装成功',
     ].join('\n'))
   }
 
@@ -248,6 +250,15 @@ export function ReplicationWizard(props: {
          * （template 在顶层，无 workflow 包裹）——按两种形态兼容解析。 */
         const raw = (await res.json()) as WfStateResponse
         const w = raw.workflow ?? raw
+        /* O175 v7（用户实测「拆解失败却显示成功」）：失败必须显性呈现——
+         * blocked=抓取/拆解失败 → 失败屏（原因+重试+上传指引），绝不假装成功。 */
+        if (w.status === 'blocked') {
+          window.clearInterval(tick)
+          window.clearInterval(poll)
+          setResultNote(typeof w.detail === 'string' && w.detail !== '' ? w.detail : '抓取或拆解失败（详见左侧对话）')
+          setScreen('analyzeFailed')
+          return
+        }
         if (w.status === 'done') {
           window.clearInterval(tick)
           window.clearInterval(poll)
@@ -280,7 +291,9 @@ export function ReplicationWizard(props: {
         /* O175 v6：响应形态兼容（裸内容或 workflow 包裹）。 */
         const raw = (await res.json()) as WfStateResponse
         const w = raw.workflow ?? raw
-        if (w.template !== '视频复刻' || w.status === 'done') return
+        /* O175 v7：只有「进行中」的工作流才续显加载态——done/blocked 不跳
+         *（用户实测：别的会话的失败/完成态让新会话啥也没干就"正在拆解"）。 */
+        if (w.template !== '视频复刻' || w.status === 'done' || w.status === 'blocked') return
         setScreen(w.stage === '拆解' ? 'analyzing' : 'generating')
       } catch { /* 静默 */ }
     })()
@@ -530,6 +543,24 @@ export function ReplicationWizard(props: {
           )
           : null}
       </div>,
+    )
+  }
+
+  /* O175 v7：拆解失败屏（用户拍板：失败必须显性呈现+指明兜底动作）。
+   * 展示失败原因 + 两个兜底动作：重试拆解 / 改为上传视频文件。 */
+  if (screen === 'analyzeFailed') {
+    return shell(
+      <>
+        <div className={css.wizTitle}>拆解失败（第一步未完成）</div>
+        <div className={css.wizSub}>{resultNote !== '' ? resultNote : '抓取或拆解失败，详见左侧对话。'}</div>
+        <div className={css.wizSummary}>
+          常见原因：① 抖音登录态失效——请看左侧弹出的提示框重新登录；② 链接解析失败——请把原片视频文件直接上传（最稳妥的兜底）。完成任一操作后点「重试拆解」。
+        </div>
+        <div className={css.wizActions}>
+          {ghostBtn('改为上传视频文件', () => { setSourceMode('upload'); setScreen('upload') })}
+          {primaryBtn('重试拆解', false, () => { dispatchedRef.current = null; dispatchAnalyze(); setScreen('analyzing') })}
+        </div>
+      </>,
     )
   }
 
