@@ -1937,8 +1937,6 @@ function ActionRow({ item }: { item: OpsActionItem }): React.JSX.Element {
 }
 
 function OverviewSection(): React.JSX.Element {
-  const [projects] = useState<ProjectRecord[]>(loadO56Projects)
-  const [range, setRange] = useState<OverviewRange>({ kind: 'all', label: '全部账号' })
   const [, setTick] = useState(0)
 
   useEffect(() => {
@@ -1954,10 +1952,10 @@ function OverviewSection(): React.JSX.Element {
   const snaps = loadSnapshots()
   const bench = loadBench()
   const own = loadOwnExtra()
+  const projects = loadO56Projects()
 
   /* ── 今日行动队列（2026-11-16，O49 总览主区）────────────────
-   * 设计 §2.2：「我现在最该干什么？」——规则在 HeightLabOpsActions.ts，
-   * 纯函数确定性生成；动作统一「去处理」→ 切到账号 tab（hl-ops-goto-tab）。 */
+   * 规则在 HeightLabOpsActions.ts，纯函数确定性生成。 */
   const actionItems = buildActionItems({
     hasAnyData:
       Object.keys(snaps).length > 0 || bench.length > 0 || own.length > 0,
@@ -1974,185 +1972,115 @@ function OverviewSection(): React.JSX.Element {
     })),
   })
 
-  const projCount = (pid: string): number => {
-    let n = 0
-    for (const def of PROVIDERS) if (snaps[def.id] !== undefined && accountGroups(`own:${def.id}`).includes(pid)) n += 1
-    for (const a of own) if (accountGroups(`own:${a.platform}:${a.accountRef}`).includes(pid)) n += 1
-    for (const a of bench) if (accountGroups(`bench:${a.secUid || a.link}`).includes(pid)) n += 1
-    return n
-  }
-
-  /* 摘要数据：按当前 range 过滤 */
-  const inRange = (key: string): boolean => inRangeOf(range, key)
-  const ownSnaps = PROVIDERS.flatMap((d) => {
-    const snap = snaps[d.id]
-    return snap !== undefined && inRange(`own:${d.id}`) ? [snap] : []
-  })
-  const ownExtraIn = own.filter(a => inRange(`own:${a.platform}:${a.accountRef}`))
-  const benchIn = bench.filter(a => inRange(`bench:${a.secUid || a.link}`))
-  const totalWorks = benchIn.reduce((s, a) => s + a.works.filter(w => w.missing !== true).length, 0)
-  const withAsr = benchIn.reduce((s, a) => s + a.works.filter(w => w.asr !== undefined && w.asr !== '').length, 0)
-  const allProjects = (range.kind === 'all' || range.accountKey !== undefined)
-    ? projects.slice()
-    : projects.filter(p => p.id === range.projectId)
-  const withSnapshot = ownSnaps.length + ownExtraIn.length
-  const totalFans = ownSnaps.reduce((s, snap) => {
-    const h = (snap.highlights ?? []).find(x => x.label.includes('粉丝'))
-    return s + (typeof h?.metric.value === 'number' ? h.metric.value : 0)
-  }, 0)
-
-  /**
-   * 让 AI 分析：O57 六轮（2026-11-15 用户拍板）改成**胶囊 + 隐藏上下文**。
-   *
-   * 原来把 2600+ 字运营数据全文灌进输入框再自动发送——用户要滚屏看一大坨原始数据。
-   * 现在与「模板胶囊」同构：输入框只显示一行标签（含范围与时间，便于区分多次分析），
-   * 完整上下文 + 五段提示词作为芯片的模型文本藏起来，发送时由 DSH 的 codec 展开。
-   * 用户点「让 AI 分析」后**不自动发送**——停在输入框等用户确认/补充，更可控。
-   *
-   * 注意（2026-11-15 事故）：芯片能插不能发，是因为 `source: 'heightlab-ops'`
-   * 没有注册 codec（提交时 serializeReference reject → 草稿静默还原）。codec 现在
-   * 由 services/desktop-dsh-bridge/web-plugins/heightlab-ops-reference 提供。
-   */
+  /* 让 AI 分析：胶囊 + 隐藏上下文（O57 六轮；codec 由 heightlab-ops-reference 提供） */
   const startSummary = (): void => {
-    const ctx = buildOpsContext(range)
+    const ctx = buildOpsContext({ kind: 'all', label: '全部账号' })
     const stamp = new Date()
     const hhmm = `${String(stamp.getMonth() + 1).padStart(2, '0')}-${String(stamp.getDate()).padStart(2, '0')} ${String(stamp.getHours()).padStart(2, '0')}:${String(stamp.getMinutes()).padStart(2, '0')}`
-    const label = `运营快照 · ${range.label} · ${hhmm}`
-    /* 11.13 闭环最后一环：已验证经验注入分析上下文 */
+    const label = `运营快照 · 全部账号 · ${hhmm}`
     const rules = verifiedRulesText()
     const prompt = `${ctx}${rules !== '' ? `\n\n${rules}` : ''}\n\n${OPS_SUMMARY_PROMPT}`
     window.dispatchEvent(new CustomEvent('hl:close-hub'))
     setTimeout(() => {
       window.dispatchEvent(new CustomEvent('hl:insert-ops-chip', { detail: { label, prompt } }))
-      /* 插完胶囊后程序化提交（胶囊 + 隐藏全文一起发出） */
       setTimeout(() => { window.dispatchEvent(new CustomEvent('hl:submit-draft')) }, 400)
     }, 300)
   }
 
-  /* 范围选择（2026-11-17 改版）：左侧分组树改顶部 chips 行——账号少时左栏大片
-   * 空白（用户实测「太丑太占空间」），chips 含计数、换行自适应，同资产中心
-   * 分类栏模式（1108 美观版定稿）。 */
-  const chipBase: React.CSSProperties = {
-    border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 999, padding: '3px 11px',
-    font: 'inherit', fontSize: 12, cursor: 'pointer', background: 'transparent',
-    color: 'var(--dsw-alias-label-tertiary)',
-  }
-  const chipActive: React.CSSProperties = {
-    ...chipBase,
-    background: 'var(--dsw-alias-interactive-bg-active)',
-    color: 'var(--dsw-alias-label-primary)',
-    borderColor: 'transparent',
-  }
-
-  /* ── O170 版式（2026-11-29 用户拍板，参考「简约 B 端」截图的排版层次）──
-   * 三层，无边框、灰底圆角区分（同主页输入框下方灰底→模板卡的手法）：
-   *   突出层：今日行动（灰底大圆角卡，最该看的事）
-   *   数字层：六个关键数字一行排开（无边框大数字+小灰标签，细分隔线）
-   *   内容层：账号清单（灰底圆角卡包住，行 hover 浅灰）
-   * 全部 AI 功能注释行删除（用户：「AI 的注释是不能出现的」）。
-   * hover 放大选中态留待用户看过版式后统一加。 */
+  /* ── O170 v2（2026-11-29 用户二轮拍板）────────────────────────────
+   * 「核心要突出的是下面没有加灰底的那些数据」——总叙事（总粉丝等大字）
+   * 是最突出层：无边框无底色，大数字直接说话。
+   * 四个平台模块（视频号/抖音/小红书/B站）= 灰底圆角卡区块（不突出层）。
+   * 「今日行动」放下方；账号列表与筛选标签去掉（账号信息在「所有项目」页）。
+   * 行动项可以有底色但不能有边框。 */
   const cardBg = 'rgba(127, 127, 127, 0.07)'
-  const cardRadius = 'var(--dsw-radius-lg, 12px)'
 
-  const accountRow = (label: string, name: string, stats: string, key: string): React.JSX.Element => (
-    <div
-      key={key}
-      style={{
-        display: 'flex', alignItems: 'center', gap: 12,
-        padding: '9px 12px', borderRadius: 'var(--dsw-radius-md, 8px)',
-      }}
-      onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,0.08))' }}
-      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
-    >
-      <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', flex: 'none', width: 56 }}>{label}</span>
-      <span style={{ flex: 1, fontSize: 13, color: 'var(--dsw-alias-label-primary)' }}>{name}</span>
-      <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' }}>{stats}</span>
-    </div>
-  )
+  /* 每平台模块：主账号粉丝（snap highlights）+ 账号数（主 1 + 额外） */
+  const platformModules = PLATFORM_ORDER.map((pid) => {
+    const def = PROVIDERS.find(d => d.id === pid)
+    const snap = snaps[pid]
+    const ownCount = own.filter(a => a.platform === pid).length
+    const fansH = snap?.highlights ?? [] as Array<{ label: string; metric: { value: unknown } }>
+    const fansRaw = (fansH as Array<{ label: string; metric: { value: unknown } }>).find(h => h.label.includes('粉丝'))
+    const fans = typeof fansRaw?.metric.value === 'number' ? fansRaw.metric.value : null
+    const accounts = (snap !== undefined ? 1 : 0) + ownCount
+    return {
+      pid,
+      name: def?.name ?? pid,
+      dot: PLATFORM_DOT[pid],
+      fans,
+      accounts,
+      hasData: snap !== undefined || ownCount > 0,
+    }
+  })
 
-  const statItems: Array<{ label: string; value: number; unit: string }> = [
-    { label: '自有账号', value: withSnapshot, unit: '个' },
-    { label: '对标账号', value: benchIn.length, unit: '个' },
-    { label: '对标作品', value: totalWorks, unit: '条' },
-    { label: '口播文案', value: withAsr, unit: '条' },
-    { label: '项目分组', value: allProjects.length, unit: '个' },
-    { label: '自有粉丝合计', value: totalFans, unit: '' },
-  ]
+  /* 总叙事数字 */
+  const totalFans = platformModules.reduce((s2, m) => s2 + (m.fans ?? 0), 0)
+  const totalAccounts = platformModules.reduce((s2, m) => s2 + m.accounts, 0)
+  const totalBenchWorks = bench.reduce((s2, a) => s2 + a.works.filter(w => w.missing !== true).length, 0)
+
+  const fmt = (n: number): string =>
+    n > 10000 ? `${(n / 10000).toFixed(1)}万` : String(n)
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0 }}>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        <button
-          type="button"
-          onClick={() => { setRange({ kind: 'all', label: '全部账号' }) }}
-          style={range.kind === 'all' ? chipActive : chipBase}
-        >
-          全部账号 {PROVIDERS.filter(d => snaps[d.id] !== undefined).length + own.length + bench.length}
-        </button>
-        {projects.map((p) => {
-          const active = range.kind === 'project' && range.projectId === p.id
-          return (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => { setRange({ kind: 'project', projectId: p.id, label: p.name }) }}
-              style={active ? chipActive : chipBase}
-            >
-              {p.name} {projCount(p.id)}
-            </button>
-          )
-        })}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minHeight: 0 }}>
+      {/* 最突出层：总叙事（无边框无底色，大数字直接说话） */}
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+            <span style={{ fontSize: 40, fontWeight: 600, lineHeight: '48px', color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }}>
+              {fmt(totalFans)}
+            </span>
+            <span style={{ fontSize: 14, color: 'var(--dsw-alias-label-secondary)' }}>总粉丝</span>
+          </div>
+          <div style={{ fontSize: 13, color: 'var(--dsw-alias-label-tertiary)', marginTop: 4 }}>
+            {totalAccounts} 个自有账号 · {projects.length} 个项目分组 · 对标作品 {totalBenchWorks} 条
+          </div>
+        </div>
         <span style={{ flex: 1 }} />
         <button type="button" onClick={startSummary} style={primaryBtnStyle(false)}>
           让 AI 分析
         </button>
       </div>
 
-      {/* 突出层：今日行动（灰底圆角卡，无边框） */}
+      {/* 四平台模块：灰底圆角卡（不突出层，各平台一块） */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+        {platformModules.map(m => (
+          <div key={m.pid} style={{ background: cardBg, borderRadius: 'var(--dsw-radius-lg, 16px)', padding: '16px 18px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <span style={{ width: 8, height: 8, borderRadius: 4, background: m.dot, flex: 'none' }} />
+              <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-secondary)' }}>{m.name}</span>
+            </div>
+            {m.hasData ? (
+              <>
+                <div style={{ fontSize: 26, fontWeight: 600, lineHeight: '34px', color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                  {m.fans !== null ? fmt(m.fans) : '—'}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', marginTop: 2 }}>
+                  粉丝 · {m.accounts} 个账号
+                </div>
+              </>
+            ) : (
+              <div style={{ fontSize: 12.5, color: 'var(--dsw-alias-label-tertiary)', padding: '10px 0 14px' }}>
+                还没有该平台的账号
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* 今日行动（放下方；灰底圆角卡；行动项无边框、可有底色） */}
       <section style={{ background: cardBg, borderRadius: 'var(--dsw-radius-lg, 16px)', padding: '16px 18px' }}>
         <h3 style={{ ...sectionTitleStyle, margin: '0 0 10px' }}>今日行动</h3>
         {actionItems.length === 0 ? (
           <div style={rowDescStyle}>数据都在有效期内，暂无待办。</div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {actionItems.map(item => (
               <ActionRow key={item.id} item={item} />
             ))}
           </div>
         )}
-      </section>
-
-      {/* 数字层：无边框大数字 + 小灰标签，细分隔线（参考 B 端数字行） */}
-      <div style={{ display: 'flex', alignItems: 'stretch', flexWrap: 'wrap' }}>
-        {statItems.map((item, i) => (
-          <div
-            key={item.label}
-            style={{
-              flex: '1 1 120px', minWidth: 110,
-              padding: '2px 18px',
-              ...(i > 0 ? { borderLeft: '1px solid var(--dsw-alias-border-l2)' } : {}),
-            }}
-          >
-            <div style={{ fontSize: 24, fontWeight: 600, lineHeight: '32px', color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }}>
-              {item.value > 10000 ? `${(item.value / 10000).toFixed(1)}万` : item.value}
-              <span style={{ fontSize: 12, fontWeight: 400, marginLeft: 4, color: 'var(--dsw-alias-label-tertiary)' }}>{item.unit}</span>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', marginTop: 2 }}>{item.label}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* 内容层：账号清单（灰底圆角卡包住，行 hover 浅灰，行间无分割线） */}
-      <section style={{ background: cardBg, borderRadius: cardRadius, padding: '14px 8px 8px' }}>
-        <h3 style={{ ...sectionTitleStyle, margin: '0 10px 8px' }}>账号清单</h3>
-        {benchIn.length === 0 && withSnapshot === 0 && (
-          <div style={{ ...rowDescStyle, padding: '0 12px 8px' }}>当前范围还没有账号数据，先到「所有项目」页添加。</div>
-        )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          {ownSnaps.map((snap, i) => accountRow('我的账号', snap.nickname ?? '—', (snap.highlights ?? []).map(h => `${h.label} ${h.metric.value ?? '—'}`).join('  ·  '), `own-${i}`))}
-          {ownExtraIn.map(a => accountRow('我的账号', a.nickname, '公开数据模式', a.id))}
-          {benchIn.map(a => accountRow('对标账号', a.nickname, `${a.works.filter(w => w.missing !== true).length} 条作品`, a.secUid || a.link))}
-        </div>
       </section>
     </div>
   )
