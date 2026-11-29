@@ -13,12 +13,15 @@ import clsx from 'clsx'
 import css from './ConversationRoot.module.css'
 import { HeightLabKnowledgePanel } from './HeightLabKnowledgePanel.tsx'
 import { HeightLabMaterialPanel } from './HeightLabMaterialPanel.tsx'
+import { HeightLabAssetLibraryPage } from './HeightLabAssetLibraryPage.tsx'
 
 /* 2026-11-08 用户拍板：素材放左侧且为默认页（知识库退居第二标签）；同日
  * 一级名「资产中心」→「资料与知识」→ 2026-11-09 用户拍板改「资产空间」，
  * tab「素材管理」简化为「素材」呼应。
  * 顺序即视觉顺序，默认值必须同步改。 */
-const LIBRARY_TABS = ['素材', '知识库'] as const
+/* O166（2026-11-29 用户需求）：新增「形象与声音」分栏——管理形象照片与克隆声音
+ * （列表/改名/删除）。排在素材之后、知识库之前：它是最常用的自有资产。 */
+const LIBRARY_TABS = ['素材', '形象与声音', '知识库'] as const
 type LibraryTab = typeof LIBRARY_TABS[number]
 
 const bodyStyle: CSSProperties = {
@@ -64,6 +67,8 @@ export function HeightLabLibraryPage() {
       <div style={bodyStyle}>
         {tab === '素材' ? (
           <HeightLabMaterialPanel />
+        ) : tab === '形象与声音' ? (
+          <HeightLabAssetLibraryPage />
         ) : (
           <HeightLabKnowledgePanel />
         )}
