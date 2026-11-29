@@ -129,7 +129,13 @@ export function ConversationContent(props: ConversationContentProps) {
    * 设备节奏触发（触控板高频且间隔不均），变量按事件节奏写入=不均匀跳变。
    * 改为事件只记坐标、requestAnimationFrame 每帧写一次（帧率=渲染节拍），
    * 与量化（整数像素）叠加后折叠过渡逐帧均匀。函数/间距不变。 */
+  /* O173 终修（1130 用户三次反馈「还是抖动」+ 真机采样实锤）：真机数据表明
+   * 快速滚动时 scrollTop 0→104.5 一帧跨过，折叠区间（0→24px）无中间态渲染
+   * =跳变。修法=**缓动**：current 向 target 逐帧渐近（×0.4），每帧都渲染
+   * 中间态；端点/间距/折叠功能不变。 */
+  const squeezeCurRef = useRef(0)
   const squeezeRafRef = useRef(0)
+  const applySqueezeRef = useRef<(el: HTMLDivElement) => void>(() => {})
   const onStackScroll = useCallback((event: React.UIEvent<HTMLDivElement>): void => {
     const el = event.currentTarget
     /* O151（2026-11-29 用户：「滑动会回弹、抖动，体验太差」）：**只读 scrollTop，
@@ -140,14 +146,27 @@ export function ConversationContent(props: ConversationContentProps) {
     if (squeezeRafRef.current !== 0) return
     squeezeRafRef.current = requestAnimationFrame(() => {
       squeezeRafRef.current = 0
-      /* 量化到整数像素步进（1130）：fractional scrollTop 流入 calc() 高度/
-       * 边距 → 每帧亚像素布局噪声；1px 步进在 24px 折叠行程里不可感知，
-       * 端点与间距不变。 */
-      const squeeze = Math.min(1, Math.max(0, Math.round(el.scrollTop) / 24))
-      el.style.setProperty('--hl-squeeze', squeeze.toFixed(4))
-      const CARD_RISE_MAX = 29
-      el.style.setProperty('--hl-card-rise', `${Math.round(squeeze * CARD_RISE_MAX)}px`)
+      applySqueezeRef.current(el)
     })
+  }, [])
+  /* 缓动循环（挂载一次）：每帧 current += (target−current)×0.4，未收敛续帧；
+   * 量化保留（整数像素防亚像素噪声）。诊断采样（临时，定位后撤）随帧推送。 */
+  useEffect(() => {
+    applySqueezeRef.current = (el: HTMLDivElement): void => {
+      const target = Math.min(1, Math.max(0, Math.round(el.scrollTop) / 24))
+      const CARD_RISE_MAX = 29
+      const cur = squeezeCurRef.current
+      const next = Math.abs(target - cur) <= 0.02 ? target : cur + (target - cur) * 0.4
+      squeezeCurRef.current = next
+      el.style.setProperty('--hl-squeeze', next.toFixed(4))
+      el.style.setProperty('--hl-card-rise', `${Math.round(next * CARD_RISE_MAX)}px`)
+      if (next !== target && squeezeRafRef.current === 0) {
+        squeezeRafRef.current = requestAnimationFrame(() => {
+          squeezeRafRef.current = 0
+          applySqueezeRef.current(el)
+        })
+      }
+    }
   }, [])
 
   /* O144（2026-11-29 用户：「只有鼠标在输入框上才能滑动，整页都该能滑，
