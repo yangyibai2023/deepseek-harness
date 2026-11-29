@@ -4993,12 +4993,12 @@ export function HeightLabOpsPage() {
      * 原生能滚的容器依赖 `scrollbar-gutter: stable`，内联写不了；且内联
      * 优先级可能被覆盖。这是第 5 轮修复，前 4 轮内联方案全部无效。 */
     <div className={css.opsRoot}>
-      <div className={clsx(css.libraryTabs, css.opsTabsFixed)} role="tablist" data-tauri-drag-region="deep">
+      <div className={css.opsTabsModern} role="tablist" data-tauri-drag-region="deep">
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'overview'}
-          className={clsx(css.libraryTab, tab === 'overview' && css.libraryTabActive)}
+          className={clsx(css.opsTabModern, tab === 'overview' && css.opsTabModernActive)}
           onClick={() => { setTab('overview'); setDetail(null) }}
         >
           当前概况
@@ -5007,7 +5007,7 @@ export function HeightLabOpsPage() {
           type="button"
           role="tab"
           aria-selected={tab === 'accounts'}
-          className={clsx(css.libraryTab, tab === 'accounts' && css.libraryTabActive)}
+          className={clsx(css.opsTabModern, tab === 'accounts' && css.opsTabModernActive)}
           onClick={() => { setTab('accounts'); setDetail(null) }}
         >
           所有项目
@@ -5016,7 +5016,7 @@ export function HeightLabOpsPage() {
           type="button"
           role="tab"
           aria-selected={tab === 'bench'}
-          className={clsx(css.libraryTab, tab === 'bench' && css.libraryTabActive)}
+          className={clsx(css.opsTabModern, tab === 'bench' && css.opsTabModernActive)}
           onClick={() => { setTab('bench'); setDetail(null) }}
         >
           对标
@@ -5025,7 +5025,7 @@ export function HeightLabOpsPage() {
           type="button"
           role="tab"
           aria-selected={tab === 'signals'}
-          className={clsx(css.libraryTab, tab === 'signals' && css.libraryTabActive)}
+          className={clsx(css.opsTabModern, tab === 'signals' && css.opsTabModernActive)}
           onClick={() => { setTab('signals'); setDetail(null) }}
         >
           热点
@@ -5034,7 +5034,7 @@ export function HeightLabOpsPage() {
           type="button"
           role="tab"
           aria-selected={tab === 'pool'}
-          className={clsx(css.libraryTab, tab === 'pool' && css.libraryTabActive)}
+          className={clsx(css.opsTabModern, tab === 'pool' && css.opsTabModernActive)}
           onClick={() => { setTab('pool'); setDetail(null) }}
         >
           选题池{poolPendingCount(loadPool()) > 0 ? `（${String(poolPendingCount(loadPool()))}）` : ''}
@@ -5043,7 +5043,7 @@ export function HeightLabOpsPage() {
           type="button"
           role="tab"
           aria-selected={tab === 'content'}
-          className={clsx(css.libraryTab, tab === 'content' && css.libraryTabActive)}
+          className={clsx(css.opsTabModern, tab === 'content' && css.opsTabModernActive)}
           onClick={() => { setTab('content'); setDetail(null) }}
         >
           内容
@@ -5052,7 +5052,7 @@ export function HeightLabOpsPage() {
           type="button"
           role="tab"
           aria-selected={tab === 'retro'}
-          className={clsx(css.libraryTab, tab === 'retro' && css.libraryTabActive)}
+          className={clsx(css.opsTabModern, tab === 'retro' && css.opsTabModernActive)}
           onClick={() => { setTab('retro'); setDetail(null) }}
         >
           复盘

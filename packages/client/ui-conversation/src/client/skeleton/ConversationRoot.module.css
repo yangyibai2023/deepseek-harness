@@ -1464,6 +1464,39 @@
 }
 
 /* tab 栏固定不滚 */
+/* ── O169（2026-11-29 用户拍板）运营面板 tab = WorkBuddy 风格 ────────────
+ * 标题已全站去掉（见 HeightLabHubPage O169 注释）；tab 直接嵌页顶：
+ * 「没有什么分割线，没有什么分页符之类的」——
+ *   无 border-bottom、无下划线指示器；active 用主色+加粗表达。
+ * 与上边缘留一点点边距（12px）；左右内距沿用全站 clamp(24px,4vw,48px)。 */
+.opsTabsModern {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 12px clamp(24px, 4vw, 48px) 0;
+  flex: 0 0 auto;
+}
+
+.opsTabModern {
+  border: none;
+  background: transparent;
+  padding: 6px 2px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.opsTabModern:hover {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.opsTabModernActive {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+
 .opsTabsFixed {
   flex: 0 0 auto;
 }

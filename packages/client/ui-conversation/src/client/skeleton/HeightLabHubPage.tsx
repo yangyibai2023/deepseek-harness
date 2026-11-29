@@ -303,34 +303,6 @@ const hubPageStyle: CSSProperties = {
  * 容器左缘被裁——用户连续两次截图指出「标题溢出」。原生 pageHead 是放在
  * `padding: 0 48px 48px` 的 section 内部的，左右内距由父级提供；我们的
  * header 在 page 容器**之外**，必须自带同样的左右内距。 */
-const hubHeaderStyle: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 4,
-  /* 2026-11-08（用户实测「标题与 tab 行挤在一块」）：header 下补 20px 呼吸
-   * 间距——资产中心的「素材管理/知识库」tab 行不再贴标题；视频创作页由
-   * hubPageStyle 的 paddingTop 12 补足，副标→首组仍 = 32（与原生一致）。 */
-  padding: '28px clamp(24px, 4vw, 48px) 20px',
-  maxWidth: 1056, /* 960 内容盒 + 左右 48 内距（clamp 上限） */
-  boxSizing: 'border-box',
-  flex: 'none',
-}
-
-const hubTitleStyle: CSSProperties = {
-  fontSize: 20,
-  fontWeight: 500,
-  lineHeight: '28px',
-  margin: 0,
-  color: 'var(--dsw-alias-label-primary)',
-}
-
-const hubSubtitleStyle: CSSProperties = {
-  fontSize: 13,
-  lineHeight: '20px',
-  color: 'var(--dsw-alias-label-secondary)',
-  margin: 0,
-}
-
 /* 2026-11-08（第四次校准）：原生插件页是**单列垂直列表**（实测 UL:
  * flex column / gap 2px / 每行 65px），不是多列网格。用户质问「布局对吗」
  * ——这里就是没对的地方。列表 maxWidth 与 header 内容盒一致（960）。 */
@@ -746,22 +718,15 @@ try {
   }).__hlAssetPanels = { 'voice-clone': VoiceClonePanel, 'face-clone': FaceClonePanel }
 } catch { /* 非致命：右栏会显示「面板正在加载」占位 */ }
 
-const PAGE_TITLES: Partial<Record<HubPage, string>> = {
-  'film-studio': '智能剪辑台',
-  inspiration: '创意灵感',
-  lab: '更多能力',
-  library: '资产空间',
-  ops: '运营面板',
-  'video-studio': '场景创作',
-}
-
 /* 仅在有明确说明价值时给一行副标题（原生页多数没有；用户已指出「一句话
  * 介绍多余」——此处从六页全给缩减为两页，且与标题分行小字）。 */
-const PAGE_SUBTITLES: Partial<Record<HubPage, string>> = {
-  lab: '更多生产与实验能力——持续扩充中',
-  'video-studio': '文案、图片、视频——选类型，挑模板，一次做齐',
-}
-
+/* O169（2026-11-29 用户拍板）：一级页大标题全部去掉，以下标题/副标题文案
+ * 注释保史（侧栏高亮已表明当前位置，大标题是重复信息）：
+ *   标题：film-studio='智能剪辑台' inspiration='创意灵感' lab='更多能力'
+ *         library='资产空间' ops='运营面板' video-studio='场景创作'
+ *   副标：lab='更多生产与实验能力——持续扩充中'
+ *         video-studio='文案、图片、视频——选类型，挑模板，一次做齐'
+ */
 const sectionTitleStyle: CSSProperties = {
   fontSize: 14,
   fontWeight: 500,
@@ -929,13 +894,17 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
       {/* 2026-11-08 用户要求（UI 统一）：删除右上角关闭钮——原生一级页
           （插件·技能 / 自动化 / 设置）都没有，自建页带一个是割裂感来源。
           关闭走侧栏切换或 Esc 即可（原生行为）。 */}
-      {/* 原生结构：标题 H1 单独一行；副标题（若有）在其下方小字分行。
-          原生一级页没有右上角关闭钮——本次已删除。 */}
+      {/* O169（2026-11-29 用户拍板）：一级页大标题全部去掉——
+       * 「已经进入这个页面，就不需要标题了……包括'运营面板''资产空间''共享协作'
+       *  '专家与技能''更多能力'等都要全部去掉」。侧栏高亮已表明当前位置，
+       *  大标题是重复信息。
+       *
+       * 保留一条 **28px 透明拖拽条**：Tauri 窗口拖拽依赖 data-tauri-drag-region
+       * 元素，tab 行（素材/形象与声音/知识库、运营面板）自带拖拽区，但
+       * 「更多能力」「创意灵感」等无 tab 页去掉 header 后整个顶部就没有
+       * 拖拽落点了——视觉不可见，不违背「去掉标题」。 */}
       {page === 'film-studio' ? null : (
-        <div style={hubHeaderStyle} data-tauri-drag-region="deep">
-          <h1 style={hubTitleStyle}>{PAGE_TITLES[page] ?? ''}</h1>
-          {PAGE_SUBTITLES[page] !== undefined && <p style={hubSubtitleStyle}>{PAGE_SUBTITLES[page]}</p>}
-        </div>
+        <div data-tauri-drag-region="deep" style={{ height: 28, flex: 'none' }} aria-hidden="true" />
       )}
       {page === 'video-studio' ? (
         <div style={hubPageStyle}>
