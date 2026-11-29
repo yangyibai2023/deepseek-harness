@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { HeightLabVoicePanel } from './HeightLabVoicePanel.tsx'
 import { TEMPLATE_CARDS, TEMPLATE_ORDER, loadTemplateCatalog, templateThumb, type Recommendation, type TemplateCategory } from './HeightLabTemplates.ts'
 import { VIDEO_CATALOG } from './HeightLabVideoCatalog.ts'
 import { TemplatePreview } from './TemplatePreview.tsx'
@@ -460,6 +461,16 @@ const LabIconEdit = (): ReactNode => {
   )
 }
 
+/* O161：声音渠道图标——麦克风。沿用 O133 十三轮定下的「单色线性 SVG」风格
+ * （不用 emoji，不用彩色填充），与同页其他实验室图标同族。 */
+const LabIconVoice = (): ReactNode => (
+  <svg {...artSvg} width={36} height={36} aria-hidden="true">
+    <rect x="14" y="6" width="8" height="15" rx="4" stroke="#7C6BE8" strokeWidth="2.6" />
+    <path d="M10.5 17.5a7.5 7.5 0 0 0 15 0" stroke="#7C6BE8" strokeWidth="2.6" strokeLinecap="round" />
+    <path d="M18 25v5M14.5 30h7" stroke="#41B9A6" strokeWidth="2.6" strokeLinecap="round" />
+  </svg>
+)
+
 const LabIconAutomation = (): ReactNode => {
   const uid = useArtworkId()
   return (
@@ -480,13 +491,29 @@ const LabIconAutomation = (): ReactNode => {
 /* 实验室条目两型：hub=嵌套打开另一 hub 页（剪辑台）/ panel=原生面板（自动化）。 */
 const LAB_SECTIONS: ReadonlyArray<{
   title: string
-  items: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; target: { kind: 'hub'; page: string } | { kind: 'panel'; panelId: string } }>
+  items: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; target: { kind: 'hub'; page: string } | { kind: 'panel'; panelId: string } | { kind: 'voice' } }>
 }> = [
   {
     title: '生产工具',
     items: [
       { key: 'film-studio', name: '智能剪辑台', desc: '时间轴剪辑、字幕与多轨合成——影片级的精细剪辑工作台', svg: <LabIconEdit />, target: { kind: 'hub', page: 'film-studio' } },
       { key: 'schedules', name: '自动化任务', desc: '定时任务自动执行——到点自动跑内容生产与发布', svg: <LabIconAutomation />, target: { kind: 'panel', panelId: 'schedules' } },
+    ],
+  },
+  {
+    /* O161（2026-11-29 用户需求）：声音克隆是独立能力品类——
+     * 「我想在'更多功能'里接入一个新的声音克隆功能」。
+     * 单独一个分组而不是塞进「生产工具」：它既生产音频，也管理资产，
+     * 与剪辑/自动化不是同一类；分组名直说「声音」让用户一眼找到。 */
+    title: '声音',
+    items: [
+      {
+        key: 'voice-clone',
+        name: '声音克隆',
+        desc: '上传一段录音就能克隆你的声音，之后输入文案即可用它朗读',
+        svg: <LabIconVoice />,
+        target: { kind: 'voice' },
+      },
     ],
   },
 ]
@@ -665,6 +692,14 @@ const creationTabsStyle: CSSProperties = {
 /* O44：'automation'（死值）与 'skill-hub'（ConversationRoot 在到达本组件前
  * 就分流到 HeightLabSkillHub，永远渲染不到）两个键删除；video-studio 页即
  * 「创作中心」四分页容器；library 一级名 2026-11-09 用户拍板改「资产空间」。 */
+/* O161：把声音面板注册到全局，供右栏 ConsoleBody 在 moduleId='voice-studio'
+ * 时取用。为什么不直接把组件放 ui-sidebar-right：HeightLabVoices（克隆/录音/
+ * 上传）在 ui-settings-general，ui-conversation 已依赖它；若把面板放进
+ * ui-sidebar-right 会多一层跨包依赖与注入顺序风险。放在这里加载即注册。 */
+try {
+  ;(globalThis as { __hlVoicePanel?: () => JSX.Element }).__hlVoicePanel = HeightLabVoicePanel
+} catch { /* 非致命：右栏会显示「面板正在加载」占位 */ }
+
 const PAGE_TITLES: Partial<Record<HubPage, string>> = {
   'film-studio': '智能剪辑台',
   inspiration: '创意灵感',
@@ -1011,6 +1046,25 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
                     className={css.studioCard}
                     style={studioCardStyle}
                     onClick={() => {
+                      if (item.target.kind === 'voice') {
+                        /* O161：开新会话并让右栏落到「声音」面板。
+                         * 走既有 hl:start-module 事件（与创作台模板卡同一条链路），
+                         * 不新造事件名——少一个事件就少一处接线遗漏。 */
+                        window.dispatchEvent(new CustomEvent('hl:close-hub'))
+                        /* 用 hl:open-console + hl:open-module-console（ConsoleBody
+                         * 直接监听的那一对），不用 hl:start-module——后者是
+                         * 「新会话」链路，声音面板不需要新会话，开在右栏即可。 */
+                        window.dispatchEvent(new CustomEvent('hl:open-console'))
+                        window.dispatchEvent(new CustomEvent('hl:open-module-console', {
+                          detail: {
+                            moduleId: 'voice-studio',
+                            name: '声音克隆',
+                            desc: '上传录音克隆你的声音，输入文案即可朗读',
+                            templates: [],
+                          },
+                        }))
+                        return
+                      }
                       if (item.target.kind === 'panel') {
                         /* 原生面板（自动化任务）：事件桥由 SidebarRoot 转发
                          * selectPanel（面板页拿不到 layout 服务），先关本页。 */

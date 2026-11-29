@@ -783,6 +783,25 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     subtitleSummary,
   ].join(' · ')
 
+  /* O161（2026-11-29）：声音面板没有模板概念——它是「克隆 + 朗读」两段式，
+   * 不走模板网格。单独短路在模板分支之前，避免落到「模板整理中」的空态。
+   * 面板本体在 ui-conversation 里（那里有 HeightLabVoices 的完整实现），
+   * 通过全局注册点取用，不在本包重复实现录音/上传逻辑。 */
+  if (moduleConsole !== null && moduleConsole.moduleId === 'voice-studio') {
+    const VoicePanel = (globalThis as { __hlVoicePanel?: () => JSX.Element }).__hlVoicePanel
+    return (
+      <div className={css.console}>
+        <div className={css.head}>
+          <div className={css.schemaTitle}>{moduleConsole.name}</div>
+          <div className={css.headHint}>{moduleConsole.desc}</div>
+        </div>
+        {VoicePanel !== undefined
+          ? <VoicePanel />
+          : <div className={css.headHint}>声音面板正在加载，请稍后重试。</div>}
+      </div>
+    )
+  }
+
   /* 0.5.7 模块创作台：先选模板（用户拍板「一个功能驾驭多个模板」），选中后
    * 进下方 V40 模板专属工作台；「返回模板集」由模板面板头部的返回钮承担。 */
   if (moduleConsole !== null && templateSchema === null) {
