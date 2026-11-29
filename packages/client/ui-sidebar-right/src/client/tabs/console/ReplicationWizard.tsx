@@ -40,6 +40,15 @@ interface VoiceAssetRow {
   path?: string
 }
 
+/** O175 v6：workflow-state 响应两种形态（裸内容 / workflow 包裹）兼容类型。 */
+interface WfStateResponse {
+  workflow?: { template?: string; stage?: string; status?: string; detail?: string } | null
+  template?: string
+  stage?: string
+  status?: string
+  detail?: string
+}
+
 const ANALYZE_TEXTS = ['读取视频信息…', '按秒抽帧建立画面网格…', '提取脚本与口播文案…', '定位分镜切点…', '分析前 3 秒钩子结构…']
 const GENERATE_TEXTS = ['生成第一段画面…', '生成中段画面…', '逐段拼接与时长对齐…', '烧录字幕…', '成片质检中…']
 
@@ -223,7 +232,6 @@ export function ReplicationWizard(props: {
   /* —— 真实工作流进度轮询（与经典 ConsoleBody 同端点）—— */
   useEffect(() => {
     if (screen !== 'analyzing' && screen !== 'generating') return
-    let alive = true
     const start = Date.now()
     const tick = window.setInterval(() => {
       setProg((p) => {
@@ -236,9 +244,10 @@ export function ReplicationWizard(props: {
     const poll = window.setInterval(async () => {
       try {
         const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
-        const j = (await res.json()) as { workflow?: { template?: string; stage?: string; status?: string; detail?: string } | null }
-        if (!alive || j.workflow?.template !== '视频复刻') return
-        const w = j.workflow ?? {}
+        /* O175 v6 终修（端到端实锤）：/hl/workflow-state 返回的是状态文件**裸内容**
+         * （template 在顶层，无 workflow 包裹）——按两种形态兼容解析。 */
+        const raw = (await res.json()) as WfStateResponse
+        const w = raw.workflow ?? raw
         if (w.status === 'done') {
           window.clearInterval(tick)
           window.clearInterval(poll)
@@ -258,7 +267,6 @@ export function ReplicationWizard(props: {
       } catch { /* 宿主未就绪：继续模拟进度 */ }
     }, 2500)
     return () => {
-      alive = false
       window.clearInterval(tick)
       window.clearInterval(poll)
     }
@@ -266,16 +274,16 @@ export function ReplicationWizard(props: {
 
   /* 挂载即探测本会话是否已有进行中的工作流（切走再切回时续显加载态）。 */
   useEffect(() => {
-    let alive = true
     void (async () => {
       try {
         const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
-        const j = (await res.json()) as { workflow?: { template?: string; stage?: string; status?: string } | null }
-        if (!alive || j.workflow?.template !== '视频复刻' || j.workflow?.status === 'done') return
-        setScreen(j.workflow?.stage === '拆解' ? 'analyzing' : 'generating')
+        /* O175 v6：响应形态兼容（裸内容或 workflow 包裹）。 */
+        const raw = (await res.json()) as WfStateResponse
+        const w = raw.workflow ?? raw
+        if (w.template !== '视频复刻' || w.status === 'done') return
+        setScreen(w.stage === '拆解' ? 'analyzing' : 'generating')
       } catch { /* 静默 */ }
     })()
-    return () => { alive = false }
   }, [sessionId])
 
   /* 声音资产清单（经典资产弹窗同端点 /hl/assets，只取声音类）。 */
