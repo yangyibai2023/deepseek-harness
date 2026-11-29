@@ -506,14 +506,17 @@ export function ModelPickerPanel({
       align: 'start',
       gap: 6,
       margin: 12,
-      maxHeight: 360,
+      /* O174（1130 用户实测「管理模型还有美团什么的都漏在了外面，没有底色」）：
+       * 厂商数 11 行 + 底部管理模型 ≈ 420px > 旧上限 360——底色盖不住最后两行。
+       * 加长到 480 全装下（placeOverlay 仍按视口可用空间钳制，矮窗口不溢出）。 */
+      maxHeight: 480,
     })
     const style: CSSProperties = {
       position: 'fixed',
       left: placement.left,
       top: placement.top,
       width,
-      maxHeight: placement.maxHeight ?? 360,
+      maxHeight: placement.maxHeight ?? 480,
     }
     providerMenuKeyRef.current = key
     providerMenuStyleRef.current = style
