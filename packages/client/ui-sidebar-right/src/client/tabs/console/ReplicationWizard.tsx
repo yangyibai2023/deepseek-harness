@@ -125,13 +125,31 @@ export function ReplicationWizard(props: {
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
-  /* O175 v5（用户实测卡 92%）：引擎完成但 workflow_stage 漏报时，45s 后亮出
-   * 手动兜底按钮（诚实标注），绝不无限卡死。 */
-  const [stalled, setStalled] = useState(false)
+  /* O175 v8：兜底按钮只在引擎真正空闲时亮（替代纯 45s 定时——引擎还在跑也
+   * 亮按钮会诱用户提前翻页，第 3 步数据不完整）。判据 [data-chat-running]：
+   * 聊天侧 RunningStatus 仅在回合运行期间渲染（/hl/app-state 的 running 同源，
+   * 与向导同页 DOM，直接可读）。两分支：
+   * ①引擎跑过再转空闲（持续 ≥4s——留缓冲让最后一拍 workflow_stage 汇报先被
+   *   2.5s 轮询吃掉，成功路径不闪按钮）=回合已结束但 done/blocked 漏报 → 亮；
+   * ②引擎始终没跑起来（派发丢失等极端情况）→ 保留 45s 绝对兜底（安全性质
+   *   不变：绝不无限卡死）。
+   * 引擎恢复运行（用户另发消息/重试）时按钮自动收回。 */
+  const [stalled, setStalled] = useState<'idle' | 'timeout' | null>(null)
   useEffect(() => {
-    if (screen !== 'analyzing' && screen !== 'generating') { setStalled(false); return }
+    if (screen !== 'analyzing' && screen !== 'generating') { setStalled(null); return }
+    let seenRunning = false
+    let idleSince = 0
     const t0 = Date.now()
-    const iv = window.setInterval(() => { if (Date.now() - t0 > 45_000) setStalled(true) }, 2000)
+    const iv = window.setInterval(() => {
+      const running = document.querySelector('[data-chat-running]') !== null
+      if (running) { seenRunning = true; idleSince = 0; setStalled(null); return }
+      if (seenRunning) {
+        if (idleSince === 0) { idleSince = Date.now(); return }
+        if (Date.now() - idleSince > 4000) setStalled('idle')
+        return
+      }
+      if (Date.now() - t0 > 45_000) setStalled('timeout')
+    }, 1000)
     return () => { window.clearInterval(iv) }
   }, [screen])
 
@@ -535,10 +553,12 @@ export function ReplicationWizard(props: {
         <div className={css.wizLoadingPct}>{analyzing ? '正在拆解' : '正在剪辑'} {Math.round(prog.pct)}%</div>
         <div className={css.wizLoadingBar}><div style={{ width: `${prog.pct}%` }} /></div>
         <div className={css.wizLoadingStage}>{prog.text}（进度可在左侧对话查看实时执行）</div>
-        {stalled
+        {stalled !== null
           ? (
             <button type="button" className={css.wizBtn} onClick={() => { if (analyzing) { setResultNote('拆解已在左侧对话完成（引擎已结束）。'); setScreen('analyzeResult') } else { setScreen('result') } }}>
-              引擎可能已完成？进入下一步 →
+              {/* O175 v8：文案按真实成因区分——idle=回合确实已结束；timeout=45s
+               * 从未见引擎运行（派发可能丢失），保持疑问式诚实标注。 */}
+              {stalled === 'idle' ? '引擎已结束？进入下一步 →' : '引擎可能未启动？进入下一步 →'}
             </button>
           )
           : null}
