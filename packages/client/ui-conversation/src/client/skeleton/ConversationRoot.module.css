@@ -385,6 +385,10 @@
      gutter moves the input card sideways by the bar's width whenever the two
      differ ([decision](../../../../../../.agents/notes/archived/bug-fix/2026-08-04-composer-tab-gutter-reservation.md)). */
   scrollbar-gutter: stable;
+  /* O173（1130）：滚动链隔离——到顶/到底不把滚动交给祖先/文档（APP 的
+   * WKWebView 到边界回弹整页=用户看到的「中间页自己抖」）。容器无 inner
+   * scrollable 竞争，普通声明即可生效（genui 的 !important 只打 tableWrap）。 */
+  overscroll-behavior: contain;
 }
 
 /* The bar also stops 2px short of the scroller's ends, matching its 2px edge
@@ -1207,6 +1211,13 @@
 .root[data-phase='hero'] .composerSeat:has([class*="composerHeroReplication"]) {
   margin-top: calc(35vh - 185.5px);
 }
+/* O172 布局终版（1130 用户拍板）：右侧控制台/向导打开 → 中间开始页整体上移
+ * （内容从上往下，底部留白）；未点开保持原构图（185.5px 不动）。
+ * 16px ≈ 与右栏教程卡顶（面板头 ~38 + 壳 padding 18）视觉同一起始线。
+ * 折叠/间距体系不动：本规则只改栈的顶部起始位置。 */
+.root[data-phase='hero'][data-console-open='1'] .composerSeat {
+  margin-top: 16px;
+}
 .root[data-phase='hero'] .composerHero {
   /* O138（1129 用户实测「向上滑不动、第 4 排显示不全」）：此前 height=
    * 65vh+129.5px 与内容等高（scrollHeight==clientHeight 实锤）→ 无滚动
@@ -1359,11 +1370,14 @@
    * 品牌层现为 sticky top:0（O147）常驻栈顶，输入卡若也 top:0 就会顶进它的
    * 位置（实测折叠后 gap 仅 4px）。改为停在品牌层下方 + 12px 缝：
    * top = 品牌层实测高度 138 + 12。 */
-  top: 150px;
+  /* O173（1130 抖动根治）：把 O153 的 rise **并入 sticky top**（skill 五.4
+   * 处方：sticky 上再叠 transform=两层合成打架=抖动源）。top 每帧随
+   * --hl-card-rise 变化，视觉位置与 transform 版逐像素一致，少一层合成。 */
+  top: calc(150px - var(--hl-card-rise, 0px));
   z-index: 2;
   /* O153：折叠时输入卡整体上移（--hl-card-rise 由滚动进度驱动 0→29px），
-   * 吃掉与横排条之间 41px 的多余间距，只留一条 12px 的缝。 */
-  transform: translateY(calc(-1 * var(--hl-card-rise, 0px)));
+   * 吃掉与横排条之间 41px 的多余间距，只留一条 12px 的缝。（原实现是
+   * transform: translateY(-rise)，已并入上面的 sticky top——见 O173 注。） */
   /* 停靠卡与分类行之间有 8px 栈 gap，滚动的封面会从这条缝里露出来
      （elementsFromPoint 实测封面成为最顶层）——用实心投影把缝补成连续
      不透明带；静止时缝里本就是页面底色，投影不可见。

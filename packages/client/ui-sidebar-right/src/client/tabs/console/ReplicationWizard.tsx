@@ -376,7 +376,7 @@ export function ReplicationWizard(props: {
   ) : null
 
   const shell = (children: ReactNode): ReactNode => (
-    <div className={showTutorial ? `${css.wizShell} ${css.wizShellAligned}` : css.wizShell}>
+    <div className={css.wizShell}>
       {tutorialCard}
       <div className={css.wizTop}>
         <span className={css.wizStepLabel}>{stepLabel}</span>

@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ConversationSlotProps } from '../contract/slots.ts'
 import { conversationPhase } from '../contract/snapshot.ts'
 import { ConversationWidthControls } from './ConversationWidthControls.tsx'
+import { useConsoleOpenState } from './useConsoleOpenState.ts'
 // HeightLab：创意灵感/资料库/技能中心覆盖层页（替换聊天页，侧边栏保留）。
 import { HeightLabHubPage, type HubPage } from './HeightLabHubPage.tsx'
 import { startOpsScheduler } from './HeightLabOpsScheduler.ts'
@@ -83,6 +84,8 @@ export function ConversationRoot(props: ConversationRootProps) {
   const hero = !botChatSurface && (sessionId === undefined
     || (shellPhase === 'blank' && (openState === 'open' || summaryBlank === true)))
   const phase = settling ? 'settling' : hero ? 'hero' : 'active'
+  /* O172 布局终版（1130 用户拍板）：右侧控制台/向导打开 → 中间上移（data-console-open）。 */
+  const consoleOpen = useConsoleOpenState()
 
   // HeightLab：创意灵感 / 资料库覆盖层页状态（null = 显示聊天）。
   // 2026-11-09（用户实测「从专家·技能·连接点任一 hub 行先闪一下主页」）：
@@ -195,7 +198,7 @@ export function ConversationRoot(props: ConversationRootProps) {
   }, [hub])
 
   return (
-    <div className={css.root} data-phase={phase}>
+    <div className={css.root} data-phase={phase} data-console-open={consoleOpen ? '1' : undefined}>
       {/* HeightLab：新对话页顶部透明拖拽区（不占布局、不显示任何条），
           覆盖式标题栏下也能拖拽移动窗口；仅 hero 存在。 */}
       {hero && <div className={css.heroDragRegion} data-tauri-drag-region="" aria-hidden="true" />}
