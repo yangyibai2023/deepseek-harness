@@ -1913,7 +1913,11 @@ const ACTION_LEVEL_STYLE: Record<OpsActionItem['level'], { dot: string; label: s
 function ActionRow({ item }: { item: OpsActionItem }): React.JSX.Element {
   const ls = ACTION_LEVEL_STYLE[item.level]
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 10 }}>
+    <div
+      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--dsw-radius-md, 8px)' }}
+      onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,0.08))' }}
+      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
+    >
       <span style={{ width: 8, height: 8, borderRadius: 4, background: ls.dot, flex: 'none' }} title={ls.label} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 13, color: 'var(--dsw-alias-label-primary)' }}>{item.title}</div>
@@ -2040,6 +2044,41 @@ function OverviewSection(): React.JSX.Element {
     borderColor: 'transparent',
   }
 
+  /* ── O170 版式（2026-11-29 用户拍板，参考「简约 B 端」截图的排版层次）──
+   * 三层，无边框、灰底圆角区分（同主页输入框下方灰底→模板卡的手法）：
+   *   突出层：今日行动（灰底大圆角卡，最该看的事）
+   *   数字层：六个关键数字一行排开（无边框大数字+小灰标签，细分隔线）
+   *   内容层：账号清单（灰底圆角卡包住，行 hover 浅灰）
+   * 全部 AI 功能注释行删除（用户：「AI 的注释是不能出现的」）。
+   * hover 放大选中态留待用户看过版式后统一加。 */
+  const cardBg = 'rgba(127, 127, 127, 0.07)'
+  const cardRadius = 'var(--dsw-radius-lg, 12px)'
+
+  const accountRow = (label: string, name: string, stats: string, key: string): React.JSX.Element => (
+    <div
+      key={key}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 12,
+        padding: '9px 12px', borderRadius: 'var(--dsw-radius-md, 8px)',
+      }}
+      onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,0.08))' }}
+      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
+    >
+      <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', flex: 'none', width: 56 }}>{label}</span>
+      <span style={{ flex: 1, fontSize: 13, color: 'var(--dsw-alias-label-primary)' }}>{name}</span>
+      <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' }}>{stats}</span>
+    </div>
+  )
+
+  const statItems: Array<{ label: string; value: number; unit: string }> = [
+    { label: '自有账号', value: withSnapshot, unit: '个' },
+    { label: '对标账号', value: benchIn.length, unit: '个' },
+    { label: '对标作品', value: totalWorks, unit: '条' },
+    { label: '口播文案', value: withAsr, unit: '条' },
+    { label: '项目分组', value: allProjects.length, unit: '个' },
+    { label: '自有粉丝合计', value: totalFans, unit: '' },
+  ]
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0 }}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -2063,84 +2102,58 @@ function OverviewSection(): React.JSX.Element {
             </button>
           )
         })}
-        {projects.length === 0 && (
-          <span style={{ fontSize: 11.5, color: 'var(--dsw-alias-label-tertiary)' }}>还没有项目分组（在「所有项目」页创建）</span>
+        <span style={{ flex: 1 }} />
+        <button type="button" onClick={startSummary} style={primaryBtnStyle(false)}>
+          让 AI 分析
+        </button>
+      </div>
+
+      {/* 突出层：今日行动（灰底圆角卡，无边框） */}
+      <section style={{ background: cardBg, borderRadius: 'var(--dsw-radius-lg, 16px)', padding: '16px 18px' }}>
+        <h3 style={{ ...sectionTitleStyle, margin: '0 0 10px' }}>今日行动</h3>
+        {actionItems.length === 0 ? (
+          <div style={rowDescStyle}>数据都在有效期内，暂无待办。</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {actionItems.map(item => (
+              <ActionRow key={item.id} item={item} />
+            ))}
+          </div>
         )}
+      </section>
+
+      {/* 数字层：无边框大数字 + 小灰标签，细分隔线（参考 B 端数字行） */}
+      <div style={{ display: 'flex', alignItems: 'stretch', flexWrap: 'wrap' }}>
+        {statItems.map((item, i) => (
+          <div
+            key={item.label}
+            style={{
+              flex: '1 1 120px', minWidth: 110,
+              padding: '2px 18px',
+              ...(i > 0 ? { borderLeft: '1px solid var(--dsw-alias-border-l2)' } : {}),
+            }}
+          >
+            <div style={{ fontSize: 24, fontWeight: 600, lineHeight: '32px', color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }}>
+              {item.value > 10000 ? `${(item.value / 10000).toFixed(1)}万` : item.value}
+              <span style={{ fontSize: 12, fontWeight: 400, marginLeft: 4, color: 'var(--dsw-alias-label-tertiary)' }}>{item.unit}</span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', marginTop: 2 }}>{item.label}</div>
+          </div>
+        ))}
       </div>
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <h3 style={{ ...sectionTitleStyle, margin: 0, flex: 1 }}>{range.label}</h3>
-          <button type="button" onClick={startSummary} style={primaryBtnStyle(false)}>
-            让 AI 分析
-          </button>
+
+      {/* 内容层：账号清单（灰底圆角卡包住，行 hover 浅灰，行间无分割线） */}
+      <section style={{ background: cardBg, borderRadius: cardRadius, padding: '14px 8px 8px' }}>
+        <h3 style={{ ...sectionTitleStyle, margin: '0 10px 8px' }}>账号清单</h3>
+        {benchIn.length === 0 && withSnapshot === 0 && (
+          <div style={{ ...rowDescStyle, padding: '0 12px 8px' }}>当前范围还没有账号数据，先到「所有项目」页添加。</div>
+        )}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          {ownSnaps.map((snap, i) => accountRow('我的账号', snap.nickname ?? '—', (snap.highlights ?? []).map(h => `${h.label} ${h.metric.value ?? '—'}`).join('  ·  '), `own-${i}`))}
+          {ownExtraIn.map(a => accountRow('我的账号', a.nickname, '公开数据模式', a.id))}
+          {benchIn.map(a => accountRow('对标账号', a.nickname, `${a.works.filter(w => w.missing !== true).length} 条作品`, a.secUid || a.link))}
         </div>
-        <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)' }}>
-          点「让 AI 分析」→ 新建对话并把这批真实数据交给模型做总结（对话会保留在会话列表）。
-        </div>
-
-        {/* ── 今日行动（设计 §2.2 主区：我现在最该干什么？2026-11-16）── */}
-        <section>
-          <h3 style={{ ...sectionTitleStyle, marginBottom: 10 }}>今日行动</h3>
-          {actionItems.length === 0 ? (
-            <div style={rowDescStyle}>数据都在有效期内，暂无待办。保持更新节奏即可。</div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {actionItems.map(item => (
-                <ActionRow key={item.id} item={item} />
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
-          {[
-            { label: '自有账号', value: withSnapshot, unit: '个' },
-            { label: '对标账号', value: benchIn.length, unit: '个' },
-            { label: '对标作品', value: totalWorks, unit: '条' },
-            { label: '已有口播文案', value: withAsr, unit: '条' },
-            { label: '项目分组', value: allProjects.length, unit: '个' },
-            { label: '自有粉丝合计', value: totalFans, unit: '' },
-          ].map(item => (
-            <div key={item.label} style={{ border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 10, padding: '12px 14px' }}>
-              <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 6 }}>{item.label}</div>
-              <div style={{ fontSize: 22, fontWeight: 600, lineHeight: '28px', color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                {item.value > 10000 ? `${(item.value / 10000).toFixed(1)}万` : item.value}
-                <span style={{ fontSize: 12, fontWeight: 400, marginLeft: 4, color: 'var(--dsw-alias-label-tertiary)' }}>{item.unit}</span>
-              </div>
-            </div>
-          ))}
-        </section>
-
-        <section>
-          <h3 style={{ ...sectionTitleStyle, marginBottom: 10 }}>账号清单</h3>
-          {benchIn.length === 0 && withSnapshot === 0 && (
-            <div style={{ ...rowDescStyle }}>当前范围还没有账号数据。先到「账号」页采一个。</div>
-          )}
-          {ownSnaps.map((snap, i) => (
-            <div key={`own-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2)' }}>
-              <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', flex: 'none', width: 56 }}>我的账号</span>
-              <span style={{ flex: 1, fontSize: 13, color: 'var(--dsw-alias-label-primary)' }}>{snap.nickname ?? '—'}</span>
-              <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }}>
-                {(snap.highlights ?? []).map(h => `${h.label} ${h.metric.value ?? '—'}`).join(' · ')}
-              </span>
-            </div>
-          ))}
-          {ownExtraIn.map(a => (
-            <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2)' }}>
-              <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', flex: 'none', width: 56 }}>我的账号</span>
-              <span style={{ flex: 1, fontSize: 13, color: 'var(--dsw-alias-label-primary)' }}>{a.nickname}</span>
-              <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }}>公开数据模式</span>
-            </div>
-          ))}
-          {benchIn.map(a => (
-            <div key={a.secUid || a.link} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2)' }}>
-              <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', flex: 'none', width: 56 }}>对标账号</span>
-              <span style={{ flex: 1, fontSize: 13, color: 'var(--dsw-alias-label-primary)' }}>{a.nickname}</span>
-              <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }}>{a.works.filter(w => w.missing !== true).length} 条作品</span>
-            </div>
-          ))}
-        </section>
-      </div>
+      </section>
     </div>
   )
 }
