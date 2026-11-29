@@ -15,6 +15,7 @@ import type { ReactNode } from 'react'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { schemaForTemplate, type TemplateSchema } from './templateSchemas.ts'
 import { VIDEO_REPLICATION_SCHEMA } from './schema.ts'
+import { ReplicationWizard } from './ReplicationWizard.tsx'
 import css from './console.module.css'
 
 export interface ConsoleBodyProps extends PropsRuntime<'sidebar.right.pane.tab'> {}
@@ -75,7 +76,8 @@ const SLOT_KIND: Record<string, string> = {
   'background-images': '场景',
 }
 
-async function uploadAsset(kind: 'video' | 'image', file: File): Promise<string> {
+/* O172（2026-11-29）：导出给 ReplicationWizard 复用（单一实现，避免双份漂移）。 */
+export async function uploadAsset(kind: 'video' | 'image', file: File): Promise<string> {
   const endpoint = kind === 'video' ? '/hl/upload-video' : '/hl/upload-image'
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -93,7 +95,7 @@ async function uploadAsset(kind: 'video' | 'image', file: File): Promise<string>
   return json.path
 }
 
-async function registerAsset(kind: string, name: string, path: string): Promise<void> {
+export async function registerAsset(kind: string, name: string, path: string): Promise<void> {
   try {
     await fetch('/hl/assets', {
       method: 'POST',
@@ -104,7 +106,7 @@ async function registerAsset(kind: string, name: string, path: string): Promise<
 }
 
 /** 本地媒体经 local-media 通道回放（Range 206），裸本地路径在聊天里渲染为问号。 */
-function mediaUrl(path: string): string {
+export function mediaUrl(path: string): string {
   const isVideo = /\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(path)
   return `/hl/local-media/${isVideo ? 'video.mp4' : 'image.jpg'}?path=${encodeURIComponent(path)}`
 }
@@ -230,6 +232,26 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       window.removeEventListener('hl:mode-change', onModeChange)
     }
   }, [])
+  /* O172（2026-11-29）：向导模式开关——复刻模式下默认渲染傻瓜式向导
+   * （ReplicationWizard）；localStorage hl-replication-wizard='0' 或用户点
+   * 向导里的「经典控制台」时回落经典单页表单（下方原实现零删改=可回滚）。
+   * 模块/模板控制台不受向导影响。 */
+  const [wizardOn, setWizardOn] = useState(() => {
+    try { return localStorage.getItem('hl-replication-wizard') !== '0' } catch { return true }
+  })
+  useEffect(() => {
+    const onWiz = (e: Event): void => {
+      const v = (e as CustomEvent<{ on?: unknown }>).detail?.on
+      if (typeof v === 'boolean') setWizardOn(v)
+    }
+    window.addEventListener('hl:wizard-mode', onWiz)
+    return () => { window.removeEventListener('hl:wizard-mode', onWiz) }
+  }, [])
+  const enterWizard = (on: boolean): void => {
+    setWizardOn(on)
+    try { localStorage.setItem('hl-replication-wizard', on ? '1' : '0') } catch { /* 忽略 */ }
+    window.dispatchEvent(new CustomEvent('hl:wizard-mode', { detail: { on } }))
+  }
   const [execution, setExecution] = useState<'step' | 'once'>('step')
   const [count, setCount] = useState(1)
   // 拆解抽帧密度（interval 秒/帧，云镜 extract_frames 参数）：1=标准（每秒1帧）、
@@ -942,6 +964,15 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       </div>
     )
   }
+  /* O172：复刻主路径优先渲染向导（模块/模板控制台分支已在上方 return，不受影响）。 */
+  if (wizardOn && moduleConsole === null && templateSchema === null) {
+    return (
+      <ReplicationWizard
+        sessionId={sessionId}
+        onExit={() => enterWizard(false)}
+      />
+    )
+  }
   return (
     <div
       className={css.console}
@@ -950,6 +981,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       <div className={css.head}>
         <div className={css.schemaTitle}>视频复刻 · 创作控制台</div>
         <div className={css.headHint}>素材和参数都在这里填，点「生成视频」后任务进入左侧对话执行。</div>
+        {/* O172：经典表单一键切回向导模式（与 ReplicationWizard 的「经典控制台」互为回滚开关）。 */}
+        <button type="button" className={css.moduleBack} onClick={() => enterWizard(true)}>→ 向导模式</button>
       </div>
 
       {progress !== null ? (

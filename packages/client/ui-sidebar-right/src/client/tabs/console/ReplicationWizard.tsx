@@ -1,0 +1,622 @@
+/**
+ * HeightLab O172（2026-11-29）：爆款复刻·傻瓜式向导。
+ *
+ * 理念（用户口述沉淀，见 docs/70-PLANS/2026-11-29-O172爆款复刻向导式重做拆解.md）：
+ * - 每页只填 1~2 个简单的东西，点「下一步」往前走；≤10 步；全中文。
+ * - 方案 C「向导是脸，对话是引擎」：上传完成即向对话下发拆解任务（只拆不生成），
+ *   最后一步下发执行任务（复用经典 generate() 的任务文本格式与 hl:send-template
+ *   通道，模型侧零改动）；左侧对话保持可见=透明执行日志。
+ * - 加载态对齐参考图①：整区只显示大百分比 + 细进度条 + 当前阶段说明；
+ *   结果页对齐参考图②：原片 vs 成片对比 + 「换种剪辑手法」+「生成标题封面」。
+ * - 可回滚：localStorage hl-replication-wizard='0' 回经典单页表单（ConsoleBody
+ *   原实现零删改）；组件内部不落盘草稿（demo 阶段，切换会话即重置）。
+ * - 进度：轮询 /hl/workflow-state 真实工作流；宿主未就绪时缓动模拟至上限 92%
+ *   并如实标注「仍在执行」，绝不伪造完成。
+ */
+
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import css from './console.module.css'
+
+/* 与 ConsoleBody 同源的小工具（导出自 ConsoleBody，避免双份漂移）。 */
+import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
+
+type Screen =
+  | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
+  | 'product' | 'character' | 'scene' | 'copyVoice'
+  | 'specs' | 'generating' | 'result'
+
+interface PickedFile {
+  name: string
+  size: number
+  path?: string
+  uploading: boolean
+  localUrl?: string
+}
+
+interface VoiceAssetRow {
+  id: string
+  name: string
+  path?: string
+}
+
+const ANALYZE_TEXTS = ['读取视频信息…', '按秒抽帧建立画面网格…', '提取脚本与口播文案…', '定位分镜切点…', '分析前 3 秒钩子结构…']
+const GENERATE_TEXTS = ['生成第一段画面…', '生成中段画面…', '逐段拼接与时长对齐…', '烧录字幕…', '成片质检中…']
+
+/* workflow stage → 进度百分比（与经典 STAGES 同源：拆解/方案确认/生成/质检/交付）。 */
+const STAGE_PCT: Record<string, number> = { '拆解': 18, '方案确认': 38, '生成': 68, '质检': 88, '交付': 96 }
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+/* 虚线上传卡（参考图③）：独立组件而非内联函数——内部需要 input ref，
+ * 若作为普通函数在主组件渲染流程里调用会打乱 hooks 顺序。 */
+function DropZone(props: {
+  label: string
+  hint: string
+  accept: string
+  multiple: boolean
+  onFiles: (files: FileList) => void
+}): ReactNode {
+  const ref = useRef<HTMLInputElement | null>(null)
+  return (
+    <>
+      <button type="button" className={css.wizDrop} onClick={() => ref.current?.click()}>
+        <span className={css.wizDropIcon}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 16V4" /><path d="m6 10 6-6 6 6" /><path d="M4 20h16" />
+          </svg>
+        </span>
+        <span className={css.wizDropText}>{props.label}</span>
+        <span className={css.wizDropHint}>{props.hint}</span>
+      </button>
+      <input
+        ref={ref}
+        type="file"
+        accept={props.accept}
+        multiple={props.multiple}
+        style={{ display: 'none' }}
+        onChange={(e) => { if (e.target.files !== null && e.target.files.length > 0) props.onFiles(e.target.files); e.target.value = '' }}
+      />
+    </>
+  )
+}
+
+export function ReplicationWizard(props: {
+  sessionId: string
+  onExit: () => void
+}): ReactNode {
+  const { sessionId, onExit } = props
+
+  const [screen, setScreen] = useState<Screen>('upload')
+  const [source, setSource] = useState<PickedFile | null>(null)
+  const [changes, setChanges] = useState({ product: false, character: false, scene: false, copy: false })
+  const [productName, setProductName] = useState('')
+  const [productImgs, setProductImgs] = useState<PickedFile[]>([])
+  const [characterImgs, setCharacterImgs] = useState<PickedFile[]>([])
+  const [sceneImgs, setSceneImgs] = useState<PickedFile[]>([])
+  const [copyMode, setCopyMode] = useState<'keep' | 'rewrite'>('keep')
+  const [voiceMode, setVoiceMode] = useState<'auto' | 'asset'>('auto')
+  const [voiceAsset, setVoiceAsset] = useState<VoiceAssetRow | null>(null)
+  const [assetList, setAssetList] = useState<VoiceAssetRow[]>([])
+  const [ratio, setRatio] = useState<'9:16' | '16:9' | '1:1'>('9:16')
+  const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
+  const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
+  const [resultNote, setResultNote] = useState('')
+
+  const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
+
+  /* O172 demo 专用导航（定稿时移除）：sessionStorage hl-wiz-demo-screen 跳屏，
+   * 供逐屏预览与验收；正常用户路径不受影响（不设置即从 upload 开始）。 */
+  useEffect(() => {
+    try {
+      const s = sessionStorage.getItem('hl-wiz-demo-screen')
+      const valid: Screen[] = ['upload', 'analyzing', 'analyzeResult', 'select', 'product', 'character', 'scene', 'copyVoice', 'specs', 'generating', 'result']
+      if (s !== null && (valid as string[]).includes(s)) setScreen(s as Screen)
+    } catch { /* 忽略 */ }
+  }, [])
+
+  /* —— 任务派发（hl:send-template = 输入框自动发送通道，与经典 generate() 同链）—— */
+  const sendTask = (text: string): void => {
+    window.dispatchEvent(new CustomEvent('hl:send-template', { detail: { text } }))
+  }
+
+  const dispatchAnalyze = (): void => {
+    if (dispatchedRef.current === 'analyze' || source?.path === undefined) return
+    dispatchedRef.current = 'analyze'
+    sendTask([
+      '【视频复刻 · 向导第一步：拆解原片】',
+      `[用户上传了一个视频，本地路径：${source.path}]`,
+      '请执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：',
+      '- 摸清原片时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
+      '- 只做拆解，不生成任何画面；改造参数由向导后续步骤下发',
+      '- 拆解完成后调用 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）',
+    ].join('\n'))
+  }
+
+  const dispatchGenerate = (): void => {
+    if (dispatchedRef.current === 'generate') return
+    dispatchedRef.current = 'generate'
+    const markers: string[] = []
+    if (source?.path !== undefined) markers.push(`[用户上传了一个视频，本地路径：${source.path}]`)
+    for (const f of [...productImgs, ...characterImgs, ...sceneImgs]) {
+      if (f.path !== undefined) markers.push(`[用户上传了一张图片，本地路径：${f.path}]`)
+    }
+    const req: string[] = []
+    if (changes.product && productName.trim() !== '') req.push(`- 替换产品：${productName.trim()}`)
+    if (changes.copy) req.push(copyMode === 'keep' ? '- 文案：保留原片文案' : '- 文案：按原片结构重写')
+    /* 声音/字幕/复刻方式缺省行与经典 generate() 逐字同源（2026-09 拍板文本）。 */
+    const voiceLine = voiceMode === 'asset' && voiceAsset !== null
+      ? `- 语音：有声（忠实原片表演形态）· 音色使用用户资产声音「${voiceAsset.name}」（${voiceAsset.path ?? ''}），显式指定，非自动附加`
+      : '- 语音：智能识别（跟随原片）——以阶段1/2 对原片的真实分析为准：原片有人声 → 按原片形态生成人声（唱则唱、说则说，不得改成口播）；原片无人声（仅背景音/环境音）→ 不生成任何人声。判定依据须在方案确认里说明，禁止猜测。'
+    const text = [
+      '【视频复刻 · 向导执行】拆解已完成（上一轮），请按以下参数执行复刻，以下参数为用户在创作向导的指定：',
+      '- 模型：MiniMax-H3',
+      '- 拆解抽帧密度：每 1 秒一帧',
+      `- 清晰度：${resolution}`,
+      '- 时长：同原视频时长（以实测原片时长为准，不要为凑数拉长节奏）',
+      `- 画幅：${ratio}`,
+      '- 生成数量：1 条',
+      voiceLine,
+      '- 字幕：智能识别（跟随原片）——以真实抽帧网格图判断原片画面是否带烧录字幕：有 → 同样烧录字幕；无 → 画面不得出现任何字幕文字。',
+      '- 复刻方式：分镜驱动（原版）——按分镜方案逐段生成新画面，携带产品/人物/场景参考图（image_paths），以分镜提示词驱动，不要求也不得伪造原片分段视频参考',
+      '- 执行方式：一次生成——无需中途确认，但每个阶段完成时必须调用 workflow_stage 输出进度',
+      ...req,
+      ...markers,
+    ].join('\n')
+    sendTask(text)
+  }
+
+  const dispatchPoster = (): void => {
+    sendTask([
+      '【向导追加任务】为刚才的复刻成片生成标题与封面：',
+      '- 依据成片内容拟 3 组「标题 + 封面描述」（标题 ≤20 字，带钩子）',
+      '- 用 heightlab_image_generate 依每组封面描述生成 9:16 竖版封面图',
+      '- 全部交付并编号供挑选',
+    ].join('\n'))
+  }
+
+  /* —— 真实工作流进度轮询（与经典 ConsoleBody 同端点）—— */
+  useEffect(() => {
+    if (screen !== 'analyzing' && screen !== 'generating') return
+    let alive = true
+    const start = Date.now()
+    const tick = window.setInterval(() => {
+      setProg((p) => {
+        const next = p.pct + (92 - p.pct) * 0.035
+        const texts = screen === 'analyzing' ? ANALYZE_TEXTS : GENERATE_TEXTS
+        const idx = Math.min(texts.length - 1, Math.floor((Date.now() - start) / 9000))
+        return { pct: Math.min(92, next), text: texts[idx] ?? p.text }
+      })
+    }, 1000)
+    const poll = window.setInterval(async () => {
+      try {
+        const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
+        const j = (await res.json()) as { workflow?: { template?: string; stage?: string; status?: string; detail?: string } | null }
+        if (!alive || j.workflow?.template !== '视频复刻') return
+        const w = j.workflow ?? {}
+        if (w.status === 'done') {
+          window.clearInterval(tick)
+          window.clearInterval(poll)
+          setProg(p => ({ ...p, pct: 100 }))
+          if (screen === 'analyzing') {
+            setResultNote(typeof w.detail === 'string' ? w.detail : '')
+            setScreen('analyzeResult')
+          } else {
+            setScreen('result')
+          }
+          return
+        }
+        if (typeof w.stage === 'string' && STAGE_PCT[w.stage] !== undefined) {
+          const base = STAGE_PCT[w.stage] ?? 0
+          setProg(p => (base > p.pct ? { pct: base, text: `${w.stage}中…` } : p))
+        }
+      } catch { /* 宿主未就绪：继续模拟进度 */ }
+    }, 2500)
+    return () => {
+      alive = false
+      window.clearInterval(tick)
+      window.clearInterval(poll)
+    }
+  }, [screen, sessionId])
+
+  /* 挂载即探测本会话是否已有进行中的工作流（切走再切回时续显加载态）。 */
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      try {
+        const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
+        const j = (await res.json()) as { workflow?: { template?: string; stage?: string; status?: string } | null }
+        if (!alive || j.workflow?.template !== '视频复刻' || j.workflow?.status === 'done') return
+        setScreen(j.workflow?.stage === '拆解' ? 'analyzing' : 'generating')
+      } catch { /* 静默 */ }
+    })()
+    return () => { alive = false }
+  }, [sessionId])
+
+  /* 声音资产清单（经典资产弹窗同端点 /hl/assets，只取声音类）。 */
+  useEffect(() => {
+    if (voiceMode !== 'asset' || assetList.length > 0) return
+    void (async () => {
+      try {
+        const res = await fetch('/hl/assets')
+        const j = (await res.json()) as { assets?: Array<Record<string, unknown>> }
+        const rows: VoiceAssetRow[] = []
+        for (const a of j.assets ?? []) {
+          if (String(a.kind ?? '') !== '声音') continue
+          rows.push({
+            id: String(a.id ?? ''),
+            name: String(a.name ?? ''),
+            ...(typeof a.path === 'string' ? { path: a.path } : {}),
+          })
+        }
+        setAssetList(rows)
+      } catch { /* 静默 */ }
+    })()
+  }, [voiceMode, assetList.length])
+
+  /* —— 文件选择与上传 —— */
+  const pickVideo = async (file: File): Promise<void> => {
+    const localUrl = URL.createObjectURL(file)
+    const row: PickedFile = { name: file.name, size: file.size, uploading: true, localUrl }
+    setSource(row)
+    try {
+      const path = await uploadAsset('video', file)
+      setSource({ ...row, path, uploading: false })
+      registerAsset('视频', file.name, path)
+    } catch {
+      setSource(null)
+    }
+  }
+
+  const pickImages = async (slot: 'product' | 'character' | 'scene', files: FileList): Promise<void> => {
+    const max = slot === 'product' ? 9 : 3
+    const setter = slot === 'product' ? setProductImgs : slot === 'character' ? setCharacterImgs : setSceneImgs
+    const kind = slot === 'product' ? '产品' : slot === 'character' ? '人物' : '场景'
+    const current = slot === 'product' ? productImgs : slot === 'character' ? characterImgs : sceneImgs
+    const list = [...current]
+    for (const file of Array.from(files).slice(0, max - list.length)) {
+      const row: PickedFile = { name: file.name, size: file.size, uploading: true, localUrl: URL.createObjectURL(file) }
+      list.push(row)
+      setter([...list])
+      try {
+        const path = await uploadAsset('image', file)
+        row.path = path
+        row.uploading = false
+        setter([...list])
+        registerAsset(kind, file.name, path)
+      } catch { /* 单张失败静默，其余继续 */ }
+    }
+  }
+
+  /* —— 步骤序列（动态步数 ≤10）—— */
+  const order: Screen[] = ['upload', 'analyzing', 'analyzeResult', 'select']
+  if (changes.product) order.push('product')
+  if (changes.character) order.push('character')
+  if (changes.scene) order.push('scene')
+  if (changes.copy) order.push('copyVoice')
+  order.push('specs', 'generating', 'result')
+  const stepIdx = order.indexOf(screen)
+  const stepLabel = stepIdx >= 0 ? `第 ${stepIdx + 1} 步 · 共 ${order.length} 步` : ''
+
+  const setChange = (key: 'product' | 'character' | 'scene' | 'copy', on: boolean): void => {
+    setChanges(c => ({ ...c, [key]: on }))
+    /* 关掉某项改造后若当前屏正好在其子步骤，退回选择页（setScreen 放在
+     * updater 外，保证 updater 纯函数）。 */
+    if (!on && screen === key) setScreen('select')
+  }
+
+  /* 从选择页跳到第一个选中的子步骤（或直接到规格页）。 */
+  const firstSubAfterSelect = (): Screen => {
+    if (changes.product) return 'product'
+    if (changes.character) return 'character'
+    if (changes.scene) return 'scene'
+    if (changes.copy) return 'copyVoice'
+    return 'specs'
+  }
+  const nextAfter = (cur: 'product' | 'character' | 'scene' | 'copyVoice'): Screen => {
+    const seq: Array<'product' | 'character' | 'scene' | 'copyVoice'> = ['product', 'character', 'scene', 'copyVoice']
+    for (const s of seq.slice(seq.indexOf(cur) + 1)) {
+      /* 屏名 → changes 勾选键（copyVoice 对应 copy）。 */
+      const selKey = s === 'copyVoice' ? 'copy' : s
+      if (changes[selKey]) return s
+    }
+    return 'specs'
+  }
+
+  /* —— 小部件 —— */
+  const primaryBtn = (label: string, disabled: boolean, onClick: () => void): ReactNode => (
+    <button
+      type="button"
+      className={`${css.wizBtn} ${css.wizBtnPrimary} ${disabled ? css.wizBtnDisabled : ''}`}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  )
+
+  const ghostBtn = (label: string, onClick: () => void): ReactNode => (
+    <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`} onClick={onClick}>{label}</button>
+  )
+
+  const dropZone = (label: string, hint: string, accept: string, multiple: boolean, onFiles: (files: FileList) => void): ReactNode => (
+    <DropZone label={label} hint={hint} accept={accept} multiple={multiple} onFiles={onFiles} />
+  )
+
+  const imageRows = (list: PickedFile[], onRemove: (idx: number) => void): ReactNode => (
+    <div className={css.wizImgGrid}>
+      {list.map((f, i) => (
+        <div key={`${f.name}-${i}`} className={css.wizImgCell}>
+          {f.localUrl !== undefined ? <img src={f.localUrl} alt={f.name} /> : null}
+          {f.uploading ? <span className={css.wizImgUploading}>上传中…</span> : <span className={css.wizImgOk}>✓</span>}
+          <button type="button" className={css.wizImgRemove} title="移除" onClick={() => onRemove(i)}>×</button>
+        </div>
+      ))}
+    </div>
+  )
+
+  /* —— 各屏渲染 —— */
+  const shell = (children: ReactNode): ReactNode => (
+    <div className={css.wizShell}>
+      <div className={css.wizTop}>
+        <span className={css.wizStepLabel}>{stepLabel}</span>
+        <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button>
+      </div>
+      <div className={css.wizStepBar}><div style={{ width: `${stepIdx >= 0 ? Math.round(((stepIdx + 1) / order.length) * 100) : 0}%` }} /></div>
+      {children}
+    </div>
+  )
+
+  if (screen === 'upload') {
+    return shell(
+      <>
+        <div className={css.wizTitle}>上传要复刻的视频</div>
+        <div className={css.wizSub}>选一条对标爆款，AI 自动拆脚本、分镜与钩子，换品换人换文案重新生成。</div>
+        {source === null ? (
+          dropZone('点击选择视频文件', '支持 MP4 / MOV / WebM，建议 60 秒以内', 'video/mp4,video/quicktime,video/webm,video/x-m4v', false, (files) => { void pickVideo(files[0] as File) })
+        ) : (
+          <>
+            <div className={css.wizPreview}>
+              {source.localUrl !== undefined ? <video src={source.localUrl} controls={false} muted /> : null}
+            </div>
+            <div className={css.wizFileRow}>
+              <span className={css.wizFileName}>{source.name}</span>
+              <span className={css.wizFileSize}>{formatSize(source.size)}</span>
+              {source.uploading ? (
+                <>
+                  <span className={css.wizFileBar}><div /></span>
+                  <span className={css.wizFileState}>上传中…</span>
+                </>
+              ) : (
+                <span className={css.wizFileOk}>已上传 ✓</span>
+              )}
+              <button type="button" className={css.wizFileBtn} onClick={() => setSource(null)}>重选</button>
+            </div>
+          </>
+        )}
+        <div className={css.wizActions}>
+          {primaryBtn('下一步', source === null || source.path === undefined, () => { dispatchAnalyze(); setScreen('analyzing') })}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'analyzing' || screen === 'generating') {
+    const analyzing = screen === 'analyzing'
+    return shell(
+      <div className={css.wizLoading}>
+        <div className={css.wizLoadingPct}>{analyzing ? '正在拆解' : '正在剪辑'} {Math.round(prog.pct)}%</div>
+        <div className={css.wizLoadingBar}><div style={{ width: `${prog.pct}%` }} /></div>
+        <div className={css.wizLoadingStage}>{prog.text}（进度可在左侧对话查看实时执行）</div>
+        {!analyzing
+          ? (
+            <button type="button" className={css.wizDemoLink} onClick={() => { setResultNote('演示预览：以下为结果页版式，真实成片以左侧对话交付为准。'); setScreen('result') }}>
+              预览结果页（演示）
+            </button>
+          )
+          : null}
+      </div>,
+    )
+  }
+
+  if (screen === 'analyzeResult') {
+    return shell(
+      <>
+        <div className={css.wizTitle}>拆解完成</div>
+        <div className={css.wizSub}>原片的脚本、分镜与钩子已提取完毕，确认无误后开始改造。</div>
+        <div className={css.wizSummary}>
+          {resultNote !== '' ? resultNote : '拆解摘要已在左侧对话生成（时长 / 分镜 / 钩子），可直接进入下一步。'}
+        </div>
+        <div className={css.wizStatRow}>
+          <span className={css.wizStatChip}>脚本 ✓</span>
+          <span className={css.wizStatChip}>分镜 ✓</span>
+          <span className={css.wizStatChip}>钩子 ✓</span>
+        </div>
+        <div className={css.wizActions}>
+          {primaryBtn('下一步', false, () => setScreen('select'))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'select') {
+    const item = (key: 'product' | 'character' | 'scene' | 'copy', title: string, desc: string): ReactNode => (
+      <button
+        type="button"
+        className={`${css.wizChoice} ${changes[key] ? css.wizChoiceOn : ''}`}
+        onClick={() => setChange(key, !changes[key])}
+      >
+        <span className={css.wizChoiceTitle}>{changes[key] ? '✓ ' : ''}{title}</span>
+        <span className={css.wizChoiceDesc}>{desc}</span>
+      </button>
+    )
+    return shell(
+      <>
+        <div className={css.wizTitle}>想改哪些东西？</div>
+        <div className={css.wizSub}>选中的会依次出现一页让你填；不选 = 完全保持原片。</div>
+        <div className={css.wizChoices}>
+          {item('product', '换产品', '把原片里的产品换成你的')}
+          {item('character', '换人物', '换成你的形象或资产人物')}
+          {item('scene', '换场景', '换成你的拍摄场景')}
+          {item('copy', '文案与声音', '保留原片文案，或按结构重写')}
+        </div>
+        <div className={css.wizActions}>
+          {ghostBtn('全不选，保持原片', () => { setChanges({ product: false, character: false, scene: false, copy: false }); setScreen('specs') })}
+          {primaryBtn('下一步', false, () => setScreen(firstSubAfterSelect()))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'product') {
+    return shell(
+      <>
+        <div className={css.wizTitle}>换上你的产品</div>
+        <div className={css.wizSub}>填产品名，传几张产品照片（白底/实拍更准，最多 9 张）。</div>
+        <label className={css.field}>
+          <span>产品名称</span>
+          <input value={productName} placeholder="例：XX 保温杯（外观/卖点可写在特别要求里）" onChange={e => setProductName(e.target.value)} />
+        </label>
+        {dropZone('添加产品照片', 'JPG / PNG，最多 9 张', 'image/*', true, (files) => { void pickImages('product', files) })}
+        {imageRows(productImgs, i => setProductImgs(productImgs.filter((_, idx) => idx !== i)))}
+        <div className={css.wizActions}>
+          {ghostBtn('跳过', () => setScreen(nextAfter('product')))}
+          {primaryBtn('下一步', false, () => setScreen(nextAfter('product')))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'character') {
+    return shell(
+      <>
+        <div className={css.wizTitle}>换上你的人物</div>
+        <div className={css.wizSub}>传 1~3 张人物参考照片；不传 = 保持原片人物。</div>
+        {dropZone('添加人物照片', 'JPG / PNG，最多 3 张', 'image/*', true, (files) => { void pickImages('character', files) })}
+        {imageRows(characterImgs, i => setCharacterImgs(characterImgs.filter((_, idx) => idx !== i)))}
+        <div className={css.wizActions}>
+          {ghostBtn('跳过', () => setScreen(nextAfter('character')))}
+          {primaryBtn('下一步', false, () => setScreen(nextAfter('character')))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'scene') {
+    return shell(
+      <>
+        <div className={css.wizTitle}>换上你的场景</div>
+        <div className={css.wizSub}>传 1~3 张场景参考图；不传 = 保持原片场景。</div>
+        {dropZone('添加场景图片', 'JPG / PNG，最多 3 张', 'image/*', true, (files) => { void pickImages('scene', files) })}
+        {imageRows(sceneImgs, i => setSceneImgs(sceneImgs.filter((_, idx) => idx !== i)))}
+        <div className={css.wizActions}>
+          {ghostBtn('跳过', () => setScreen(nextAfter('scene')))}
+          {primaryBtn('下一步', false, () => setScreen(nextAfter('scene')))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'copyVoice') {
+    return shell(
+      <>
+        <div className={css.wizTitle}>文案与声音</div>
+        <div className={css.wizSub}>两项各选一个，默认已帮你选好。</div>
+        <div className={css.wizChoices}>
+          <button type="button" className={`${css.wizChoice} ${copyMode === 'keep' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('keep')}>
+            <span className={css.wizChoiceTitle}>保留原片文案</span>
+            <span className={css.wizChoiceDesc}>只换画面，台词照旧（推荐）</span>
+          </button>
+          <button type="button" className={`${css.wizChoice} ${copyMode === 'rewrite' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('rewrite')}>
+            <span className={css.wizChoiceTitle}>按原片结构重写</span>
+            <span className={css.wizChoiceDesc}>AI 仿写同节奏新文案</span>
+          </button>
+          <button type="button" className={`${css.wizChoice} ${voiceMode === 'auto' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('auto')}>
+            <span className={css.wizChoiceTitle}>声音跟随原片</span>
+            <span className={css.wizChoiceDesc}>唱则唱、说则说，智能识别</span>
+          </button>
+          <button type="button" className={`${css.wizChoice} ${voiceMode === 'asset' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('asset')}>
+            <span className={css.wizChoiceTitle}>用我的资产声音</span>
+            <span className={css.wizChoiceDesc}>从「形象与声音」里选一个</span>
+          </button>
+        </div>
+        {voiceMode === 'asset'
+          ? (
+            <label className={css.field}>
+              <span>选择声音</span>
+              <select
+                value={voiceAsset?.id ?? ''}
+                onChange={e => setVoiceAsset(assetList.find(a => a.id === e.target.value) ?? null)}
+              >
+                <option value="">请选择声音资产</option>
+                {assetList.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </label>
+          )
+          : null}
+        <div className={css.wizActions}>
+          {primaryBtn('下一步', voiceMode === 'asset' && voiceAsset === null, () => setScreen(nextAfter('copyVoice')))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'specs') {
+    return shell(
+      <>
+        <div className={css.wizTitle}>画面与清晰度</div>
+        <div className={css.wizSub}>时长默认跟随原片；直接点「开始生成」也完全没问题。</div>
+        <div className={css.wizChoices}>
+          {(['9:16', '16:9', '1:1'] as const).map(r => (
+            <button key={r} type="button" className={`${css.wizChoice} ${ratio === r ? css.wizChoiceOn : ''}`} onClick={() => setRatio(r)}>
+              <span className={css.wizChoiceTitle}>{r === '9:16' ? '9:16 竖屏' : r === '16:9' ? '16:9 横屏' : '1:1 方图'}</span>
+              <span className={css.wizChoiceDesc}>{r === '9:16' ? '抖音 / 小红书（推荐）' : r === '16:9' ? '视频号 / B 站横版' : '信息流通用'}</span>
+            </button>
+          ))}
+        </div>
+        <div className={css.wizSpecRow}>
+          {(['768P', '2K'] as const).map(q => (
+            <button key={q} type="button" className={`${css.wizChoice} ${css.wizChoiceSmall} ${resolution === q ? css.wizChoiceOn : ''}`} onClick={() => setResolution(q)}>
+              <span className={css.wizChoiceTitle}>{q === '768P' ? '标准 768P' : '高清 2K'}</span>
+              <span className={css.wizChoiceDesc}>{q === '768P' ? '更快更省（推荐）' : '细节更好，更耗时'}</span>
+            </button>
+          ))}
+        </div>
+        <div className={css.wizActions}>
+          {primaryBtn('开始生成', false, () => { dispatchGenerate(); setScreen('generating') })}
+        </div>
+      </>,
+    )
+  }
+
+  /* screen === 'result' */
+  return shell(
+    <>
+      <div className={css.wizTitle}>完成了</div>
+      <div className={css.wizSub}>{resultNote !== '' ? resultNote : '成片已交付到左侧对话，点开即可播放与下载。'}</div>
+      <div className={css.wizCompare}>
+        <div className={css.wizCompareCard}>
+          <span className={css.wizCompareLabel}>原视频</span>
+          <div className={css.wizCompareMedia}>
+            {source?.localUrl !== undefined
+              ? <video src={source.localUrl} controls={false} muted />
+              : <span className={css.wizCompareEmpty}>未上传</span>}
+          </div>
+        </div>
+        <div className={css.wizCompareCard}>
+          <span className={css.wizCompareLabel}>最终效果</span>
+          <div className={css.wizCompareMedia}>
+            <span className={css.wizCompareEmpty}>✨ 成片在左侧对话中查看</span>
+          </div>
+        </div>
+      </div>
+      <div className={css.wizActions}>
+        {ghostBtn('换种剪辑手法', () => { dispatchedRef.current = null; setScreen('select') })}
+        {primaryBtn('生成标题封面', false, dispatchPoster)}
+      </div>
+    </>,
+  )
+}

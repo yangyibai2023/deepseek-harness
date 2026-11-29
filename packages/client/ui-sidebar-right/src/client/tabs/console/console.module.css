@@ -799,3 +799,397 @@
 }
 
 .moduleBack:hover { color: var(--dsw-alias-text-primary, #1f1f1f); }
+
+/* ============ O172（2026-11-29）：爆款复刻·傻瓜式向导 ============ */
+/* 设计规范：无边框；灰底圆角 rgba(127,127,127,0.07)；选中=黑底白字
+ * （主页大胶囊同手法）；全中文；大字突出。 */
+.wizShell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px 24px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wizTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.wizStepLabel {
+  font-size: 13px;
+  color: #8a9097;
+}
+
+.wizClassicBtn {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: #8a9097;
+  cursor: pointer;
+}
+.wizClassicBtn:hover { color: var(--dsw-alias-text-primary, #1f1f1f); }
+
+.wizStepBar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.14);
+  overflow: hidden;
+}
+.wizStepBar > div {
+  height: 100%;
+  border-radius: 999px;
+  background: #111;
+  transition: width 0.4s ease;
+}
+
+.wizTitle {
+  font-size: 22px;
+  line-height: 30px;
+  font-weight: 700;
+  color: var(--dsw-alias-text-primary, #111);
+  margin-top: 4px;
+}
+
+.wizSub {
+  font-size: 13px;
+  line-height: 20px;
+  color: #8a9097;
+  margin-top: -10px;
+}
+
+/* 虚线上传卡（参考图③）。虚线是功能性指引（非装饰分割），保留。 */
+.wizDrop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 34px 20px;
+  border: 1.5px dashed rgba(0, 0, 0, 0.16);
+  border-radius: 16px;
+  background: none;
+  cursor: pointer;
+  width: 100%;
+}
+.wizDrop:hover { background: rgba(127, 127, 127, 0.05); }
+
+.wizDropIcon {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-text-secondary, #595959);
+}
+
+.wizDropText {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-text-primary, #111);
+}
+
+.wizDropHint {
+  font-size: 12px;
+  color: #8a9097;
+}
+
+.wizPreview {
+  border-radius: 16px;
+  overflow: hidden;
+  background: rgba(127, 127, 127, 0.07);
+  display: flex;
+  justify-content: center;
+}
+.wizPreview video { max-height: 220px; width: auto; max-width: 100%; display: block; }
+
+.wizFileRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(127, 127, 127, 0.07);
+  font-size: 13px;
+}
+
+.wizFileName {
+  font-weight: 600;
+  color: var(--dsw-alias-text-primary, #111);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 40%;
+}
+
+.wizFileSize { color: #8a9097; flex-shrink: 0; }
+
+.wizFileBar {
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.18);
+  overflow: hidden;
+  position: relative;
+}
+.wizFileBar > div {
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: 999px;
+  background: #111;
+  animation: wizSlide 1.2s ease-in-out infinite alternate;
+}
+@keyframes wizSlide { from { transform: translateX(-60%); } to { transform: translateX(200%); } }
+
+.wizFileState { color: #8a9097; flex-shrink: 0; }
+
+.wizFileOk { color: #0a8f4b; flex-shrink: 0; font-weight: 600; }
+
+.wizFileBtn {
+  border: none;
+  background: rgba(127, 127, 127, 0.1);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 12px;
+  color: var(--dsw-alias-text-primary, #1f1f1f);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.wizFileBtn:hover { background: rgba(127, 127, 127, 0.18); }
+
+/* 加载态（参考图①）：整区只显示大百分比 + 细进度条 + 阶段说明。 */
+.wizLoading {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 40px 8px;
+}
+
+.wizLoadingPct {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--dsw-alias-text-primary, #111);
+}
+
+.wizLoadingBar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.14);
+  overflow: hidden;
+}
+.wizLoadingBar > div {
+  height: 100%;
+  border-radius: 999px;
+  background: #111;
+  transition: width 0.8s ease;
+}
+
+.wizLoadingStage {
+  font-size: 13px;
+  color: #8a9097;
+  text-align: center;
+}
+
+.wizDemoLink {
+  border: none;
+  background: none;
+  font-size: 11px;
+  color: #8a9097;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.wizDemoLink:hover { color: var(--dsw-alias-text-primary, #1f1f1f); }
+
+/* 摘要与状态行 */
+.wizSummary {
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: rgba(127, 127, 127, 0.07);
+  font-size: 13px;
+  line-height: 21px;
+  color: var(--dsw-alias-text-secondary, #595959);
+}
+
+.wizStatRow { display: flex; gap: 8px; }
+
+.wizStatChip {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.07);
+  font-size: 12px;
+  font-weight: 600;
+  color: #0a8f4b;
+}
+
+/* 选择大卡：默认灰底圆角，选中黑底白字（无边框）。 */
+.wizChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.wizChoice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  padding: 16px 18px;
+  border: none;
+  border-radius: 14px;
+  background: rgba(127, 127, 127, 0.07);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.wizChoiceTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-text-primary, #111);
+}
+
+.wizChoiceDesc {
+  font-size: 12px;
+  color: #8a9097;
+}
+
+.wizChoiceOn { background: rgba(17, 17, 17, 0.92); }
+.wizChoiceOn .wizChoiceTitle { color: #fff; }
+.wizChoiceOn .wizChoiceDesc { color: rgba(255, 255, 255, 0.62); }
+
+.wizChoiceSmall { padding: 12px 16px; }
+
+.wizSpecRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* 图片九宫格 */
+.wizImgGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 10px;
+}
+
+.wizImgCell {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(127, 127, 127, 0.07);
+}
+.wizImgCell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.wizImgUploading, .wizImgOk {
+  position: absolute;
+  inset: auto 0 0 0;
+  font-size: 11px;
+  text-align: center;
+  padding: 3px 0;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}
+.wizImgOk { color: #7dffb2; }
+
+.wizImgRemove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 13px;
+  line-height: 20px;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* 结果页对比（参考图②） */
+.wizCompare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.wizCompareCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(127, 127, 127, 0.07);
+}
+
+.wizCompareLabel {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-text-primary, #111);
+  text-align: center;
+}
+
+.wizCompareMedia {
+  aspect-ratio: 9 / 14;
+  max-height: 260px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(127, 127, 127, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wizCompareMedia video { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+.wizCompareEmpty {
+  font-size: 12px;
+  color: #8a9097;
+  text-align: center;
+  padding: 0 12px;
+}
+
+/* 底部动作区 */
+.wizActions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.wizBtn {
+  border: none;
+  border-radius: 999px;
+  padding: 11px 30px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wizBtnPrimary {
+  background: #111;
+  color: #fff;
+}
+.wizBtnPrimary:hover { background: #2b2b2b; }
+
+.wizBtnGhost {
+  background: rgba(127, 127, 127, 0.1);
+  color: var(--dsw-alias-text-primary, #1f1f1f);
+}
+.wizBtnGhost:hover { background: rgba(127, 127, 127, 0.18); }
+
+.wizBtnDisabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
