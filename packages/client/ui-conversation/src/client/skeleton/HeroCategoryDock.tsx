@@ -213,14 +213,11 @@ export function HeroCategoryCards({ category, compact = false }: {
       }))
       return
     }
-    /* O172（2026-11-29）：与创作中心 hub 同规——爆款复刻走专属复刻链
-     * （hl:start-replication → 右栏傻瓜式向导 ReplicationWizard），不落
-     * 模板工作台表单；其余七卡维持模板表单不变。判定用目录 id 含 baokuan
-     * （运行时 item.name 是目录名「爆款1比1对标复刻」，不是展示名）。 */
-    if (item.name === '爆款视频复刻' || String(item.id ?? '').includes('baokuan')) {
-      window.dispatchEvent(new CustomEvent('hl:start-replication', { detail: { template: item.name } }))
-      return
-    }
+    /* O172 第一步（2026-11-29 用户拍板）：开始页保持原样——八卡点击维持
+     * 原模板工作台行为，中间页不动；向导接入等第二步指令再接。
+     * （此前一版曾把爆款卡特判到 hl:start-replication，已撤。）
+     * 届时注意：运行时 item.name 是目录名「爆款1比1对标复刻」，特判要用
+     * 目录 id（含 baokuan）匹配，不能用展示名。 */
     try {
       sessionStorage.setItem('hl-template-console', JSON.stringify({ id: item.id, template: item.name, skill: item.skill }))
     } catch { /* 非致命 */ }
