@@ -294,7 +294,7 @@ export function ReplicationWizard(props: {
     if (screen !== 'copyPreview') return
     const iv = window.setInterval(async () => {
       try {
-        const res = await fetch('/hl/workflow-state')
+        const res = await fetch('/hl/workflow-state?latest=1')
         const raw = (await res.json()) as WfStateResponse & { copy_draft?: unknown }
         const w = (raw.workflow ?? raw) as { copy_draft?: unknown }
         const draft = raw.copy_draft ?? w.copy_draft
@@ -398,7 +398,7 @@ export function ReplicationWizard(props: {
          * （工具拿不到 UI 会话 id → 落 default，读取端取目录最新）——向导**轮询
          * latest** 与之配对（经典控制台同款）。钉会话由任务文本「禁止 new_chat」
          * 承担；updated_at ≥ 派发时刻-5s 作时间窗，旧汇报不误触发。 */
-        const res = await fetch('/hl/workflow-state')
+        const res = await fetch('/hl/workflow-state?latest=1')
         const raw = (await res.json()) as WfStateResponse
         const w = raw.workflow ?? raw
         const updatedAt = Date.parse(raw.updated_at ?? w.updated_at ?? '')
