@@ -102,11 +102,23 @@ function DropZone(props: {
   )
 }
 
+/** O175 v11：会话任务清单投影行（useProjection('todos')，与左侧任务条同源）。 */
+interface WizardTodo {
+  status?: string | undefined
+  content?: string | undefined
+  activeForm?: string | undefined
+}
+
 export function ReplicationWizard(props: {
   sessionId: string
   onExit: () => void
+  /** O175 v11（用户令「精准的进度对应」）：真实任务清单——进度数字逐项对应。 */
+  todos?: readonly WizardTodo[] | undefined
 }): ReactNode {
-  const { sessionId, onExit } = props
+  const { sessionId, onExit, todos } = props
+  /* 轮询/定时器闭包内读最新清单（不在依赖里重建 interval）。 */
+  const todosRef = useRef<readonly WizardTodo[] | undefined>(undefined)
+  useEffect(() => { todosRef.current = todos }, [todos])
 
   const [screen, setScreen] = useState<Screen>('upload')
   const [source, setSource] = useState<PickedFile | null>(null)
@@ -188,7 +200,7 @@ export function ReplicationWizard(props: {
         `[用户未下载视频，粘贴的是分享文案，原文：${linkUrl.trim()}]`,
         `[提取到的视频链接：${url}]`,
         '- 由爆款复刻 Agent（章程 skill: heightlab-agent-baokuan-replication）路由。⭐抓取通道按固定次序，禁止自由发挥：①首选=客户端浏览器通道（douyin_video_analysis，本机登录态直取——通道报未登录时，提示用户扫码即可，登录态会保留）；②兜底一=服务端自部署抓取（网关 douyin-video）；③兜底二=直连解析短链+复刻包下载。前一通道失败自动按序进下一通道，每个通道的结果/失败原因都要在回复里说明',
-        '- ⭐通道①若「不报错但返回空数据」（拿不到标题/时长/原片）=本机登录态可能已失效或被风控拦截——必须在回复里向用户明确说明这一判定（「本机登录态存疑」），提示可扫码重新登录，然后继续按次序兜底；后续通道若成功取到原片，也要说明「登录态存疑但兜底通道成功」',
+        '- ⭐通道①结果必须如实区分并告知用户：「报未登录」→提示扫码（该弹窗会自动亮出）；「报 data-wall/风控扣留/空数据」→这是抖音风控扣留数据，**不是登录问题，登录态正常，禁止说「登录态为空/失效」**，通道已自动重试一次，仍失败按次序进下一通道或建议用户直接上传视频文件；「成功」→正常继续',
         '- 若原片是录屏：手机信号栏/状态栏/聊天界面等无关信息一律忽略，只以参考视频画面内容为准',
         '- 取得原片后执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：摸清时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
         '- 只做获取与拆解，不生成任何画面；改造参数由向导后续步骤下发',
@@ -268,8 +280,25 @@ export function ReplicationWizard(props: {
      *   爬升（done 前硬顶 90%——旧版假 92% 从此不可能出现）；
      * ③引擎空闲即冻结——宁可停在低位也不虚报。 */
     let stageBase = 0
+    /* O175 v11：清单全完成时刻（0=未触发）；引擎空闲满 4s 才翻页。 */
+    let allDoneSince = 0
     const cap = (): number => Math.min(stageBase > 0 ? stageBase + 12 : (screen === 'analyzing' ? 24 : 48), 90)
     const tick = window.setInterval(() => {
+      /* O175 v11（用户令「精准的进度对应」）：有真实任务清单时，进度=完成度
+       * （done 项 + 进行中项 45% 权重）/总数 × 90，与左侧任务条逐项同步；
+       * 无清单（模型没建 todo）才回落 v9 台阶窄带。 */
+      const list = todosRef.current ?? []
+      if (list.length > 0) {
+        const done = list.filter(t => t.status === 'completed').length
+        const active = list.find(t => t.status === 'in_progress')
+        const real = (done + (active !== undefined ? 0.45 : 0)) / list.length
+        const pct = Math.min(90, Math.round(real * 90))
+        setProg(p => ({
+          pct: Math.min(90, Math.max(p.pct, pct)),
+          text: active?.activeForm ?? active?.content ?? p.text,
+        }))
+        return
+      }
       const running = document.querySelector('[data-chat-running]') !== null
       if (!running) return
       setProg((p) => {
@@ -280,6 +309,32 @@ export function ReplicationWizard(props: {
       })
     }, 1000)
     const poll = window.setInterval(async () => {
+      /* O175 v11（用户实测「明明已经完事了，右侧还没完事」）：任务清单全部
+       * 完成 + 引擎空闲 ≥4s（同一 v8 缓冲，让最后一拍 workflow_stage 先到）
+       * = 无需依赖模型汇报也能如实翻页。清单未全完成/引擎仍在跑则清零。 */
+      const list = todosRef.current ?? []
+      if (list.length > 0 && list.every(t => t.status === 'completed')) {
+        const running = document.querySelector('[data-chat-running]') !== null
+        if (!running) {
+          if (allDoneSince === 0) allDoneSince = Date.now()
+          else if (Date.now() - allDoneSince > 4000) {
+            window.clearInterval(tick)
+            window.clearInterval(poll)
+            setProg(p => ({ ...p, pct: 100 }))
+            if (screen === 'analyzing') {
+              setResultNote('任务清单已全部完成（左侧对话可查看明细）。')
+              setScreen('analyzeResult')
+            } else {
+              setScreen('result')
+            }
+            return
+          }
+        } else {
+          allDoneSince = 0
+        }
+      } else {
+        allDoneSince = 0
+      }
       try {
         /* O175 v6 终修（量测定案）：模型经 workflowStage 工具写「最新工作流文件」
          * （工具拿不到 UI 会话 id → 落 default，读取端取目录最新）——向导**轮询

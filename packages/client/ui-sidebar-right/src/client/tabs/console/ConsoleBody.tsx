@@ -116,6 +116,11 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   // 替代此前的 /hl/current-session 轮询（该文件只在消息 turn 开始时写盘，
   // 切会话不发消息则永不更新 = 「所有会话共享最后一次状态」串扰的根因）。
   const { sessionId: runtimeSessionId } = props
+  /* O175 v11（用户令「提供精准的进度对应」）：会话任务清单投影——rightbar
+   * session 槽位的标准 kit 自带 useProjection，向导的进度数字直接取真实
+   * 任务完成度（与左侧任务条逐项同步）。无投影（旧宿主）时保持 undefined，
+   * 向导回落 v9 台阶窄带。 */
+  const wizTodos = props.useProjection('todos') as ReadonlyArray<{ status?: string; content?: string; activeForm?: string }> | undefined
   const defaultFields = (): Record<string, string> => {
     const init: Record<string, string> = {}
     for (const f of VIDEO_REPLICATION_SCHEMA.fields) {
@@ -970,6 +975,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       <ReplicationWizard
         sessionId={sessionId}
         onExit={() => enterWizard(false)}
+        todos={wizTodos}
       />
     )
   }
