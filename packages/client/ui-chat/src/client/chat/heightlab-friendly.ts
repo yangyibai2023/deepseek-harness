@@ -47,6 +47,23 @@ export function heightlabFriendlyErrorText(text: string): string {
   t = t.replace(/.*(?:video_url is empty|not a douyin\.com URL|invalid URL).*/i, '链接无效，请检查输入后重试。')
   t = t.replace(/.*(?:content (?:filter|policy)|sensitive content|内容审核|敏感内容).*/i, '这段内容未通过安全审核，换个表述再试一次。')
   t = t.replace(/.*(?:可用渠道不存在|no available channel|channel not (?:available|exist)|provider_insufficient_credit).*/i, '该能力暂时不可用，我们正在紧急处理。')
+  /* 2026-11-30（O175h，用户明确要求）：
+   * 「不能提示『上游余额不足』，而是说『遇到错误』，因为不能让用户看到。」
+   *
+   * 这些是**流式中断类**错误的真实原文——都源自上游断流/欠费/网络抖动，
+   * 但原文会暴露内部实现细节：
+   *   · "DeepSeek Messages stream: tool input is invalid JSON"（供应商名+解析细节）
+   *   · "MALFORMED_RESPONSE" / "STREAM_CLOSED" / "context canceled"
+   *   · "client_gone"（New API 的内部原因码）
+   * 用户不需要知道这些，只需要知道「失败了，可以重试」。
+   * ⚠️ 只做展示层脱敏，不改会话原文（日志/审计仍保留完整信息）。
+   * 顺序重要：必须排在下面通用的 `\bError:` 替换之前。 */
+  t = t.replace(/.*(?:tool input is invalid JSON|invalid JSON|malformed response|MALFORMED_RESPONSE).*/i, '本轮遇到错误，请重试。')
+  t = t.replace(/.*(?:stream (?:closed|ended)|STREAM_CLOSED|stream idle timeout|MESSAGES_IDLE).*/i, '本轮遇到错误，请重试。')
+  t = t.replace(/.*(?:context canceled|client_gone|connection reset|socket hang up|ECONNRESET).*/i, '本轮遇到错误，请重试。')
+  /* 上游欠费/渠道被自动禁用（New API auto_ban）也归到同一句——
+   * 用户无从处理「上游余额」，暴露只会引起困惑与不信任。 */
+  t = t.replace(/.*(?:insufficient[_ ]?(?:user[_ ])?quota|channel (?:disabled|banned)|auto[_ ]?ban|exceeded quota).*/i, '本轮遇到错误，请重试。')
   t = t.replace(/\bError:/gi, '失败：')
   return t
 }
