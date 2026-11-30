@@ -38,15 +38,18 @@ import type { TemplateWizardProps } from './ReplicationWizard.tsx'
 /* ════════ 一、业务配置（新模板只需改这一段 + 各屏 JSX）════════ */
 
 /** 屏枚举。瞬时屏（generating）不参与导航。 */
-type Screen = 'upload' | 'style' | 'copy' | 'size' | 'specs' | 'generating' | 'failed' | 'result'
+type Screen = 'upload' | 'name' | 'style' | 'copy' | 'size' | 'specs' | 'generating' | 'failed' | 'result'
 
 /** 业务步序（权威）。不含瞬时屏与失败屏。 */
-const ORDER: Screen[] = ['upload', 'style', 'copy', 'size', 'specs', 'result']
+/* O175bf（1201 用户铁律）：「一页只问一件事」。
+ * 原 upload 屏同时要「传产品图」+「填产品名」= 两件事 → 拆成两屏。 */
+const ORDER: Screen[] = ['upload', 'name', 'style', 'copy', 'size', 'specs', 'result']
 
 /** 屏中文名（圆点 tooltip）。 */
 const LABELS: Partial<Record<Screen, string>> = {
   upload: '上传产品图',
-  style: '海报风格',
+  name: '产品名称',
+  style: '风格与参考图',
   copy: '海报文案',
   size: '尺寸与数量',
   specs: '确认方案',
@@ -84,6 +87,37 @@ interface PickedFile {
   localUrl?: string
 }
 
+/**
+ * 从快照恢复图片列表——**必须丢弃 blob URL**（O175ah 的血泪教训）。
+ *
+ * 快照里的 `localUrl` 存的是 `blob:` 地址，**只在创建它的那次页面会话内有效**，
+ * 重载/切会话/重开 APP 后全部失效 → `<img src="blob:…">` 画出破图问号。
+ * 所以：blob 一律丢弃，只用已上传的本机 `path` 经 `/hl/local-media` 重建。
+ * （第一版修法错在「优先用快照里的 localUrl」——那正好是 blob，
+ *   于是「修过」和「没修」看起来一模一样，用户实测两次「还是问号」。）
+ */
+function rehydratePicked(list: unknown): PickedFile[] {
+  if (!Array.isArray(list)) return []
+  return list
+    .filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
+    .map((x) => {
+      const path = typeof x.path === 'string' ? x.path : undefined
+      const staleBlob = typeof x.localUrl === 'string' && x.localUrl.startsWith('blob:')
+      const reusable = typeof x.localUrl === 'string' && x.localUrl !== '' && !staleBlob
+        ? x.localUrl : undefined
+      const localUrl = reusable
+        ?? (path !== undefined && path !== ''
+          ? `/hl/local-media?path=${encodeURIComponent(path)}` : undefined)
+      return {
+        name: String(x.name ?? ''),
+        size: typeof x.size === 'number' ? x.size : 0,
+        uploading: false,
+        ...(localUrl !== undefined ? { localUrl } : {}),
+        ...(path !== undefined ? { path } : {}),
+      }
+    })
+}
+
 /** 快照版本（改结构时 +1，旧快照自动失效——比迁移安全）。 */
 const SNAP_VERSION = 1
 
@@ -93,7 +127,10 @@ interface PosterSnapshot {
   screen: Screen
   productName: string
   productImgs: PickedFile[]
-  style: StyleId
+  /** O175bf：风格**可空**——可用「参考图」代替预设风格（二者至少一个）。 */
+  style: StyleId | null
+  /** 风格参考图（可选）：用户喜欢的海报/设计稿，照着它的视觉语言做。 */
+  styleRefs: PickedFile[]
   headline: string
   subline: string
   size: SizeId
@@ -122,7 +159,10 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   void _isLookingBack
   const [productName, setProductName] = useState('')
   const [productImgs, setProductImgs] = useState<PickedFile[]>([])
-  const [style, setStyle] = useState<StyleId>('brand')
+  /* ⭐O175bf（用户要求）：「风格」与「参考图」至少选一个，可都填。
+   * style 默认 **null**——给默认值这条约束就永远自动满足，等于没约束。 */
+  const [style, setStyle] = useState<StyleId | null>(null)
+  const [styleRefs, setStyleRefs] = useState<PickedFile[]>([])
   const [headline, setHeadline] = useState('')
   const [subline, setSubline] = useState('')
   const [size, setSize] = useState<SizeId>('3:4')
@@ -170,29 +210,11 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         if (snap === undefined || snap.v !== SNAP_VERSION) { setHydrated(true); return }
         restoredRef.current = true
         if (typeof snap.productName === 'string') setProductName(snap.productName)
-        if (Array.isArray(snap.productImgs)) {
-          /* ⭐O175ah 的血泪教训：快照里存的 `localUrl` 是 **blob: URL**，
-           * 只在创建它的页面会话内有效 → 重载后破图。必须丢弃、只用 path 重建。 */
-          const rebuilt = snap.productImgs
-            .filter((x): x is PickedFile => typeof x === 'object' && x !== null)
-            .map((x) => {
-              const stale = typeof x.localUrl === 'string' && x.localUrl.startsWith('blob:')
-              const url = typeof x.localUrl === 'string' && x.localUrl !== '' && !stale
-                ? x.localUrl
-                : (typeof x.path === 'string' && x.path !== ''
-                  ? `/hl/local-media?path=${encodeURIComponent(x.path)}`
-                  : undefined)
-              return {
-                name: String(x.name ?? ''),
-                size: typeof x.size === 'number' ? x.size : 0,
-                uploading: false,
-                ...(url !== undefined ? { localUrl: url } : {}),
-                ...(typeof x.path === 'string' ? { path: x.path } : {}),
-              }
-            })
-          setProductImgs(rebuilt)
+        if (Array.isArray(snap.productImgs)) setProductImgs(rehydratePicked(snap.productImgs))
+        if (snap.style === null || (typeof snap.style === 'string' && STYLES.some(x => x.id === snap.style))) {
+          setStyle(snap.style)
         }
-        if (snap.style !== undefined) setStyle(snap.style)
+        if (Array.isArray(snap.styleRefs)) setStyleRefs(rehydratePicked(snap.styleRefs))
         if (typeof snap.headline === 'string') setHeadline(snap.headline)
         if (typeof snap.subline === 'string') setSubline(snap.subline)
         if (snap.size !== undefined) setSize(snap.size)
@@ -215,7 +237,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   /* ══ 快照落盘（骨架统一实现：去抖 800ms + 精确 session）══ */
   const snapshot: Record<string, unknown> = {
     hlPosterWizard: {
-      v: SNAP_VERSION, screen, productName, productImgs, style, headline, subline,
+      v: SNAP_VERSION, screen, productName, productImgs, style, styleRefs, headline, subline,
       size, count, posterPaths, failureNote, visited,
     } satisfies PosterSnapshot,
   }
@@ -244,12 +266,33 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     }
   }
 
+  /** 上传风格参考图（与产品图同一条 uploadAsset 链路，最多 2 张）。
+   *  为什么限 2 张：风格参考给多了会互相打架，反而没有明确方向。 */
+  const pickStyleRefs = async (files: FileList): Promise<void> => {
+    const list = Array.from(files).slice(0, 2 - styleRefs.length)
+    if (list.length === 0) return
+    for (const file of list) {
+      const placeholder: PickedFile = { name: file.name, size: file.size, uploading: true }
+      setStyleRefs(prev => [...prev, placeholder])
+      try {
+        const path = await uploadAsset('image', file)
+        setStyleRefs(prev => prev.map(p =>
+          p === placeholder
+            ? { name: file.name, size: file.size, uploading: false, path, localUrl: URL.createObjectURL(file) }
+            : p,
+        ))
+      } catch {
+        setStyleRefs(prev => prev.filter(p => p !== placeholder))
+      }
+    }
+  }
+
   /* ══ 派发：把任务交给左侧对话（隐藏注入通道，界面零提示词泄露）══ */
   const dispatchGenerate = async (): Promise<void> => {
     setBusy(true)
     setFailureNote('')
     goNext('generating')
-    const styleName = STYLES.find(s => s.id === style)?.name ?? style
+    const styleName = style !== null ? (STYLES.find(s => s.id === style)?.name ?? style) : null
     const sizeName = SIZES.find(s => s.id === size)?.name ?? size
     /* ⭐⭐O175ba（1201 真机实测，这是本节最重要的一条）：
      *
@@ -275,7 +318,12 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       '',
       `产品：${productName !== '' ? productName : '（未填名称，请从产品图识别）'}`,
       `原始参考图（用户上传，可能含促销文字/水印/手/拼图）：${productImgs.map(p => p.path).filter(Boolean).join('、') || '（未上传）'}`,
-      `风格：${styleName}`,
+      styleName !== null
+        ? `风格：${styleName}${styleRefs.length > 0 ? ' + 风格参考图（照它的视觉语言做）' : ''}`
+        : `风格：**未选预设，完全按风格参考图的视觉语言来做**`,
+      styleRefs.length > 0
+        ? `风格参考图（只借版式/配色/字体气质，⛔不要照抄里面的文字、品牌、产品）：${styleRefs.map(x => x.path).filter(Boolean).join('、')}`
+        : '',
       `尺寸：${sizeName}（比例 ${size}）`,
       `数量：${String(count)} 张`,
       headline !== '' ? `主标题：${headline}` : '',
@@ -386,41 +434,125 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
           </div>
         )}
       </div>
+      <div className={css.wizActions}>
+        {primaryBtn('下一步', productImgs.length === 0, () => goNext('name'))}
+      </div>
+    </>)
+  }
+
+  /* ── 第 2 步：产品名称（一页只问一件事）── */
+  if (screen === 'name') {
+    return shell(<>
+      <div className={css.wizTitle}>这是什么产品</div>
+      <div className={css.wizSub}>
+        填个名字，海报上的产品归因才不会跑偏。不填我会从产品图识别。
+      </div>
       <div style={{ border: '1px dashed rgba(0,0,0,0.18)', borderRadius: 14, padding: '12px 14px' }}>
         <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 6 }}>产品名称（选填）</div>
         <input
           value={productName}
-          placeholder="填写产品名称；不填的话，我从产品图识别"
+          placeholder="例：ILEDDOG 旅行便携过滤净水花洒"
           onChange={e => setProductName(e.target.value)}
           style={{ width: '100%', border: 'none', outline: 'none', background: 'transparent', fontSize: 14 }}
         />
       </div>
       <div className={css.wizActions}>
-        {primaryBtn('下一步', productImgs.length === 0, () => goNext('style'))}
+        {ghostBtn('上一步', () => goLook('upload'))}
+        {primaryBtn('下一步', false, () => goNext('style'))}
       </div>
     </>)
   }
 
   /* ── 第 2 步：海报风格 ── */
   if (screen === 'style') {
+    /* ⭐O175bf（1201 用户要求）：「风格」与「参考图」**至少选一个**，也可都填。
+     * 两者解决同一件事（这张海报长什么样），只是用户手里的信息不同：
+     *   · 说得清想要什么感觉 → 选预设风格（快、成本低）
+     *   · 手里有喜欢的样图   → 传参考图（更准，尤其「说不清但看到就知道」）
+     * 所以不是互斥二选一，而是「至少一个」；都填时两者叠加
+     * （参考图定视觉语言，预设风格定语气与配色倾向）。
+     * ⚠️ style 不设默认值——有默认值这条约束就永远自动满足。 */
+    const hasStyleSource = style !== null || styleRefs.length > 0
     return shell(<>
-      <div className={css.wizTitle}>选海报风格</div>
-      <div className={css.wizSub}>决定整体调性；选好后仍可回上一步改。</div>
-      <div className={css.wizChoices}>
-        {STYLES.map(s => (
-          <button
-            key={s.id} type="button"
-            className={`${css.wizChoice} ${style === s.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setStyle(s.id)}
-          >
-            <span className={css.wizChoiceTitle}>{s.name}</span>
-            <span className={css.wizChoiceDesc}>{s.desc}</span>
-          </button>
-        ))}
+      <div className={css.wizTitle}>这张海报长什么样</div>
+      <div className={css.wizSub}>选一个风格，或传一张你喜欢的样图。两者至少选一个，也可以都填。</div>
+
+      <div className={css.wizFieldBlock}>
+        <div className={css.wizFieldLabel}>预设风格</div>
+        <div className={css.wizChoices}>
+          {STYLES.map(s => (
+            <button
+              key={s.id} type="button"
+              className={`${css.wizChoice} ${style === s.id ? css.wizChoiceOn : ''}`}
+              onClick={() => setStyle(style === s.id ? null : s.id)}
+            >
+              <span className={css.wizChoiceTitle}>{s.name}</span>
+              <span className={css.wizChoiceDesc}>{s.desc}</span>
+            </button>
+          ))}
+        </div>
       </div>
+
+      <div className={css.wizFieldBlock}>
+        <div className={css.wizFieldLabel}>或：参考图（选填）</div>
+        <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 8 }}>
+          传一张你喜欢的海报/设计稿，我照着它的视觉语言做。这不是产品图，是「想要这种感觉」的样图。
+        </div>
+        {styleRefs.length === 0 ? (
+          <label
+            className={css.wizDrop}
+            style={{ display: 'block', cursor: 'pointer', textAlign: 'center', padding: '18px 0' }}
+          >
+            <input
+              type="file" accept="image/*" multiple hidden
+              onChange={e => {
+                if (e.target.files !== null) void pickStyleRefs(e.target.files)
+                e.target.value = ''
+              }}
+            />
+            <div style={{ fontSize: 14, fontWeight: 600 }}>点击选择参考图</div>
+            <div style={{ fontSize: 12, opacity: 0.55, marginTop: 4 }}>JPG / PNG，最多 2 张</div>
+          </label>
+        ) : (
+          <div className={css.wizImgGrid} style={{ marginTop: 0 }}>
+            {styleRefs.map((f, i) => (
+              <div key={`${f.name}-${String(i)}`} className={css.wizImgCell}>
+                {f.localUrl !== undefined ? <img src={f.localUrl} alt={f.name} /> : null}
+                {f.uploading === true
+                  ? <span className={css.wizImgUploading}>上传中…</span>
+                  : <span className={css.wizImgOk}>✓</span>}
+                <button
+                  type="button" className={css.wizImgRemove} title="移除"
+                  onClick={() => setStyleRefs(prev => prev.filter((_, idx) => idx !== i))}
+                >×</button>
+              </div>
+            ))}
+            {styleRefs.length < 2 ? (
+              <label
+                className={css.wizImgCell}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', background: 'transparent', border: '1px dashed currentColor', opacity: 0.5 }}
+              >
+                <input
+                  type="file" accept="image/*" multiple hidden
+                  onChange={e => {
+                    if (e.target.files !== null) void pickStyleRefs(e.target.files)
+                    e.target.value = ''
+                  }}
+                />
+                +
+              </label>
+            ) : null}
+          </div>
+        )}
+      </div>
+
+      {!hasStyleSource ? (
+        <div style={{ fontSize: 12, color: '#b45309' }}>请至少选一个风格，或上传一张参考图。</div>
+      ) : null}
+
       <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook('upload'))}
-        {primaryBtn('下一步', false, () => goNext('copy'))}
+        {ghostBtn('上一步', () => goLook('name'))}
+        {primaryBtn('下一步', !hasStyleSource, () => goNext('copy'))}
       </div>
     </>)
   }
@@ -493,15 +625,19 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
 
   /* ── 第 5 步：确认方案 ── */
   if (screen === 'specs') {
-    const styleName = STYLES.find(s => s.id === style)?.name ?? style
+    const styleName = style !== null ? (STYLES.find(s => s.id === style)?.name ?? style) : null
     const sizeName = SIZES.find(s => s.id === size)?.name ?? size
+    /* O175bf：风格来源三态在确认页要一眼看清（选了预设 / 只传图 / 两者都有）。 */
+    const styleSummary = styleName !== null
+      ? (styleRefs.length > 0 ? `${styleName} + ${String(styleRefs.length)} 张参考图` : styleName)
+      : `按 ${String(styleRefs.length)} 张参考图的视觉语言`
     return shell(<>
       <div className={css.wizTitle}>确认方案</div>
       <div className={css.wizSub}>核对一下，确认后开始生成。</div>
       <div className={css.wizSummary}>
         <div>产品：{productName !== '' ? productName : '（从产品图识别）'}</div>
         <div>参考图：{String(productImgs.length)} 张</div>
-        <div>风格：{styleName}</div>
+        <div>风格：{styleSummary}</div>
         <div>尺寸：{sizeName}</div>
         <div>数量：{String(count)} 张</div>
         {headline !== '' ? <div>主标题：{headline}</div> : null}

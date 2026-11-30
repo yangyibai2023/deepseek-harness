@@ -232,10 +232,15 @@ export function HeroCategoryCards({ category, compact = false }: {
      * ⛔ 尚未接的模板**不要**加进来——它们继续走下方模板工作台（旧路径），
      *    否则会从「表单」变成「没有对应向导」的空面板。
      * 接入顺序建议：一个模板的向导真机验证通过后，才加一行。 */
+    /* key 用 **displayName**（HERO_ALL_ITEMS 里我们自己写的固定展示名），
+     * 不用 item.id——id 来自 VIDEO_CATALOG 的解析结果，实测与 refId 不一致
+     * （点「海报图片制作」时拿到的是 yj-401-original-main-detail 的 schema）。
+     * displayName 是 resolveHeroItem 直接赋的 `entry.name`，是唯一稳定锚点。 */
     const AGENT_READY: Record<string, string> = {
-      'yj-401-commercial-poster': 'poster',   // 海报图片（O175az 打样）
+      海报图片制作: 'poster',   // O175az 打样
     }
-    const agentId = AGENT_READY[String(item.id ?? '')]
+    const agentKey = item.displayName ?? item.name ?? ''
+    const agentId = AGENT_READY[agentKey]
     if (agentId !== undefined) {
       try { localStorage.setItem('hl-console-mode', 'agent') } catch { /* 非致命 */ }
       window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
