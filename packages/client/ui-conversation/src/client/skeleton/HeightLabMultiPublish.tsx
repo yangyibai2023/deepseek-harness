@@ -216,7 +216,7 @@ export function HeightLabMultiPublish(props: MultiPublishProps): ReactNode {
       for (const def of PUBLISH_PROVIDERS) {
         if (cancelledRef.current) break
         if (selected[def.id] !== true) continue
-        /* eslint-disable-next-line no-await-in-loop -- 串行是刻意的（避免并发风控） */
+        /* 串行是刻意的：避免并发上传触发平台风控。 */
         await publishOne(def)
       }
     } finally {
