@@ -216,6 +216,12 @@ export function ReplicationWizard(props: {
    * 同一通道、同目录、同会话语义）；挂载时先读回快照再决定初始屏。
    * 不落 blob（localUrl 无法序列化），预览用本机路径/远端地址重建。 */
   const [hydrated, setHydrated] = useState(false)
+  /* O175j：本次挂载是否已从快照恢复过 —— 有快照时「工作流探测」不得再接管 screen
+   * （否则会把回退后的稳定屏又改回 generating 假加载页）。 */
+  const snapshotRestoredRef = useRef(false)
+  /* 同步可读的 hydrated 镜像（effect 闭包里拿到的是旧 state，用 ref 才准）。 */
+  const hydratedRef = useRef(false)
+  useEffect(() => { hydratedRef.current = hydrated }, [hydrated])
   /* 回退导航：曾到达过的屏序列（只追加、去重，供「上一步」与步骤跳转）。 */
   const [visited, setVisited] = useState<Screen[]>([])
   /* O175 v8：兜底按钮只在引擎真正空闲时亮（替代纯 45s 定时——引擎还在跑也
@@ -283,9 +289,34 @@ export function ReplicationWizard(props: {
           || snap.v !== WIZ_SNAPSHOT_VERSION
           || snap.stepDone !== true
         ) { setHydrated(true); return }
+        /* 命中快照：置位让「工作流探测」让路（它是模型状态机的视角，可能因中断
+         * 停在过期的 start；快照才是"用户上次看到的那一步"的权威记录）。 */
+        snapshotRestoredRef.current = true
         if (typeof snap.completedAt === 'string' && snap.completedAt !== '') setCompletedAt(snap.completedAt)
-        /* 逐字段恢复；缺字段用默认值兜底（老快照部分字段缺失也能开）。 */
-        if (typeof snap.screen === 'string') setScreen(snap.screen as Screen)
+        /* ⭐O175j（1130 用户实测：「他是进行到剪辑百分百完毕了吗？这个是没同步吧？
+         * 这是错误的吧？」——用户判断完全正确）
+         *
+         * 事故：恢复到一个中断的生成快照，右栏显示「正在剪辑 100% / 方案确认中…」，
+         * 而那次生成其实**失败在中途**（上游欠费断流）。两个错叠在一起：
+         *   ① 落盘时 `pct` 被硬编码成 100（不写真实进度）；
+         *   ② 更本质：`analyzing`/`generating` 是**引擎正在跑**的实时态，
+         *      恢复时引擎并不在跑 → 永远冻结；而且会谎报 100%。
+         *
+         * 正确语义（用户令「每完成一步就保存」）：**generating 本身不是完成的一步**。
+         * 所以：恢复时若快照停在瞬时屏，回退到 visited 里最后一个**稳定**屏，
+         * 并明确告诉用户「上次未完成」，让他重新触发——而不是假装还在跑。
+         * ⛔不要恢复成「显示上次的百分比继续跳」：没有引擎在跑，那个数字只会骗人。 */
+        const TRANSIENT_SCREENS: Screen[] = ['analyzing', 'generating']
+        const savedScreen = typeof snap.screen === 'string' ? snap.screen as Screen : 'upload'
+        let fellBackFromTransient = false
+        if (TRANSIENT_SCREENS.includes(savedScreen)) {
+          const stable = (Array.isArray(snap.visited) ? snap.visited as Screen[] : [])
+            .filter((s): s is Screen => !TRANSIENT_SCREENS.includes(s))
+          setScreen(stable.length > 0 ? stable[stable.length - 1]! : 'upload')
+          fellBackFromTransient = true
+        } else {
+          setScreen(savedScreen)
+        }
         if (snap.repMode === 'pixel' || snap.repMode === 'storyboard') setRepMode(snap.repMode)
         if (snap.sourceMode === 'upload' || snap.sourceMode === 'link') setSourceMode(snap.sourceMode)
         if (typeof snap.linkUrl === 'string') setLinkUrl(snap.linkUrl)
@@ -311,15 +342,24 @@ export function ReplicationWizard(props: {
         if (typeof snap.deliverable === 'string') setDeliverable(snap.deliverable)
         if (typeof snap.sourceVideo === 'string') setSourceVideo(snap.sourceVideo)
         if (Array.isArray(snap.posterSets)) setPosterSets(snap.posterSets as Array<{ title: string; cover: string; image?: string }>)
-        if (typeof snap.resultNote === 'string') setResultNote(snap.resultNote)
+        /* O175j：瞬时屏中断的提示**优先于**快照里的旧 resultNote（后者是上一次
+         * 成功步骤的说明，在这里会盖掉「没跑完」的关键信息）。 */
+        if (fellBackFromTransient) {
+          setResultNote('上次这一步没有跑完（中途中断），已回到上一个完成的步骤，请重新开始这一步。')
+        } else if (typeof snap.resultNote === 'string') {
+          setResultNote(snap.resultNote)
+        }
         if (typeof snap.source === 'object' && snap.source !== null) setSource(snap.source as PickedFile)
         if (Array.isArray(snap.visited)) setVisited(snap.visited as Screen[])
-        /* 已完成的分析/生成标记：模型侧可能早已汇报完，恢复后由轮询自然接管，
-         * 这里不再重放 dispatched（否则用户回退后无法重新派发）。 */
-        if (snap.screen === 'generating' || snap.screen === 'analyzing') {
-          setProg({ pct: typeof snap.pct === 'number' ? snap.pct : 0, text: typeof snap.progText === 'string' ? snap.progText : '' })
+        /* O175j：瞬时屏（analyzing/generating）**不恢复进度条**——引擎没在跑，
+         * 任何百分比都是假的。其余屏没有进度条语义，也不需要 pct。 */
+        if (fellBackFromTransient) {
+          setProg({ pct: 0, text: '' })
+        } else if (snap.screen === 'generating' || snap.screen === 'analyzing') {
+          /* 理论上不可达（上面已回退），保留以防将来改动漏掉。 */
+          setProg({ pct: 0, text: '' })
         }
-        if (snap.generating === true) setGenerating(true)
+        if (snap.generating === true && !fellBackFromTransient) setGenerating(true)
       } catch { /* 宿主未就绪/无快照 → 从第 1 步开始 */ }
       if (alive) setHydrated(true)
     })()
@@ -388,7 +428,10 @@ export function ReplicationWizard(props: {
       resultNote,
       source,
       visited,
-      pct: 100,
+      /* ⭐O175j（1130 用户实测「剪辑百分百完毕了吗？」）：原来是**硬编码 100**，
+       * 每次存盘都写 100%，与真实进度无关。改存真实 pct。
+       * （恢复端已不再用 pct 显示瞬时屏进度，但记录真实值便于排查与将来复用。） */
+      pct: Math.round(prog.pct),
       progText: prog.text,
       generating,
       savedAt: new Date().toISOString(),
@@ -782,9 +825,29 @@ export function ReplicationWizard(props: {
     }
   }, [screen, sessionId])
 
-  /* 挂载即探测本会话是否已有进行中的工作流（切走再切回时续显加载态）。 */
+  /* 挂载即探测本会话是否已有进行中的工作流（切走再切回时续显加载态）。
+   *
+   * ⭐O175j（1130 用户实测「剪辑 100% 是错的吧」的**第二层根因**）：
+   * 这个探测与「快照恢复」是两条并行逻辑，后者先跑把 screen 设成
+   * `copyPreview`（回退后的稳定屏），然后**本探测又把 screen 强行改回
+   * `generating`** —— 因为 workflow-state 里这条任务确实还是
+   * `stage=拆解 / status=start`（那次生成中途失败，状态永远停在 start）。
+   * 结果：用户看到的还是「正在剪辑 0%」的假加载页。
+   *
+   * 修法：**有快照时以快照为准，探测直接让路**（快照是"用户上次看到的
+   * 那一步"的权威记录；workflow-state 只是模型汇报的状态机，可能因中断
+   * 而停在过期值）。只有没有快照的新会话才由探测续显加载态。 */
   useEffect(() => {
     void (async () => {
+      /* 等快照恢复完成后才决定是否接管——两个 effect 是并行启动的，
+       * 不加这段等待会出现竞态：探测先跑，把 screen 设成 generating，
+       * 随后快照又改回来（用户看到闪一下）；更糟的是快照先恢复、
+       * 探测后覆盖（用户最终看到假加载页，正是本次实测的现象）。 */
+      for (let i = 0; i < 20 && !hydratedRef.current; i += 1) {
+        await new Promise(r => window.setTimeout(r, 50))
+      }
+      /* 有快照 → 以快照为准，本探测不接管 screen。 */
+      if (snapshotRestoredRef.current) return
       try {
         /* O175d（1130 用户截图「左侧在跑、右侧退回第 1 步」）：原先只按 UI
          * sessionId **精确**探测，而 `workflow_stage` 工具拿不到 UI 会话 id，
