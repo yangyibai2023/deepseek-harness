@@ -192,7 +192,9 @@ export const TEMPLATE_SCHEMAS: Record<string, TemplateSchema> = {
   'yunjing-studio-sd2-generate': {
     skill: 'yunjing-studio-sd2-generate',
     title: 'SD2 视频渠道（YJ-801）',
-    intro: 'SD2 渠道生成：真实模型 ID、一次创建、轮询取件；参考素材门禁校验。',
+    /* O175ap（1201 商业机密）：旧文案「SD2 渠道生成：真实模型 ID、一次创建、轮询取件；
+     * 参考素材门禁校验。」把渠道代号、内部机制、门禁全摊在界面上 → 改用户视角。 */
+    intro: '输入画面描述与参考素材，生成一段可直接使用的视频。',
     actionLabel: '开始创作',
     sections: [
       { title: '生成输入', fields: [

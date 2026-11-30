@@ -71,9 +71,13 @@ const WIZ_SNAPSHOT_VERSION = 3
  * @returns 用户可见的一句话（不含任何技术细节）
  */
 function userFacingFailureMessage(stage: 'analyze' | 'generate'): string {
+  /* O175ao（1201 用户实测「重复了，提示内容留一个就可以」）：
+   * 这句话**只讲「接下来怎么办」**，不再重复标题里的「没完成」，
+   * 也不再重复下面（已删除的）摘要块里的「已经做好的部分都保留着」。
+   * 一个失败屏只留**一条**正文。 */
   return stage === 'generate'
-    ? '生成这一步没能完成。已经做好的部分（拆解、文案、产品图、分段方案）都保留着，重试时不用从头再来。'
-    : '这一步没能完成。常见原因是原片没能取到或读取失败，可以重试，或者把原片视频文件直接上传。'
+    ? '已经做好的部分（拆解、文案、产品图、分段方案）都保留着，重试会从这里继续，不用从头再来。'
+    : '可以重试再来一次；如果还是不行，把原片视频文件直接上传是最稳妥的方式。'
 }
 
 /**
@@ -91,6 +95,18 @@ function looksTechnical(text: string): boolean {
   const cost = /上游|渠道|额度|余额|欠费|计费|成本/
   const tech = /token|api|端点|超时|json|manifest|门禁|gate|鉴权|enoent|econn|ffmpeg|ffprobe|[45]0[123]\b/i
   return ids.test(text) || vendors.test(text) || cost.test(text) || tech.test(text)
+}
+
+/**
+ * O175ao（1201）：`resultNote` **上屏前必须过这一关**。
+ *
+ * 它的来源是 workflow detail 与磁盘快照 —— 快照可能是**旧构建**写的，
+ * 里面存着「第 2 段上游服务异常（task_xxx），第 3-6 段当前余额不足」这类原文。
+ * 只在两个实时写入点做脱敏不够：**旧快照回灌照样会泄露**。
+ * 所以显示侧统一过滤：命中技术词就整段丢弃，由调用方补产品化文案。
+ */
+function safeNote(text: string): string {
+  return text !== '' && !looksTechnical(text) ? text : ''
 }
 
 /** O175 v21：按会话持久化的向导快照（落盘到 workflow-state/<session>.draft.json）。
@@ -443,11 +459,23 @@ export function ReplicationWizard(props: {
             .filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
             .map((x) => {
               const path = typeof x.path === 'string' ? x.path : undefined
-              const localUrl = typeof x.localUrl === 'string' && x.localUrl !== ''
+              /* ⭐⭐O175ah 真根因（1130 用户第二次实测「还是问号」）：
+               *
+               * 第一版修法写错了优先级——它**优先用快照里的 `x.localUrl`**，
+               * 但快照里存的是 **`blob:` URL**，只在创建它的那次页面会话内有效。
+               * 页面重载/切会话/重开 APP 后 blob 全部失效 → `<img src="blob:…">`
+               * 加载失败 → 浏览器画破图问号。所以「修过」和「没修」看起来一模一样。
+               *
+               * 正确优先级：**blob 一律丢弃**，只用已上传的本机路径重建。
+               * （非 blob 的 http(s)/data URL 仍是稳定地址，可以复用。） */
+              const staleBlob = typeof x.localUrl === 'string' && x.localUrl.startsWith('blob:')
+              const reusableUrl = typeof x.localUrl === 'string' && x.localUrl !== '' && !staleBlob
                 ? x.localUrl
-                : path !== undefined && path !== ''
+                : undefined
+              const localUrl = reusableUrl
+                ?? (path !== undefined && path !== ''
                   ? `/hl/local-media?path=${encodeURIComponent(path)}`
-                  : undefined
+                  : undefined)
               return {
                 name: String(x.name ?? ''),
                 size: typeof x.size === 'number' ? x.size : 0,
@@ -1711,19 +1739,18 @@ export function ReplicationWizard(props: {
      *      「单个分段生成超时」= 直接暴露我们的系统分层与故障类型
      *
      * 现在：**只给产品化语言**（发生了什么 + 你能做什么），全程零技术细节。
-     * 真实原因仍写在 workflow-state 与左侧对话里供内部排查，只是不呈现在这个屏。 */
-    const detailText = resultNote !== '' && !looksTechnical(resultNote)
-      ? resultNote
+     * 真实原因仍写在 workflow-state 与左侧对话里供内部排查，只是不呈现在这个屏。
+     *
+     * O175ao（1201）：原来正文（wizSub）与摘要（wizSummary）表达同一件事，
+     * 用户实测截图里同一句话出现两遍 → **摘要块删除**，失败屏只留一条正文。 */
+    const reusableNote = safeNote(resultNote)
+    const detailText = reusableNote !== ''
+      ? reusableNote
       : userFacingFailureMessage(failedAtGenerate ? 'generate' : 'analyze')
     return shell(
       <>
         <div className={css.wizTitle}>{failedAtGenerate ? '生成没完成' : '这一步没完成'}</div>
         <div className={css.wizSub}>{detailText}</div>
-        <div className={css.wizSummary}>
-          {failedAtGenerate
-            ? '已经做好的部分都保留着（原片、脚本、分镜、产品图和分段方案），重试会从这里继续，不用从头再来。'
-            : '可以点「重试」再来一次；如果还是不行，把原片视频文件直接上传是最稳妥的方式。'}
-        </div>
         <div className={css.wizActions}>
           {failedAtGenerate ? (
             <>
@@ -1747,7 +1774,7 @@ export function ReplicationWizard(props: {
         <div className={css.wizTitle}>拆解完成</div>
         <div className={css.wizSub}>原片的脚本、分镜与钩子已提取完毕，确认无误后开始改造。</div>
         <div className={css.wizSummary}>
-          {resultNote !== '' ? resultNote : '拆解摘要已在左侧对话生成（时长 / 分镜 / 钩子），可直接进入下一步。'}
+          {safeNote(resultNote) !== '' ? safeNote(resultNote) : '拆解摘要已在左侧对话生成（时长 / 分镜 / 钩子），可直接进入下一步。'}
         </div>
         <div className={css.wizStatRow}>
           <span className={css.wizStatChip}>脚本 ✓</span>
@@ -2008,7 +2035,7 @@ export function ReplicationWizard(props: {
   if (screen === 'result') return shell(
     <>
       <div className={css.wizTitle}>完成了</div>
-      <div className={css.wizSub}>{resultNote !== '' ? resultNote : '成片已生成，可直接在下方播放与下载。'}</div>
+      <div className={css.wizSub}>{safeNote(resultNote) !== '' ? safeNote(resultNote) : '成片已生成，可直接在下方播放与下载。'}</div>
       <div className={css.wizCompare}>
         <div className={css.wizCompareCard}>
           <span className={css.wizCompareLabel}>原视频</span>
