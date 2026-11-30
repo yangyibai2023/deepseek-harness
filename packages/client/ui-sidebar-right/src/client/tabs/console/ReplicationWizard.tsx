@@ -43,13 +43,17 @@ interface VoiceAssetRow {
   path?: string
 }
 
-/** O175 v21：向导快照 schema 版本（结构变更时 +1，老快照会被忽略而非错位渲染）。 */
-const WIZ_SNAPSHOT_VERSION = 1
+/** O175 v22：向导快照 schema 版本（结构变更时 +1，老快照会被忽略而非错位渲染）。
+ * v1→v2：**只持久化「完整跑完且成功」的会话**（用户明示：填了一半退出不该恢复）。 */
+const WIZ_SNAPSHOT_VERSION = 2
 
-/** O175 v21：按会话持久化的向导快照（落盘到 workflow-state/<session>.draft.json）。 */
+/** O175 v21：按会话持久化的向导快照（落盘到 workflow-state/<session>.draft.json）。
+ * v22：仅在**成功完成**时写入；`completedAt` 非空即代表这是一份"跑完的"记录。 */
 interface WizardSnapshot {
   v: number
   screen: Screen
+  /** O175 v22：成功完成时间（仅完成态快照有值；用于左栏标「已完成」）。 */
+  completedAt?: string
   repMode: 'storyboard' | 'pixel'
   sourceMode: 'upload' | 'link'
   linkUrl: string
@@ -266,7 +270,15 @@ export function ReplicationWizard(props: {
         const wiz = (j.draft ?? {}) as Record<string, unknown>
         const snap = wiz.hlWizard as WizardSnapshot | undefined
         if (!alive) return
-        if (snap === undefined || snap.v !== WIZ_SNAPSHOT_VERSION) { setHydrated(true); return }
+        /* O175 v22：只认**成功跑完**的快照（completedAt 必须有值）；版本不符、
+         * 或只是草稿态残留 → 一律当作无快照，从第 1 步开始。 */
+        if (
+          snap === undefined
+          || snap.v !== WIZ_SNAPSHOT_VERSION
+          || typeof snap.completedAt !== 'string'
+          || snap.completedAt === ''
+        ) { setHydrated(true); return }
+        setCompletedAt(snap.completedAt)
         /* 逐字段恢复；缺字段用默认值兜底（老快照部分字段缺失也能开）。 */
         if (typeof snap.screen === 'string') setScreen(snap.screen as Screen)
         if (snap.repMode === 'pixel' || snap.repMode === 'storyboard') setRepMode(snap.repMode)
@@ -309,14 +321,35 @@ export function ReplicationWizard(props: {
     return () => { alive = false }
   }, [sessionId])
 
-  /* ══ O175 v21：向导快照——去抖保存（800ms，避免每次输入都打宿主）═══ */
+  /* ══ O175 v22：向导快照——**只在成功完成时**落盘 ═════════════════════════
+   * 用户明示（1130）：「我指的不是我填好东西的状态，是它一旦开始运行并且运行
+   * 结束、成功运行完毕的才算。比如说我填上链接，我退回去了，它还在，我不要
+   * 这个。」——所以**草稿态一律不写盘**（半填/半跑退出后本来就不该恢复）。
+   *
+   * 触发点：`completedAt !== null`（即已到结果页 / 全链成功）。
+   * 副作用：完成前若磁盘上有旧快照（早先的完成记录），**主动清掉**——避免
+   * 用户重新开一个同名会话时看到上一轮的陈旧结果。
+   * 完成后继续变更（回退改稿、重生成封面）会触发再次保存，保持最新。 */
+  const [completedAt, setCompletedAt] = useState<string | null>(null)
   const saveTimerRef = useRef<number | null>(null)
   const lastSavedRef = useRef('')
   useEffect(() => {
     if (!hydrated) return   // 恢复完成前不保存，防止用初始默认值覆盖真实快照
+    /* 未完成 → 清掉本会话可能残留的旧完成快照（只在曾经写过时清一次）。 */
+    if (completedAt === null) {
+      if (lastSavedRef.current === '') return
+      lastSavedRef.current = ''
+      void fetch('/hl/console-draft', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, draft: {} }),
+      }).catch(() => { /* 宿主不可达：下次变更再试 */ })
+      return
+    }
     const snap: WizardSnapshot = {
       v: WIZ_SNAPSHOT_VERSION,
       screen,
+      completedAt,
       repMode,
       sourceMode,
       linkUrl,
@@ -337,7 +370,7 @@ export function ReplicationWizard(props: {
       resultNote,
       source,
       visited,
-      pct: Math.round(prog.pct),
+      pct: 100,
       progText: prog.text,
       generating,
       savedAt: new Date().toISOString(),
@@ -354,7 +387,7 @@ export function ReplicationWizard(props: {
       }).catch(() => { /* 宿主不可达：下次变更再试 */ })
     }, 800)
     return () => { if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current) }
-  }, [hydrated, sessionId, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
+  }, [hydrated, sessionId, completedAt, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
     characterImgs, sceneImgs, copyMode, voiceMode, voiceAsset, ratio, resolution, copyDraft,
     deliverable, sourceVideo, posterSets, resultNote, source, visited, prog, generating])
 
@@ -658,6 +691,8 @@ export function ReplicationWizard(props: {
             if (typeof dd === 'string' && dd !== '') setDeliverable(dd)
             const svv = (w as Record<string, unknown>).source_video
             if (typeof svv === 'string' && svv !== '') setSourceVideo(svv)
+            /* O175 v22：**成功跑完**才置完成戳（唯一持久化触发点）。 */
+            setCompletedAt(new Date().toISOString())
             setScreen('result')
           }
           return
@@ -855,38 +890,70 @@ export function ReplicationWizard(props: {
    * 只允许回退到**本次会话已到达过的屏**（visited），且不允许回退进
    * analyzing/generating 这类"进行中"屏（那是引擎的实时态，回退进去只会看到
    * 旧的假进度）。回退不改数据，纯查看/改稿。 */
-  const canGoBack = stepIdx > 0 && visited.includes(screen)
-  const backTargets = visited.filter(s => s !== 'analyzing' && s !== 'generating' && s !== screen)
+  /* ══ O175 v22：上一步 / 下一步箭头（用户明示：「加一个箭头就可以查看上一步，
+   * 可以查看下一步」）══════════════════════════════════════════════════
+   * 语义：在**已走过的页序**上来回翻看（查看/改稿），不重跑任何任务。
+   * - 序列 = visited 去掉 analyzing/generating（实时态不可回看）；
+   * - 「下一步」只在当前已有后继时可用（不能凭空往前跳未到的页）；
+   * - 回到较早页后若修改内容，后续页仍在内存里，继续「下一步」即可复查。
+   * 完成后（completedAt 有值）整套页序都保留，可任意来回查看——这正是
+   * 用户要的「操作完成后可以继续回退查看每一页」。 */
+  const navSeq: Screen[] = visited.filter((s): s is Screen => s !== 'analyzing' && s !== 'generating')
+  const navIdx = navSeq.lastIndexOf(screen)
+  const canGoBack = navIdx > 0
+  const canGoForward = navIdx >= 0 && navIdx < navSeq.length - 1
   const goBack = (): void => {
-    const prev = visited[visited.length - 2]
-    if (prev === undefined) return
-    if (prev === 'analyzing' || prev === 'generating') return
-    setScreen(prev)
+    const prev = navIdx > 0 ? navSeq[navIdx - 1] : undefined
+    if (prev !== undefined) setScreen(prev)
+  }
+  const goForward = (): void => {
+    const next = navIdx >= 0 && navIdx < navSeq.length - 1 ? navSeq[navIdx + 1] : undefined
+    if (next !== undefined) setScreen(next)
   }
   const shell = (children: ReactNode): ReactNode => (
     <div className={css.wizShell}>
       {tutorialCard}
       <div className={css.wizTop}>
-        {/* v21：回退按钮——有历史时出现在步骤标签左侧 */}
-        {canGoBack
-          ? (
-            <button type="button" className={css.wizBackBtn} onClick={goBack} title="回到上一步（不影响已保存的内容）">
-              ← 上一步
-            </button>
-          )
-          : null}
+        {/* v22：上一步 / 下一步（箭头） */}
+        <span className={css.wizNavGroup}>
+          <button
+            type="button"
+            className={`${css.wizNavArrow} ${canGoBack ? '' : css.wizNavArrowOff}`}
+            onClick={goBack}
+            disabled={!canGoBack}
+            title="查看上一步（不影响已填写的内容）"
+            aria-label="上一步"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className={`${css.wizNavArrow} ${canGoForward ? '' : css.wizNavArrowOff}`}
+            onClick={goForward}
+            disabled={!canGoForward}
+            title="查看下一步"
+            aria-label="下一步"
+          >
+            ›
+          </button>
+        </span>
         <span className={css.wizStepLabel}>{stepLabel}</span>
         <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button>
       </div>
       <div className={css.wizStepBar}><div style={{ width: `${stepIdx >= 0 ? Math.round(((stepIdx + 1) / order.length) * 100) : 0}%` }} /></div>
       {children}
-      {/* v21：可回退到的历史页（按到达顺序；点一下直接跳，不重跑任务） */}
-      {backTargets.length > 1
+      {/* v22：页序面包屑（当前页高亮，点任意页直达）——与箭头同源（visited） */}
+      {navSeq.length > 1
         ? (
           <div className={css.wizHistoryRow}>
-            <span className={css.wizHistoryLabel}>已走过的步骤</span>
-            {backTargets.map(s => (
-              <button key={s} type="button" className={css.wizHistoryChip} onClick={() => setScreen(s)}>
+            {navSeq.map((s, i) => (
+              <button
+                key={`${s}-${i}`}
+                type="button"
+                className={`${css.wizHistoryChip} ${s === screen ? css.wizHistoryChipOn : ''}`}
+                onClick={() => setScreen(s)}
+                title={SCREEN_LABELS[s] ?? s}
+              >
                 {SCREEN_LABELS[s] ?? s}
               </button>
             ))}
