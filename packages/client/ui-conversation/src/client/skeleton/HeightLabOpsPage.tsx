@@ -63,6 +63,7 @@ import {
   type AsrEntry,
   type HotBoardItem,
 } from './HeightLabOpsBench.ts'
+import { HeightLabMultiPublish, clearPublishHandoff, readPublishHandoff } from './HeightLabMultiPublish.tsx'
 import {
   POOL_SOURCE_LABELS,
   addPoolItem,
@@ -4676,6 +4677,19 @@ if (typeof window !== 'undefined') {
 }
 
 if (typeof window !== 'undefined') {
+  /* ⭐⭐O176（1130）：接上 cover 屏的交接出口。
+   *
+   * 事故：向导 cover 屏写 `sessionStorage['hl-publish-handoff']` 并派发
+   * `hl:open-ops-publish`，但**没有任何消费方** —— 用户点「完成并去发布」只是
+   * 跳到了运营面板首页，交接载荷躺在 sessionStorage 里没人读。
+   *
+   * 这里把它接上：收到事件 → 打开运营面板的「发布」页并带上交接载荷。
+   * 用一个全局事件让面板自己发（面板组件挂载后才能读到 detail），
+   * 避免模块级监听拿不到 React state。 */
+  window.addEventListener('hl:open-ops-publish', (() => {
+    window.dispatchEvent(new CustomEvent('hl:ops-open-publish-tab'))
+  }) as EventListener)
+
   window.addEventListener('hl:ops-publish-request', ((e: Event) => {
     const params = (e as CustomEvent<Record<string, unknown>>).detail ?? {}
     const filePath = String(params.file_path ?? '')
@@ -4733,9 +4747,15 @@ if (typeof window !== 'undefined') {
 export function HeightLabOpsPage() {
   /* O57 D2（2026-11-14 用户拍板）：页面级双分页——我的账号（原数据概览）/ 对标账号（原对标库） */
   /* O57 四轮（2026-11-14 用户拍板方案 A）：两页——当前概况（洞察优先）/ 账号（我的+对标合并） */
-  const [tab, setTab] = useState<'overview' | 'accounts' | 'bench' | 'signals' | 'pool' | 'content' | 'retro'>('overview')
+  const [tab, setTab] = useState<'overview' | 'accounts' | 'bench' | 'signals' | 'pool' | 'content' | 'retro' | 'publish'>('overview')
   const [snapshots, setSnapshots] = useState<Record<string, PlatformSnapshot>>(loadSnapshots)
   const [states, setStates] = useState<Record<string, PlatformState>>({})
+  /* ⭐O176：收到 cover 屏的交接事件 → 自动切到「发布」页（载荷由组件自己读 sessionStorage）。 */
+  useEffect(() => {
+    const onOpenPublish = (): void => setTab('publish')
+    window.addEventListener('hl:ops-open-publish-tab', onOpenPublish as EventListener)
+    return () => window.removeEventListener('hl:ops-open-publish-tab', onOpenPublish as EventListener)
+  }, [])
   const [detail, setDetail] = useState<ProviderId | null>(null)
   /** O57：额外自有账号详情 */
   const [extraDetail, setExtraDetail] = useState<OwnExtraAccount | null>(null)
@@ -5093,6 +5113,19 @@ export function HeightLabOpsPage() {
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconRetro /></span>复盘
         </button>
+        {/* ⭐O176（1130 用户要求）：四平台一键发布。只有当向导交接了成片时才显示，
+         * 避免平时占一个空页签让用户困惑「这里能发什么」。 */}
+        {readPublishHandoff() !== null ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'publish'}
+            className={clsx(css.opsTabModern, tab === 'publish' && css.opsTabModernActive)}
+            onClick={() => { setTab('publish'); setDetail(null) }}
+          >
+            发布
+          </button>
+        ) : null}
       </div>
 
       {/* 容器严格照抄原生 hubPageStyle：gap 32 / padding 12 clamp(24,4vw,48) 48 */}
@@ -5110,6 +5143,19 @@ export function HeightLabOpsPage() {
             <ContentSection />
           ) : tab === 'retro' ? (
             <RetroSection />
+          ) : tab === 'publish' ? (
+            <HeightLabMultiPublish
+              invoke={(cmd, args, ms) => invokeWithTimeout(cmd, args, ms)}
+              readVideoBase64={async (path) => {
+                const r = await fetch(`/hl/ops/read-video?path=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(60_000) })
+                return (await r.json().catch(() => ({ ok: false, error: '读取响应失败' }))) as { ok: boolean; base64?: string; name?: string; error?: string }
+              }}
+              openLogin={async (id, url) => {
+                await invokeWithTimeout('hl_ops_open_login', { provider: id, url }, 15_000)
+              }}
+              onPublished={(id, info) => recordPublish(id, info)}
+              onClose={() => { clearPublishHandoff(); setTab('overview') }}
+            />
           ) : (
             /* O57 五轮（2026-11-14 用户拍板 v3/v4 设计稿）：
              * 项目手风琴 → 左「我的账号」/ 右「对标账号」→ 列内平台小标题 */

@@ -21,6 +21,7 @@ import {
   LlmError,
   createAssistantMessage,
   createDeveloperMessage,
+  createUserMessage,
   errorChain,
   markAgentLoopRequest,
 } from '@deepseek-ai/dsh-llm'
@@ -38,6 +39,10 @@ import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
 import { SystemPromptProjection } from './runtime-context.ts'
 import { executeToolCalls } from './tool-calls.ts'
+import {
+  MAX_OUTPUT_TOKENS_RECOVERY_LIMIT,
+  OUTPUT_TOKENS_RECOVERY_MESSAGE,
+} from './constants.ts'
 
 type Phase =
   | { kind: 'idle'; lastTurn: number }
@@ -47,7 +52,16 @@ type Phase =
     lastTurn: number
     wakeRequested: boolean
   }
-  | { kind: 'running'; abort: AbortController; turn: number; step: number; wakeRequested: boolean }
+  | {
+    kind: 'running'
+    abort: AbortController
+    turn: number
+    step: number
+    wakeRequested: boolean
+    /** ⭐O175i：本轮已为「输出触顶」注入过几次续写（按 turn 计，换轮清零）。
+     * 放在 Phase 上而非 session 里——它是运行时控制状态，不该进对话投影。 */
+    outputTokenRecoveries: number
+  }
 
 type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>
 
@@ -230,6 +244,7 @@ export class ReactLoopAgent implements Agent {
       turn: this.phase.lastTurn,
       step: 0,
       wakeRequested: false,
+      outputTokenRecoveries: 0,
     })
     this.loopCtx.agents.withInitiator(this, () => this.kick()).then(driver.resolve, driver.reject)
   }
@@ -544,7 +559,46 @@ export class ReactLoopAgent implements Agent {
             stream: live.stream,
           }, { surfaceOp: 'append' }).seq,
         )
-        if (finish.kind === 'max-tokens') return { kind: 'max-tokens' }
+        /* ⭐O175i（1130）：输出触顶 → **自动续写**，而不是直接结束本轮。
+         *
+         * 旧行为：`if (finish.kind === 'max-tokens') return { kind: 'max-tokens' }`
+         * ——长任务（复刻这类一轮十几个工具调用）单次输出触顶就整轮断掉，
+         * 用户看到「说到一半没了」，其实只差几行。
+         *
+         * 新行为（对标 Claude Code 的 MAX_OUTPUT_TOKENS_RECOVERY_LIMIT=3）：
+         * 注入一条「从断点继续、别道歉别复述、把工作拆小」的恢复消息，
+         * 让模型接着写；最多续 3 次。3 次仍触顶才如实返回 max-tokens 给上层。
+         *
+         * 为什么注入到 `next-step` 而不是伪造 user message：
+         * `inbox.splice('next-step', ...)` 是 agent-loop 既有的「下一步带上这段上下文」
+         * 通道（executeToolCalls 的上下文也走同一个口子），不污染对话投影，
+         * 用户界面不会看到一条突兀的「用户说：输出触顶了」。
+         *
+         * 边界：只处理 max-tokens；error/aborted 仍走上方 agent/request-error 链路。 */
+        if (finish.kind === 'max-tokens') {
+          const used = this.phase.kind === 'running' ? this.phase.outputTokenRecoveries : 0
+          if (used < MAX_OUTPUT_TOKENS_RECOVERY_LIMIT) {
+            if (this.phase.kind === 'running') this.phase.outputTokenRecoveries = used + 1
+            /* 用 `steer()`（= send(msg,'next-step',true)）——它走完整的持久化/投影
+             * 发布语义，是 agent 既有的「下一步带上这条输入」通道。 */
+            this.steer(createUserMessage({
+              content: [{ type: 'text', text: OUTPUT_TOKENS_RECOVERY_MESSAGE }],
+              /* ⚠️ source.kind **绝不能用 `runtime-context`**：
+               * step() 对 `source.kind === 'runtime-context'` 的消息有特殊处理——
+               * 它会被 `this.runtimeContext.project(...)` 生成的 context **顶替并丢弃**
+               * （见 step() 里 `if (message.source.kind === 'runtime-context')` 分支）。
+               * 实测踩过：消息投进 inbox 成功（len=1），但真正发请求时消失（dump 里没有）。
+               * 用 `'user'`：语义上这是「系统要求模型继续」，写进用户轮次表达最直接，
+               * 且不触发任何特殊替换分支。 */
+              source: { kind: 'user' },
+            }))
+            /* 返回 null = 「这一步结束但本轮继续」——上层会进入下一步，
+             * 带着上面注入的恢复上下文再问一次模型。 */
+            return null
+          }
+          /* 已用尽续写次数：如实上报 max-tokens，让上层按既有语义告知用户。 */
+          return { kind: 'max-tokens' }
+        }
 
         const toolCalls = message.content.filter(block => block.type === 'tool-call')
         if (toolCalls.length === 0) return { kind: 'completed' }

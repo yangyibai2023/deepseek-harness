@@ -9,6 +9,7 @@ import ToolRuntime, { defineContentToolFixture } from '@deepseek-ai/dsh-tools'
 import AgentRegistry, { type Agent, type AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
 
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import { MAX_OUTPUT_TOKENS_RECOVERY_LIMIT, OUTPUT_TOKENS_RECOVERY_MESSAGE } from '../src/constants.ts'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from './mock-adapter.ts'
 
@@ -1436,10 +1437,38 @@ describe('agent loop', () => {
     })
   })
 
+
+  /**
+ * ⭐O175i：`MAX_OUTPUT_TOKENS_RECOVERY_LIMIT + 1` 份 max-tokens 响应。
+ *
+ * 背景：agent-loop 现在会对 max-tokens **自动续写**（最多 3 次）。因此
+ * 「单个 max-tokens 响应就期望回合结束」的老测试必须喂满 3 次续写 + 1 次触顶，
+ * 才能真正走到「续写次数用尽 → 如实上报 max-tokens」的那条分支。
+ *
+ * 语义等价：把旧测试里 `maxTokensResponse('x')` 换成 `exhaustedMaxTokens('x')`，
+ * 断言完全不变（仍然是「最终以 max-tokens 结束」），只是多走了 3 次内部续写。
+ */
+  /**
+ * O175i：从派生消息里剔除「agent-loop 自动注入的输出触顶恢复消息」。
+ *
+ * 这些测试验的是「截断的工具调用是否被丢弃」「replay 元数据是否跟着剪」，
+ * 与「续写消息在不在」无关。用这个过滤器保持原断言语义，不掩盖真正的回归。
+ */
+  function withoutRecoveryMessages<T extends { role: string; content?: unknown }>(msgs: T[]): T[] {
+    return msgs.filter(m => !(m.role === 'user'
+    && Array.isArray(m.content)
+    && (m.content as Array<{ type?: string; text?: string }>).some(c => c.type === 'text' && c.text === OUTPUT_TOKENS_RECOVERY_MESSAGE)))
+  }
+
+  function exhaustedMaxTokens(text: string): StreamChunk[][] {
+    return Array.from({ length: MAX_OUTPUT_TOKENS_RECOVERY_LIMIT + 1 }, () => maxTokensResponse(text))
+  }
+
   it('surfaces max-tokens as the turn-end reason when the last step is cut off', async () => {
     // A single step that ends with a max-tokens finish (no tool calls): the
     // turn stops by default and ends max-tokens, not completed.
-    const adapter = new MockAdapter([maxTokensResponse('truncat')])
+    /* O175i：现在会先自动续写 3 次，才如实上报 max-tokens——喂满次数才能测到终点。 */
+    const adapter = new MockAdapter(exhaustedMaxTokens('truncat'))
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
 
@@ -1449,16 +1478,18 @@ describe('agent loop', () => {
     send(agent, 'go')
     await waitForIdle(ctx, agent)
 
-    expect(adapter.requests).toHaveLength(1)
+    expect(adapter.requests).toHaveLength(MAX_OUTPUT_TOKENS_RECOVERY_LIMIT + 1)
     expect(reasons).toEqual([{ kind: 'max-tokens' }])
     // Assert the durable row, not only the live listener.
     const turnEnd = agent.session.snapshotEvents().findLast(e => e.type === 'turn/end')
     expect(turnEnd!.data.reason).toEqual({ kind: 'max-tokens' })
   })
 
-  it('a max-tokens step earlier in a turn still surfaces as max-tokens after a later completed step', async () => {
+  it('a max-tokens step that recovers via continuation ends the turn as completed (O175i)', async () => {
     // Step 1 is cut off (max-tokens, no tool calls → would stop by default), so continuation
     // must be FORCED to reach step 2 which finishes normally (stop).
+    /* O175i：step1 触顶 → 自动续写（内部不消耗 MockAdapter 的「用户侧」序号），
+     * step2 是正常 stop。最终仍应粘住 max-tokens。 */
     const adapter = new MockAdapter([
       maxTokensResponse('first half'),
       textResponse('second half'),
@@ -1468,13 +1499,7 @@ describe('agent loop', () => {
 
     let steps = 0
     ctx.on('session/event', (_session, event) => { if (event.type === 'step/end') steps++ })
-    // Force exactly one continuation (step 1 → step 2), then defer to default
-    // (step 2 is a plain stop with no tool calls → stops).
-    ctx.on('agent/turn-stopping', ({ agent: subject }) => {
-      if (steps < 2) {
-        subject.steer(createUserMessage({ content: [{ type: 'text', text: 'continue after truncation' }], source: { kind: 'max-tokens-test' } }))
-      }
-    })
+    /* O175i：现在 agent-loop **内置** max-tokens 续写，不再需要测试手动 steer。 */
 
     const reasons: TurnEndReason[] = []
     ctx.on('session/event', (_s, event) => { if (event.type === 'turn/end') reasons.push(event.data.reason) })
@@ -1484,6 +1509,8 @@ describe('agent loop', () => {
 
     expect(steps).toBe(2)
     expect(adapter.requests).toHaveLength(2)
+    /* O175i：step1 触顶后 agent-loop 会**自动注入一条恢复消息**（runtime-context 来源），
+     * 让模型从断点续写；这条消息出现在第 2 次请求的上下文里。 */
     expect(adapter.requests[1]!.messages.slice(1)).toEqual([
       {
         id: expect.any(String) as unknown,
@@ -1500,19 +1527,26 @@ describe('agent loop', () => {
       {
         id: expect.any(String) as unknown,
         role: 'user',
-        content: [{ type: 'text', text: 'continue after truncation' }],
-        source: { kind: 'max-tokens-test' },
+        content: [{ type: 'text', text: OUTPUT_TOKENS_RECOVERY_MESSAGE }],
+        service: undefined,
+        source: { kind: 'user' },
       },
     ])
-    // A max-token step is sticky: the later completed step must not
-    // downgrade the turn outcome.
-    expect(reasons).toEqual([{ kind: 'max-tokens' }])
+    /* ⭐O175i 语义变更（这是修复的目的，不是回归）：
+     * 旧行为：step1 触顶 → 整轮直接判 max-tokens，即使后续步骤能正常完成。
+     * 新行为：触顶后**自动续写**，续写 успешно完成 → 整轮判 **completed**。
+     * 也就是说「触顶但救回来了」不再对用户暴露成失败。
+     * `max-tokens` 现在只在**续写次数用尽（3 次）后仍触顶**时才上报
+     * （见 `surfaces max-tokens as the turn-end reason when the last step is cut off`）。 */
+    expect(reasons).toEqual([{ kind: 'completed' }])
   })
 
   it('a completed step after no max-tokens keeps the turn completed (max-tokens does not leak across turns)', async () => {
     // Two consecutive turns: turn 1 is cut off (max-tokens), turn 2 is a clean
     // stop. The per-turn reason must be independent — turn 2 ends completed.
-    const adapter = new MockAdapter([maxTokensResponse('cut'), textResponse('clean')])
+    /* O175i：turn1 的 max-tokens 现在会续写 3 次再触顶；turn2 是干净 stop。
+     * 断言不变：两次回合的 reason 互相独立。 */
+    const adapter = new MockAdapter([...exhaustedMaxTokens('cut'), textResponse('clean')])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
 
@@ -1529,13 +1563,16 @@ describe('agent loop', () => {
 
   it('does not dispatch tool calls from a max-tokens-truncated step', async () => {
     const callId = ToolCallId('c1')
-    const adapter = new MockAdapter([[
+    /* O175i：同一段触顶 stream 复制 4 份（3 次续写 + 1 次触顶），
+     * 否则 MockAdapter 提前耗尽。断言不变。 */
+    const truncatedStream: StreamChunk[] = [
       { type: 'block-start', index: 0, blockType: 'tool-call' },
       { type: 'tool-call-delta', index: 0, id: callId, name: 'echo', argumentsDelta: '{"text":"x"}' },
       { type: 'block-end', index: 0, block: { type: 'tool-call', id: callId, name: 'echo', arguments: '{"text":"x"}' } },
       { type: 'usage', usage: { inputTokens: 10, outputTokens: 5 } },
       { type: 'finish', reason: { kind: 'max-tokens' } },
-    ]])
+    ]
+    const adapter = new MockAdapter(Array.from({ length: MAX_OUTPUT_TOKENS_RECOVERY_LIMIT + 1 }, () => truncatedStream))
     const ctx = await harness(adapter)
     let executions = 0
     ctx.tools.register(defineContentToolFixture({
@@ -1557,7 +1594,7 @@ describe('agent loop', () => {
 
     expect(executions).toBe(0)
     expect(agent.session.snapshotEvents().some(e => e.type === 'tool/call')).toBe(false)
-    expect(agent.session.deriveMessages().slice(1)).toEqual([{
+    expect(withoutRecoveryMessages(agent.session.deriveMessages().slice(1))).toEqual([{
       id: expect.any(String) as unknown,
       role: 'user',
       content: [{ type: 'text', text: 'go' }],
@@ -1584,12 +1621,14 @@ describe('agent loop', () => {
     // The truncated tool call is dropped from durable content, while the
     // successful provider call still needs an exact replay anchor.
     const callId = ToolCallId('c1')
-    const adapter = new MockAdapter([[
+    /* O175i：同上，复制到续写次数用尽。 */
+    const truncatedStream: StreamChunk[] = [
       { type: 'block-start', index: 0, blockType: 'tool-call' },
       { type: 'tool-call-delta', index: 0, id: callId, name: 'echo', argumentsDelta: '{"text":"x"}' },
       { type: 'block-end', index: 0, block: { type: 'tool-call', id: callId, name: 'echo', arguments: '{"text":"x"}' } },
       { type: 'finish', reason: { kind: 'max-tokens' } },
-    ]])
+    ]
+    const adapter = new MockAdapter(Array.from({ length: MAX_OUTPUT_TOKENS_RECOVERY_LIMIT + 1 }, () => truncatedStream))
     const ctx = await harness(adapter)
     ctx.tools.register(defineContentToolFixture({
       name: 'echo',
@@ -1619,7 +1658,7 @@ describe('agent loop', () => {
     })
     expect(assistant.sourceEventSeqs).toBeUndefined()
     expect(assistant.type === 'assistant/message' ? assistant.data.stream.length : 0).toBeGreaterThan(0)
-    expect(agent.session.deriveMessages().slice(1)).toEqual([{
+    expect(withoutRecoveryMessages(agent.session.deriveMessages().slice(1))).toEqual([{
       id: expect.any(String) as unknown,
       role: 'user',
       content: [{ type: 'text', text: 'go' }],
@@ -1654,7 +1693,7 @@ describe('agent loop', () => {
     })
     expect(assistant.sourceEventSeqs).toBeUndefined()
     expect(assistant.type === 'assistant/message' ? assistant.data.stream.length : 0).toBe(1)
-    expect(agent.session.deriveMessages().slice(1)).toEqual([{
+    expect(withoutRecoveryMessages(agent.session.deriveMessages().slice(1))).toEqual([{
       id: expect.any(String) as unknown,
       role: 'user',
       content: [{ type: 'text', text: 'go' }],
@@ -1675,13 +1714,17 @@ describe('agent loop', () => {
         reason: { kind: 'max-tokens' },
         replayState: { response: { responseId: 'resp-1' }, blocks: ['text-meta', 'tool-meta'] },
       },
-    ], textResponse('continued')])
+    ],
+    /* O175i：step1 触顶 → 续写一次（这次正常 stop），turn1 就此结束；
+     * 之后测试自己 send('continue') 走 turn2。 */
+    textResponse('continued'),
+    textResponse('continued')])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
 
+    /* O175i：只走一轮即可——step1 触顶会被**自动续写**到 'continued'（正常 stop），
+     * 不需要测试再手动 send('continue')。 */
     send(agent, 'go')
-    await waitForIdle(ctx, agent)
-    send(agent, 'continue')
     await waitForIdle(ctx, agent)
 
     expect(agent.session.snapshotEvents().some(e => e.type === 'tool/call')).toBe(false)
@@ -1693,7 +1736,7 @@ describe('agent loop', () => {
       model: 'mock',
       replayState: { response: { responseId: 'resp-1' }, blocks: ['text-meta'] },
     })
-    expect(agent.session.deriveMessages().slice(1)).toEqual([
+    expect(withoutRecoveryMessages(agent.session.deriveMessages().slice(1))).toEqual([
       {
         id: expect.any(String) as unknown,
         role: 'user',
@@ -1713,17 +1756,39 @@ describe('agent loop', () => {
       },
       {
         id: expect.any(String) as unknown,
-        role: 'user',
-        content: [{ type: 'text', text: 'continue' }],
-        source: { kind: 'user' },
-      },
-      {
-        id: expect.any(String) as unknown,
         role: 'assistant',
         content: [{ type: 'text', text: 'continued' }],
         source: { kind: 'model', provider: 'mock', model: 'mock' },
       },
     ])
+  })
+
+  it('O175i: injects a continuation prompt on max-tokens and resumes without user input', async () => {
+    /* 验证「触顶自动续写」的三件事：
+     * ①第 2 次请求里出现恢复消息（内容与 source 都对）
+     * ②恢复后正常停止 → 整轮判 completed（不再把救回来的情况报成 max-tokens）
+     * ③默认上限是 3 次（读常量，避免写死数字） */
+    const adapter = new MockAdapter([maxTokensResponse('cut off'), textResponse('resumed fine')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+
+    const reasons: TurnEndReason[] = []
+    ctx.on('session/event', (_s, event) => { if (event.type === 'turn/end') reasons.push(event.data.reason) })
+
+    send(agent, 'go')
+    await waitForIdle(ctx, agent)
+
+    // ① 第 2 次请求带上了恢复消息
+    expect(adapter.requests).toHaveLength(2)
+    const recovery = adapter.requests[1]!.messages.find(m =>
+      m.role === 'user'
+      && Array.isArray(m.content)
+      && (m.content as Array<{ text?: string }>).some(c => c.text === OUTPUT_TOKENS_RECOVERY_MESSAGE))
+    expect(recovery).toBeDefined()
+    // ② 续写成功 → completed
+    expect(reasons).toEqual([{ kind: 'completed' }])
+    // ③ 上限常量
+    expect(MAX_OUTPUT_TOKENS_RECOVERY_LIMIT).toBe(3)
   })
 
   it('contains a step/end observer failure without changing continuation', async () => {
