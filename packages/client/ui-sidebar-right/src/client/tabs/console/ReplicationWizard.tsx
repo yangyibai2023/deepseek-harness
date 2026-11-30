@@ -138,6 +138,17 @@ interface WizardSnapshot {
   sourceVideo: string | null
   posterSets: Array<{ title: string; cover: string; image?: string }>
   resultNote: string
+  /** O175aq（1201 用户实测「这一步不是完成了吗？」）：
+   *  失败提示**独立字段**，绝不与 `resultNote` 混用。
+   *
+   *  事故：`resultNote` 曾同时承载三种语义——拆解摘要 / 生成失败提示 / 成片完成提示。
+   *  快照回灌后，上次「生成没完成」的文案还留在 `resultNote` 里，
+   *  被「拆解完成」屏原样画出来 → 用户看到「拆解完成」标题下面写着
+   *  「生成这一步没能完成」，语义直接矛盾。
+   *
+   *  现在：`resultNote` 只允许放**正向内容**（拆解摘要 / 成片说明）；
+   *  失败文案一律走 `failureNote`，且只在失败屏可见。 */
+  failureNote?: string
   /** O175ac：失败发生在哪个阶段——决定失败屏文案与兜底动作。 */
   failedStage?: 'analyze' | 'generate'
   /** O175af：失败发生时刻（ms），失败屏展示「这条有多旧」。 */
@@ -289,6 +300,9 @@ export function ReplicationWizard(props: {
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
+  /* O175aq：失败提示独立存放（只给失败屏用），不与会画在「拆解完成」/「完成了」屏的
+   * `resultNote` 共用——共用就会出现「拆解完成」屏里写「生成这一步没能完成」。 */
+  const [failureNote, setFailureNote] = useState('')
   /* ⭐O175ac（1130 实测）：失败**发生在哪个阶段**——决定失败屏的标题/文案/兜底动作。
    * 旧实现把「拆解失败」当通用失败屏，生成阶段失败也显示它，导致归因完全错误
    * （把平台上游故障说成「抖音登录态失效」）。
@@ -498,11 +512,24 @@ export function ReplicationWizard(props: {
         if (typeof snap.sourceVideo === 'string') setSourceVideo(snap.sourceVideo)
         if (Array.isArray(snap.posterSets)) setPosterSets(snap.posterSets as Array<{ title: string; cover: string; image?: string }>)
         /* O175j：瞬时屏中断的提示**优先于**快照里的旧 resultNote（后者是上一次
-         * 成功步骤的说明，在这里会盖掉「没跑完」的关键信息）。 */
+         * 成功步骤的说明，在这里会盖掉「没跑完」的关键信息）。
+         * O175aq：这类「没跑完」也是**失败语义**，走 failureNote，不能污染 resultNote
+         * （否则它会画在「拆解完成」/「完成了」屏上）。 */
         if (fellBackFromTransient) {
-          setResultNote('上次这一步没有跑完（中途中断），已回到上一个完成的步骤，请重新开始这一步。')
-        } else if (typeof snap.resultNote === 'string') {
-          setResultNote(snap.resultNote)
+          setFailureNote('上次这一步没有跑完（中途中断），已回到上一个完成的步骤，请重新开始这一步。')
+        } else {
+          /* 兼容旧快照（没有 failureNote 字段）：旧版把失败文案写在 resultNote 里，
+           * 回灌时若发现它是失败语义，就搬到 failureNote，不留在正向槽位。
+           * 判据用前缀而不是 looksTechnical——这是**语义**分流，不是脱敏。 */
+          const legacy = typeof snap.resultNote === 'string' ? snap.resultNote : ''
+          const looksLikeFailure = /^(上次这一步没有跑完|生成这一步没能完成|这一步没能完成)/.test(legacy)
+          if (looksLikeFailure) {
+            setFailureNote(legacy)
+            setResultNote('')
+          } else if (legacy !== '') {
+            setResultNote(legacy)
+          }
+          if (typeof snap.failureNote === 'string' && snap.failureNote !== '') setFailureNote(snap.failureNote)
         }
         /* O175ac/af：把失败阶段与时刻一并恢复，否则重开会话后失败屏
          * 又会退回默认的「拆解失败」文案（信息丢失）。 */
@@ -583,7 +610,10 @@ export function ReplicationWizard(props: {
       deliverable,
       sourceVideo,
       posterSets,
+      /* O175aq：两个槽分开存——`resultNote` 只放正向内容，
+       * `failureNote` 只放失败提示（旧快照只有 resultNote，恢复端会自动分流）。 */
       resultNote,
+      failureNote,
       /* ⭐O175ac/af：失败阶段与失败时刻必须持久化——否则重开会话后
        * 失败屏又会退回默认的「拆解失败」文案（旧实现就是这样丢信息的）。 */
       failedStage,
@@ -612,7 +642,7 @@ export function ReplicationWizard(props: {
     return () => { if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current) }
   }, [hydrated, sessionId, stepDone, completedAt, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
     characterImgs, sceneImgs, copyMode, voiceMode, voiceAsset, ratio, resolution, copyDraft,
-    deliverable, sourceVideo, posterSets, resultNote, source, visited, prog, generating])
+    deliverable, sourceVideo, posterSets, resultNote, failureNote, source, visited, prog, generating])
 
   /* ══ O175 v21：到达过的屏记入 visited（回退导航的历史）═══ */
   useEffect(() => {
@@ -1099,8 +1129,9 @@ export function ReplicationWizard(props: {
           setFailedStage(inGenerate ? 'generate' : 'analyze')
           setFailedAt(Number.isFinite(updatedAt) ? updatedAt : Date.now())
           /* ⭐O175ag：不再透传 detail（含任务ID/上游/额度/工具名等商业机密）。
-           * 用户可见文案只按**阶段**给产品化语言，技术细节留给日志。 */
-          setResultNote(userFacingFailureMessage(inGenerate ? 'generate' : 'analyze'))
+           * 用户可见文案只按**阶段**给产品化语言，技术细节留给日志。
+           * O175aq：写 failureNote（失败专用槽），不写 resultNote。 */
+          setFailureNote(userFacingFailureMessage(inGenerate ? 'generate' : 'analyze'))
           /* 首次进入失败屏才翻页；已在失败屏则只更新文案（保持观察，不打断用户阅读） */
           if (screen !== 'analyzeFailed') {
             window.clearInterval(tick)   // 进度条动画停掉（任务确实停了）
@@ -1115,7 +1146,9 @@ export function ReplicationWizard(props: {
         if (screen === 'analyzeFailed' && w.status === 'start') {
           const stageNow = typeof w.stage === 'string' ? w.stage : ''
           const backToGenerate = stageNow === '生成' || stageNow === '质检' || stageNow === '交付'
+          /* O175aq：恢复时**两个槽都清**——失败提示不能跟着回到正常屏。 */
           setResultNote('')
+          setFailureNote('')
           setFailedAt(null)
           goNext(backToGenerate ? 'generating' : 'analyzing')
           return
@@ -1742,8 +1775,9 @@ export function ReplicationWizard(props: {
      * 真实原因仍写在 workflow-state 与左侧对话里供内部排查，只是不呈现在这个屏。
      *
      * O175ao（1201）：原来正文（wizSub）与摘要（wizSummary）表达同一件事，
-     * 用户实测截图里同一句话出现两遍 → **摘要块删除**，失败屏只留一条正文。 */
-    const reusableNote = safeNote(resultNote)
+     * 用户实测截图里同一句话出现两遍 → **摘要块删除**，失败屏只留一条正文。
+     * O175aq：读 `failureNote`（失败专用槽），不再读会被正常屏共用的 `resultNote`。 */
+    const reusableNote = safeNote(failureNote)
     const detailText = reusableNote !== ''
       ? reusableNote
       : userFacingFailureMessage(failedAtGenerate ? 'generate' : 'analyze')
