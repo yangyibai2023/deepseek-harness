@@ -635,25 +635,39 @@ export function ReplicationWizard(props: {
   }
 
   /* O175 v12：读取模型回写到对话的文案草案（工作流状态里的 copy_draft）。
-   * O175 v23（1130 真机实锤串台）：必须加**时间窗**——状态文件是跨会话共享的
+   *
+   * O175 v23（1130 真机实锤串台）：必须加**时间窗**——当时状态文件是跨会话共享的
    * （工具拿不到 UI 会话 id，落 default.json），上一支视频的 copy_draft 会留在
    * 文件里；不加窗口就会把**别的视频的口播稿**填进本次预览框（实测事故：
    * 第二支「麂皮抹布」拿到了第一支「洗漱台置物架」的旧文案）。
-   * 时间窗 = 进入预览屏时刻 -5s；旧汇报/旧草案一律不采信。 */
+   *
+   * ⭐O175n（1130 用户实测「文案框是空的，但对话里明明有 15 句定稿」）：
+   * v23 的时间窗用了「进入预览屏时刻」，而这次是**从快照恢复**进屏的——
+   * 草案是几小时前合法写入的，被时间窗一刀切掉 → 空框 + 「确认」按钮禁用，
+   * 流程卡死。而且这里还用了 `?latest=1`，又会跨会话污染（同 O175l 的坑）。
+   *
+   * 现在三层修正：
+   *   ① 读取改**精确 session**（写入端已修好，每会话都有自己的文件）；
+   *   ② 时间窗只用于「本会话本次派发过任务」的场景（dispatchTimeRef>0），
+   *      快照恢复（无派发）不设窗——那本来就是同一个会话的历史草案；
+   *   ③ 已有 copyDraft（快照带来）时不覆盖。
+   * ⛔不要退回 `?latest=1`：那是跨会话污染的源头。 */
   const previewSinceRef = useRef(0)
   useEffect(() => {
     if (screen !== 'copyPreview') { previewSinceRef.current = 0; return }
-    /* 每次**新进入**预览屏都重置时间基准（回退再进来也算新一次）。 */
+    /* 时间基准：本次进入预览屏的时刻。仅在「本会话派发过任务」时才用作窗口。 */
     previewSinceRef.current = Date.now()
     const iv = window.setInterval(async () => {
       try {
-        const res = await fetch('/hl/workflow-state?latest=1')
+        const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
         const raw = (await res.json()) as WfStateResponse & { copy_draft?: unknown }
         const w = (raw.workflow ?? raw) as { copy_draft?: unknown; updated_at?: unknown }
         const draft = raw.copy_draft ?? w.copy_draft
         const updatedAt = Date.parse(String(raw.updated_at ?? w.updated_at ?? ''))
-        /* 旧状态（本次进入预览屏之前写的）→ 不采信。 */
-        if (Number.isFinite(updatedAt) && updatedAt < previewSinceRef.current - 5000) return
+        /* 只在「本次派发过任务」时启用时间窗（防上一支视频的旧稿串台）。
+         * 快照恢复场景（dispatchTimeRef=0）不设窗——同一会话的历史草案合法。 */
+        const dispatched = dispatchTimeRef.current > 0
+        if (dispatched && Number.isFinite(updatedAt) && updatedAt < dispatchTimeRef.current - 5000) return
         if (typeof draft === 'string' && draft.trim() !== '' && draft !== copyDraft) {
           setCopyDraft(draft.trim())
           setCopyDraftLoading(false)
@@ -661,7 +675,7 @@ export function ReplicationWizard(props: {
       } catch { /* 宿主未就绪：保持占位 */ }
     }, 2500)
     return () => { window.clearInterval(iv) }
-  }, [screen, copyDraft])
+  }, [screen, copyDraft, sessionId])
 
   /* ⭐O175m（1130 用户实测「我每次滑到一个地方的时候，它就会自动发送对话」）：
    *
