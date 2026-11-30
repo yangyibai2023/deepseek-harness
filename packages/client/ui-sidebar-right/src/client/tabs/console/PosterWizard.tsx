@@ -43,7 +43,28 @@ type Screen = 'upload' | 'name' | 'style' | 'copy' | 'size' | 'specs' | 'generat
 /** 业务步序（权威）。不含瞬时屏与失败屏。 */
 /* O175bf（1201 用户铁律）：「一页只问一件事」。
  * 原 upload 屏同时要「传产品图」+「填产品名」= 两件事 → 拆成两屏。 */
-const ORDER: Screen[] = ['upload', 'name', 'style', 'copy', 'size', 'specs', 'result']
+/**
+ * ⭐⭐O175bi（1201 用户纠正）：「不是跳过产品名，而是不需要有产品名」。
+ *
+ * 上一版把 name 屏做成「可跳过」——用户要先看到一屏用不上的表单，还要自己判断跳过，
+ * 这是把复杂度推给用户。**不需要的东西就不该出现。**
+ *
+ * 现在 `ORDER` 是**基础序列**（永远存在），`productOrder()` 在「有产品图」时
+ * 才把 upload/name 插进来。纯文案海报的步数是真的少 2 步，不是"假跳过"。
+ */
+const ORDER_BASE: Screen[] = ['style', 'copy', 'size', 'specs', 'result']
+/** 兼容别名（历史引用用基础序列）。 */
+const ORDER: Screen[] = ORDER_BASE
+
+/**
+ * 本轮的**实际步序**——由「要不要放产品」决定。
+ * @param hasProduct 用户是否上传了产品图（= 这张海报要出现产品）
+ */
+function orderFor(hasProduct: boolean): Screen[] {
+  return hasProduct
+    ? ['upload', 'name', ...ORDER_BASE]
+    : [...ORDER_BASE]
+}
 
 /** 屏中文名（圆点 tooltip）。 */
 const LABELS: Partial<Record<Screen, string>> = {
@@ -136,6 +157,8 @@ const SNAP_VERSION = 1
 interface PosterSnapshot {
   v: number
   screen: Screen
+  /** 这张海报要不要出现产品（决定后续步序）。 */
+  useProduct: 'unset' | 'yes' | 'no'
   productName: string
   productImgs: PickedFile[]
   /** O175bf：风格**可空**——可用「参考图」代替预设风格（二者至少一个）。 */
@@ -170,6 +193,9 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   const [progressScreen, setProgressScreen] = useState<Screen>('upload')
   const _isLookingBack = screen !== progressScreen  // no-unused：显式表示回看语义
   void _isLookingBack
+  /* ⭐O175bi：先问「要不要放产品」，再决定后面出现哪些步。
+   * 'unset' = 还没选（首屏就是这个问题）；'yes' = 要（出现 upload+name）；'no' = 不要。 */
+  const [useProduct, setUseProduct] = useState<'unset' | 'yes' | 'no'>('unset')
   const [productName, setProductName] = useState('')
   const [productImgs, setProductImgs] = useState<PickedFile[]>([])
   /* ⭐O175bf（用户要求）：「风格」与「参考图」至少选一个，可都填。
@@ -200,15 +226,18 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     setScreen(s)  // 只改查看位置，不动 progressScreen
   }
 
-  const navSeq = computeNavSeq(visited, ORDER, TRANSIENT)
+  /* O175bi：步序按「要不要放产品」动态生成——纯文案海报真的少 2 步。 */
+  const activeOrder = orderFor(useProduct === 'yes')
+  const navSeq = computeNavSeq(visited, activeOrder, TRANSIENT)
   const navIdx = navSeq.indexOf(screen)
   /* ⭐O175az（1201 实测）：`navSeq` 只含**已访问**的屏，所以刚进入时
    * 会显示「共 1 步」——用户会以为整个模板只有一步。
    * 修：**未走完全程时显示计划总步数**（ORDER.length），走完后才用真实步数
    * （因为有些屏在特定选择下不出现，比如复刻里的换人物/换场景）。
    * 与 ReplicationWizard 的 `beforeSelect ? 12 : order.length` 同一手法。 */
-  const walkedAll = ORDER.every(s => visited.includes(s))
-  const totalSteps = walkedAll ? navSeq.length : ORDER.length
+  const walkedAll = activeOrder.every(s => visited.includes(s))
+  const totalSteps = walkedAll ? navSeq.length : activeOrder.length
+  /* O175bi：首屏（还没决定要不要产品）不显示「第 N 步」——那一步不属于正式流程。 */
   const stepLabel = navIdx >= 0
     ? `第 ${String(navIdx + 1)} 步 · 共 ${String(totalSteps)} 步`
     : ''
@@ -226,6 +255,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         if (!alive) return
         if (snap === undefined || snap.v !== SNAP_VERSION) { setHydrated(true); return }
         restoredRef.current = true
+        if (snap.useProduct === 'yes' || snap.useProduct === 'no' || snap.useProduct === 'unset') setUseProduct(snap.useProduct)
         if (typeof snap.productName === 'string') setProductName(snap.productName)
         if (Array.isArray(snap.productImgs)) setProductImgs(rehydratePicked(snap.productImgs))
         if (snap.style === null || (typeof snap.style === 'string' && STYLES.some(x => x.id === snap.style))) {
@@ -255,7 +285,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   /* ══ 快照落盘（骨架统一实现：去抖 800ms + 精确 session）══ */
   const snapshot: Record<string, unknown> = {
     hlPosterWizard: {
-      v: SNAP_VERSION, screen, productName, productImgs, style, styleRefs, headline, subline,
+      v: SNAP_VERSION, screen, useProduct, productName, productImgs, style, styleRefs, headline, subline,
       sizes, trioMode, count, posterPaths, failureNote, visited,
     } satisfies PosterSnapshot,
   }
@@ -434,17 +464,44 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   )
 
   /* ── 第 1 步：上传产品图 ── */
+  /* ── 第 0 问：要不要放产品（决定后面出现哪些步）──
+   * ⭐O175bi（1201 用户纠正）：「不是跳过产品名，而是不需要有产品名」。
+   * 所以先问这一个问题：不要产品 → 后面直接没有「上传产品图」和「产品名称」两屏
+   * （不是让用户看到用不上的表单再自己跳过）。 */
+  if (screen === 'upload' && useProduct === 'unset') {
+    return shell(<>
+      <div className={css.wizTitle}>这张海报要出现产品吗</div>
+      <div className={css.wizSub}>
+        促销、新品、电商主图这类要放产品；
+        品牌宣言、活动通知、节日祝福、招聘这类不用放。
+      </div>
+      <div className={css.wizChoices}>
+        <button
+          type="button" className={css.wizChoice}
+          onClick={() => { setUseProduct('yes'); goNext('upload') }}
+        >
+          <span className={css.wizChoiceTitle}>要，放产品</span>
+          <span className={css.wizChoiceDesc}>我需要上传产品图，海报里要出现真实产品</span>
+        </button>
+        <button
+          type="button" className={css.wizChoice}
+          onClick={() => { setUseProduct('no'); setProductImgs([]); setProductName(''); goNext('style') }}
+        >
+          <span className={css.wizChoiceTitle}>不需要产品</span>
+          <span className={css.wizChoiceDesc}>纯文案 / 品牌调性 / 活动通知 / 节日祝福 —— 直接进风格</span>
+        </button>
+      </div>
+    </>)
+  }
+
   if (screen === 'upload') {
     return shell(<>
       /* ⭐⭐O175bg（1201 用户第二次指出）：「还是上传产品图啊」——
        * 上一轮我只是把「产品名」拆走了，但**第一步仍然强制上传产品图**，
        * 等于还是「产品图思维」。海报可以是纯文案/品牌宣言/活动通知/节日祝福，
        * 根本不需要产品图。所以这一屏改成**可选素材**，允许直接跳过。 */
-      <div className={css.wizTitle}>要放产品吗</div>
-      <div className={css.wizSub}>
-        要放产品就传几张图（白底图或实拍最好，我会先清洗成干净白底）。
-        <br />纯文案 / 品牌宣言 / 活动通知这类海报，可以直接跳过这一步。
-      </div>
+      <div className={css.wizTitle}>上传产品图</div>
+      <div className={css.wizSub}>白底图或实拍最好——我会先把促销字/水印/手清洗掉，再画进海报。</div>
       <div
         className={css.wizDrop}
         style={productImgs.length > 0 ? { padding: 10 } : undefined}
@@ -485,11 +542,8 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         )}
       </div>
       <div className={css.wizActions}>
-        {primaryBtn(
-          productImgs.length === 0 ? '不需要产品图，继续' : '下一步',
-          false,
-          () => goNext('name'),
-        )}
+        {ghostBtn('上一步', () => { setUseProduct('unset'); goLook('upload') })}
+        {primaryBtn('下一步', productImgs.length === 0, () => goNext('name'))}
       </div>
     </>)
   }
@@ -498,11 +552,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   if (screen === 'name') {
     return shell(<>
       <div className={css.wizTitle}>这是什么产品</div>
-      <div className={css.wizSub}>
-        {productImgs.length > 0
-          ? '填个名字，海报上的产品归因才不会跑偏。不填我会从产品图识别。'
-          : '这张海报不涉及产品，可跳过。'}
-      </div>
+      <div className={css.wizSub}>填个名字，海报上的产品归因才不会跑偏。不填我会从产品图识别。</div>
       <div style={{ border: '1px dashed rgba(0,0,0,0.18)', borderRadius: 14, padding: '12px 14px' }}>
         <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 6 }}>产品名称（选填）</div>
         <input
@@ -607,7 +657,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
 
       <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook('name'))}
+        {ghostBtn('上一步', () => goLook(useProduct === 'yes' ? 'name' : 'upload'))}
         {primaryBtn('下一步', !hasStyleSource, () => goNext('copy'))}
       </div>
     </>)
