@@ -546,7 +546,22 @@ describe('agent loop', () => {
     expect(request!.tools?.map(t => t.name)).toEqual(['noop'])
   })
 
-  it('keeps the Session directory out of system-prompt variables', async () => {
+  /* ⭐HeightLab 定制（2026-10-17 回植，原测试语义已被我们有意推翻）：
+   *
+   * 上游 0.2.1 **删掉了 `cwd` 变量注册**，但我们的专家预设 persona 里大量引用
+   * `{{cwd}}`（如「Your working directory is {{cwd}}」，见
+   * services/desktop-dsh-bridge/profiles/web/cordis.patch.yml 多处）。
+   * 严格插值遇到未知变量会抛错并终止回合 —— 用户实测「聊着聊着失败」。
+   * 因此我们在 `agent-loop/src/index.ts` 把 `cwd` 变量加回来了（数据源仍是
+   * session header.cwd，与 0.1.5 语义一致）。
+   *
+   * 本测试随之调整：**不再断言「variables 里没有 cwd」**，改为断言
+   * 「cwd 变量存在，且它的值来自 session header，而不是被内联进 system prompt 文本」——
+   * 后者才是上游原测试真正要保护的（防止把绝对路径硬拼进 prompt 正文）。
+   *
+   * 安全边界仍然成立：system prompt **正文**里不出现该路径（第一段断言未变），
+   * 路径只作为**变量**存在，由需要在 persona 里显式引用它的预设使用。 */
+  it('exposes cwd as a prompt variable (HeightLab re-registration) but keeps it out of prompt text', async () => {
     const adapter = new MockAdapter([textResponse('ok')])
     const ctx = await harness(adapter, 'A coding agent.')
     const handle = await ctx.agents.create({
@@ -559,8 +574,14 @@ describe('agent loop', () => {
     send(agent, 'hi')
     await waitForIdle(ctx, agent)
 
-    expect(systemOf(adapter.requests[0])).toBe('You are an AI agent powered by DeepSeek Harness.\n\nA coding agent.')
-    expect((await ctx.systemPrompt.assemble({ agent, scope: agent })).variables).not.toHaveProperty('cwd')
+    /* ① 正文里不出现路径（上游要保护的东西，我们照旧守住） */
+    const rendered = systemOf(adapter.requests[0])
+    expect(rendered).toBe('You are an AI agent powered by DeepSeek Harness.\n\nA coding agent.')
+    expect(rendered).not.toContain('/work/space')
+
+    /* ② cwd 作为**变量**存在，值来自 session header（我们的定制） */
+    const variables = (await ctx.systemPrompt.assemble({ agent, scope: agent })).variables
+    expect(variables.cwd).toBe('/work/space')
   })
 
   it('contains a strict-variable render failure: the turn errors, the loop keeps serving turns', async () => {
