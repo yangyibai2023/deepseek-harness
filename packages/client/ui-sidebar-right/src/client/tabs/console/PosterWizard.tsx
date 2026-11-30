@@ -251,22 +251,47 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     goNext('generating')
     const styleName = STYLES.find(s => s.id === style)?.name ?? style
     const sizeName = SIZES.find(s => s.id === size)?.name ?? size
+    /* ⭐⭐O175ba（1201 真机实测，这是本节最重要的一条）：
+     *
+     * **海报必须先用干净的产品图，否则一定翻车。**
+     *
+     * 实测对比（同一 prompt、同一产品，只换参考图）：
+     * | 参考图 | 结果 |
+     * |---|---|
+     * | 用户给的详情页图（带手、促销大字、水印、角标） | 生成的海报**画进了一只手**，
+     *   还继承了详情页的商业设计感；产品比例失真 |
+     * | 归一化后的白底图（white_face.png） | 无手、无文字、产品形态正确、风格到位 |
+     *
+     * 根因：图像模型会**忠实复现参考图里的一切元素**（包括手和促销文字），
+     * 光在 prompt 里写「不要出现 xx」压不住参考图的视觉权重。
+     * 这与爆款复刻遇到的是同一个坑（O175v 换产品必须先归一化），
+     * 所以复用同一道解法：**硬令先调 `heightlab_product_normalize`**。
+     *
+     * 为什么是硬令而不是「建议」：章程会被上下文挤掉，任务文本每轮都在。
+     * 与复刻的 productGateBlocked 同理——只是海报没有代码门禁（不做白底图也能出图，
+     * 只是质量差），所以这里用**显式步骤 + 自检要求**代替硬门禁。 */
     const text = [
       '【模板创作任务】海报图片',
       '',
       `产品：${productName !== '' ? productName : '（未填名称，请从产品图识别）'}`,
-      `参考图：${productImgs.map(p => p.path).filter(Boolean).join('、') || '（未上传）'}`,
+      `原始参考图（用户上传，可能含促销文字/水印/手/拼图）：${productImgs.map(p => p.path).filter(Boolean).join('、') || '（未上传）'}`,
       `风格：${styleName}`,
-      `尺寸：${sizeName}`,
+      `尺寸：${sizeName}（比例 ${size}）`,
       `数量：${String(count)} 张`,
       headline !== '' ? `主标题：${headline}` : '',
       subline !== '' ? `副标题：${subline}` : '',
       '',
-      '执行要求：',
-      '1. 先用视觉理解提取产品物理外观（形状/颜色/材质/部件），忽略促销文字与背景；',
-      '2. 按上面风格与尺寸生成海报，产品必须与参考图一致，不得编造外观；',
-      '3. 海报上的文字只用我给的标题/副标题，不要自己加价格或促销语；',
-      '4. 生成后用 workflow_stage 上报，deliverable 填成品路径。',
+      '执行要求（按顺序，不要跳步）：',
+      '1. ⛔**第一步必须调 `heightlab_product_normalize`**，把上面那些原始参考图'
+        + '归一化成**纯白底产品图**（它会用视觉模型剥离促销文字/水印/手/拼图，'
+        + '并重绘出干净的正面图）。**直接拿原始参考图去生图一定会把手和促销字画进海报**'
+        + '（1201 实测实锤：连续两次，一次画进了手）。',
+      '2. 用归一化返回的**白底图**作为生图的 `image_source`，不要再用用户原图。',
+      '3. 按上面风格与尺寸调 `heightlab_image_generate`（ratio 按比例、n 按数量）。',
+      '4. 海报上的文字只用我给的标题/副标题，**不要自己加价格、促销语、角标、二维码**。',
+      '5. 生成后用 workflow_stage 上报（stage=交付, status=done），deliverable 填成品路径。',
+      '6. 若归一化失败（视觉服务报错/返回非 JSON），如实上报 blocked，'
+        + '让用户补一张白底图；**不要跳过归一化硬着头皮生成**。',
     ].filter(Boolean).join('\n')
     try {
       await fetch('/hl/wizard-task', {

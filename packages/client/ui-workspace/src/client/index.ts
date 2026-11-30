@@ -539,6 +539,8 @@ export function apply(ctx: Context): void {
         }).catch(() => { /* 非致命 */ })
       } catch { /* 非致命 */ }
     }
+    /* O175bb：记住上次上报的 surface，避免每 2 秒刷同一条诊断。 */
+    let lastDiagSurface: string | null | undefined
     const sync = async (intent?: 'team' | 'personal'): Promise<void> => {
       // 点击切换时以事件意图为准（此刻 ds-bot 的 localStorage 可能还没写入）；
       // 轮询时退回读实际 surface。
@@ -579,7 +581,22 @@ export function apply(ctx: Context): void {
         }
       }
       if (intent === undefined) {
-        diagSync('poll-publish-only', { surface })
+        /* ⭐O175bb（1201 后端审计）：**这条诊断不能每轮都发**。
+         *
+         * 事故：`setInterval(run, 2000)` 每 2 秒调一次 sync()，而 sync 在无 intent 时
+         * 无条件 `diagSync('poll-publish-only')` ——每次都发一个 HTTP POST 到
+         * /hl/boot-marker，宿主把它写进 dsh-host.log。
+         * 实测：最近 2000 行日志里 **1629 条**都是这一句，一小时约 1800 条。
+         * 危害：①日志被灌满（10MB 上限，约 5 小时就轮转，真正有用的启动诊断被冲掉）
+         * ②每 2 秒一次无意义 HTTP 请求。
+         *
+         * 修：只在**首次**和**surface 变化**时上报一次（诊断价值就在这里），
+         * 稳态轮询静默。⛔不要为了"看得见心跳"改回每轮上报——那是拿日志当监控，
+         * 真需要心跳应该用低频（≥60s）且带序号的可聚合格式。 */
+        if (lastDiagSurface !== surface) {
+          lastDiagSurface = surface
+          diagSync('poll-publish-only', { surface })
+        }
         return
       }
       const activeSessionId = (): SessionId | undefined => {
