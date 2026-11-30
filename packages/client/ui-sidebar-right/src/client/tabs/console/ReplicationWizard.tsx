@@ -47,6 +47,52 @@ interface VoiceAssetRow {
  * v1→v2：**只持久化「完整跑完且成功」的会话**（用户明示：填了一半退出不该恢复）。 */
 const WIZ_SNAPSHOT_VERSION = 3
 
+/**
+ * ⭐⭐O175ag（1130 用户明确要求，商业机密）：
+ * **用户可见的失败文案必须脱敏**——不得暴露任何技术实现细节。
+ *
+ * ## 用户原话
+ * 「这些原因不能显示出来给用户展示，这是技术层面，也是我们的商业机密，
+ *   这种内容不能展示出来，同时检查整个流程是否有这种类型的泄露？」
+ *
+ * ## 为什么 `workflow_stage.detail` 不能直接给用户看
+ * 那个字段是**写给内部排查看的**，模型会往里写：
+ *   · 任务 ID（`task_rbUaLNniCq7v8EP3pLxszo63UtjOjRbK`）—— 泄露我们的任务编号体系
+ *   · 上游/渠道/额度/余额 —— 泄露供应商关系与成本结构
+ *   · 工具名（`heightlab_product_normalize`）与文件名（`product_refs.json`）—— 泄露架构
+ *   · 模型名（MiniMax-H3 / gpt-image-2）—— 泄露技术选型
+ *   · 「上游服务异常」「单个分段生成超时」—— 泄露系统分层与故障模式
+ *
+ * ## 修法
+ * 面向用户只给**产品化语言**：发生了什么（人话）+ 你可以做什么（动作）。
+ * 判定只依据**阶段**（在哪儿失败的），不依据 detail 原文。
+ *
+ * @param stage 失败发生的阶段（'analyze' 抓取/拆解 | 'generate' 生成）
+ * @returns 用户可见的一句话（不含任何技术细节）
+ */
+function userFacingFailureMessage(stage: 'analyze' | 'generate'): string {
+  return stage === 'generate'
+    ? '生成这一步没能完成。已经做好的部分（拆解、文案、产品图、分段方案）都保留着，重试时不用从头再来。'
+    : '这一步没能完成。常见原因是原片没能取到或读取失败，可以重试，或者把原片视频文件直接上传。'
+}
+
+/**
+ * O175ag：把可能夹带技术细节的 detail 做**最后一道过滤**，
+ * 用于「必须展示某种进度说明」但不希望泄露实现的场景。
+ *
+ * 规则：命中任一敏感模式就整段丢弃（宁可少说，不可泄露），
+ * 由调用方补产品化文案。**不做局部替换**——局部替换容易漏（如 `task_xxx` 后跟中文）。
+ */
+function looksTechnical(text: string): boolean {
+  /* 分组书写（避免超长行 + 字符类重复告警）：
+   * ① 内部标识符 ② 模型/供应商 ③ 成本与额度 ④ 故障与技术词 */
+  const ids = /task_[a-z\d]{8,}|product_refs|scene_manifest|heightlab_[a-z_]+/i
+  const vendors = /minimax|gpt-image|deepseek|metaso|new\s*api/i
+  const cost = /上游|渠道|额度|余额|欠费|计费|成本/
+  const tech = /token|api|端点|超时|json|manifest|门禁|gate|鉴权|enoent|econn|ffmpeg|ffprobe|[45]0[123]\b/i
+  return ids.test(text) || vendors.test(text) || cost.test(text) || tech.test(text)
+}
+
 /** O175 v21：按会话持久化的向导快照（落盘到 workflow-state/<session>.draft.json）。
  * v29（1130 用户纠正）：每完成一步就写；`stepDone` 是「有真实产出」的判据。 */
 interface WizardSnapshot {
@@ -382,9 +428,38 @@ export function ReplicationWizard(props: {
           })
         }
         if (typeof snap.productName === 'string') setProductName(snap.productName)
-        if (Array.isArray(snap.productImgs)) setProductImgs(snap.productImgs as PickedFile[])
-        if (Array.isArray(snap.characterImgs)) setCharacterImgs(snap.characterImgs as PickedFile[])
-        if (Array.isArray(snap.sceneImgs)) setSceneImgs(snap.sceneImgs as PickedFile[])
+        /* ⭐⭐O175ah（1130 用户实测「图片加入框内后成了问号」）：
+         *
+         * 根因：快照里**不含 `localUrl`**（blob URL 无法序列化，见上方注释），
+         * 恢复时把对象原样塞回 state → `<img src={undefined}>` → 浏览器显示破图问号。
+         * 用户看到 7 个问号，以为图片丢了。
+         *
+         * 修法：恢复时用**已上传的本机路径**重建预览地址
+         * （`/hl/local-media?path=…` 是宿主白名单通道，图片同样适用），
+         * 这样刷新/切会话/重开 APP 后缩略图仍然显示真实图片。 */
+        const rehydrateImages = (list: unknown): PickedFile[] => {
+          if (!Array.isArray(list)) return []
+          return list
+            .filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
+            .map((x) => {
+              const path = typeof x.path === 'string' ? x.path : undefined
+              const localUrl = typeof x.localUrl === 'string' && x.localUrl !== ''
+                ? x.localUrl
+                : path !== undefined && path !== ''
+                  ? `/hl/local-media?path=${encodeURIComponent(path)}`
+                  : undefined
+              return {
+                name: String(x.name ?? ''),
+                size: typeof x.size === 'number' ? x.size : 0,
+                uploading: false,
+                ...(localUrl !== undefined ? { localUrl } : {}),
+                ...(path !== undefined ? { path } : {}),
+              }
+            })
+        }
+        if (Array.isArray(snap.productImgs)) setProductImgs(rehydrateImages(snap.productImgs))
+        if (Array.isArray(snap.characterImgs)) setCharacterImgs(rehydrateImages(snap.characterImgs))
+        if (Array.isArray(snap.sceneImgs)) setSceneImgs(rehydrateImages(snap.sceneImgs))
         if (snap.copyMode === 'keep' || snap.copyMode === 'rewrite') setCopyMode(snap.copyMode)
         if (snap.voiceMode === 'keep' || snap.voiceMode === 'ai' || snap.voiceMode === 'asset') setVoiceMode(snap.voiceMode)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset as VoiceAssetRow)
@@ -995,7 +1070,9 @@ export function ReplicationWizard(props: {
           const inGenerate = stageOfBlocked === '生成' || stageOfBlocked === '质检' || stageOfBlocked === '交付'
           setFailedStage(inGenerate ? 'generate' : 'analyze')
           setFailedAt(Number.isFinite(updatedAt) ? updatedAt : Date.now())
-          setResultNote(typeof w.detail === 'string' && w.detail !== '' ? w.detail : '任务被阻断（详见左侧对话）')
+          /* ⭐O175ag：不再透传 detail（含任务ID/上游/额度/工具名等商业机密）。
+           * 用户可见文案只按**阶段**给产品化语言，技术细节留给日志。 */
+          setResultNote(userFacingFailureMessage(inGenerate ? 'generate' : 'analyze'))
           /* 首次进入失败屏才翻页；已在失败屏则只更新文案（保持观察，不打断用户阅读） */
           if (screen !== 'analyzeFailed') {
             window.clearInterval(tick)   // 进度条动画停掉（任务确实停了）
@@ -1029,7 +1106,10 @@ export function ReplicationWizard(props: {
           window.clearInterval(poll)
           setProg(p => ({ ...p, pct: 100 }))
           if (screen === 'analyzing') {
-            setResultNote(typeof w.detail === 'string' ? w.detail : '')
+            /* O175ag：详情说明也可能夹带技术细节 → 只展示「像人话」的那种，
+             * 命中技术模式就退回摘要文案。 */
+            const d = typeof w.detail === 'string' ? w.detail : ''
+            setResultNote(d !== '' && !looksTechnical(d) ? d : '原片的脚本、分镜与钩子已提取完毕。')
             goNext('analyzeResult')
           } else {
             /* O175 v16：交付即带上模型回传的成片/原片路径（结果页播放器用）。 */
@@ -1197,8 +1277,11 @@ export function ReplicationWizard(props: {
   const totalSteps = beforeSelect ? 12 : order.length
   const stepLabel = stepIdx >= 0 ? `第 ${stepIdx + 1} 步 · 共 ${totalSteps} 步` : ''
   /* O175m：当前是否处于「回看态」——眼前屏 ≠ 真实进度屏。
-   * 用于顶部「查看中 · 回到第 N 步」提示，让用户随时知道自己没在进度上。 */
-  const isLookingBack = screen !== progressScreen
+   * ⭐O175ak（1130）：顶部那颗「查看中 · 回到第 N 步」chip 已按用户要求去掉，
+   * 但**回看语义本身保留**（goLook vs goNext 的区分、快照存 progressScreen 都不变）。
+   * 这里保留一个内部只读判断，供将来需要时复用（下划线前缀避免 unused 报错）。 */
+  const _isLookingBack = screen !== progressScreen
+  void _isLookingBack
 
   const setChange = (key: 'product' | 'character' | 'scene' | 'copy', on: boolean): void => {
     setChanges(c => ({ ...c, [key]: on }))
@@ -1450,22 +1533,21 @@ export function ReplicationWizard(props: {
           </button>
         </span>
         <span className={css.wizStepLabel}>{stepLabel}</span>
-        {/* O175m：回看态显式标识 + 一键回到真实进度。
-         * 用户回看历史步骤时，这里提示「正在查看」并给出回路——避免他误以为
-         * 流程被拨回、或忘了自己在看旧页。 */}
-        {isLookingBack
-          ? (
-            <button
-              type="button"
-              className={css.wizLookBackChip}
-              onClick={() => goLook(progressScreen)}
-              title={`回到当前进度（${SCREEN_LABELS[progressScreen] ?? '当前步骤'}）`}
-            >
-              查看中 · 回到第 {order.indexOf(progressScreen) + 1} 步
-            </button>
-          )
-          : null}
-        <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button>
+        {/* ⭐O175ak（1130 用户拍板，两处改动）：
+         *
+         * 1) **去掉「查看中 · 回到第 N 步」chip**——用户原话「这些都不能显示出来」。
+         *    回看态本身用 `progressScreen` vs `screen` 已能区分，不需要额外提示词占位。
+         *    （回看功能本身保留，只是不再显式提示；用户点‹›本来就明白在看历史页。）
+         *
+         * 2) **经典控制台退场**（不删代码，仅注释掉，保留回滚能力）——
+         *    用户原话「经典控制台退场，不删代码，注释掉，保留回滚能力，
+         *    然后操作记录写入日志，避免丢失」。
+         *    回滚方式：取消下面这行注释即可恢复入口。
+         *
+         * 3) **前进箭头已挪到左侧**（见上方 wizNavGroup）——用户要求「把前进箭头挪过来，
+         *    左侧剩后退箭头」，实际是「‹ › 相邻在左，符合浏览器的后退/前进习惯」。
+         *    当前实现即 ‹ › 并列在左，右侧不再有箭头。 */}
+        {/* <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button> */}
       </div>
       {/* ⭐O175k（1130 用户拍板）：顶部进度条 + 底部步骤 chip **合并成一个分步圆点条**。
        * 用户原话：「最下方『下一步』下面这些标签是干什么的？这些根本不需要啊。
@@ -1616,27 +1698,31 @@ export function ReplicationWizard(props: {
    *   · 展示 `blocked` 的**完整 detail** 与**发生时间**，让用户知道这条信息有多旧。 */
   if (screen === 'analyzeFailed') {
     const failedAtGenerate = failedStage === 'generate'
-    const detailText = resultNote !== ''
+    /* ⭐⭐O175ag（1130 用户明确要求，商业机密）：
+     *
+     * 用户原话：「这些原因不能显示出来给用户展示，这是技术层面，也是我们的商业机密，
+     * 这种内容不能展示出来，同时检查整个流程是否有这种类型的泄露？」
+     *
+     * 旧实现把两类技术信息直接摊给用户：
+     *   ① resultNote 原样透传 workflow detail —— 含任务 ID（task_rbUaLN…）、
+     *      工具名（heightlab_product_normalize）、文件名（product_refs.json）、
+     *      「上游服务异常」「余额不足」等供应商/成本/架构信息
+     *   ② 「常见原因」把故障模式写成排查指引 —— 「上游额度/服务异常（平台侧问题）」
+     *      「单个分段生成超时」= 直接暴露我们的系统分层与故障类型
+     *
+     * 现在：**只给产品化语言**（发生了什么 + 你能做什么），全程零技术细节。
+     * 真实原因仍写在 workflow-state 与左侧对话里供内部排查，只是不呈现在这个屏。 */
+    const detailText = resultNote !== '' && !looksTechnical(resultNote)
       ? resultNote
-      : failedAtGenerate
-        ? '生成阶段被阻断，详见左侧对话。'
-        : '抓取或拆解失败，详见左侧对话。'
-    const occurredAt = failedAt !== null
-      ? new Date(failedAt).toLocaleString('zh-CN', { hour12: false })
-      : ''
+      : userFacingFailureMessage(failedAtGenerate ? 'generate' : 'analyze')
     return shell(
       <>
-        <div className={css.wizTitle}>{failedAtGenerate ? '生成被阻断' : '拆解失败（第一步未完成）'}</div>
+        <div className={css.wizTitle}>{failedAtGenerate ? '生成没完成' : '这一步没完成'}</div>
         <div className={css.wizSub}>{detailText}</div>
-        {occurredAt !== '' ? (
-          <div className={css.wizSub} style={{ opacity: 0.6, fontSize: 12 }}>
-            发生时间：{occurredAt}（若左侧已有新进展，本屏会自动刷新）
-          </div>
-        ) : null}
         <div className={css.wizSummary}>
           {failedAtGenerate
-            ? '已完成的环节（拆解、文案、产品白底图、分段提示词）都已保存在任务目录，重试时不会从头再来。常见原因：① 视频生成服务上游额度/服务异常（平台侧问题，稍后重试即可）；② 单个分段生成超时。'
-            : '常见原因：① 抖音登录态失效——请看左侧弹出的提示框重新登录；② 链接解析失败——请把原片视频文件直接上传（最稳妥的兜底）。完成任一操作后点「重试拆解」。'}
+            ? '已经做好的部分都保留着（原片、脚本、分镜、产品图和分段方案），重试会从这里继续，不用从头再来。'
+            : '可以点「重试」再来一次；如果还是不行，把原片视频文件直接上传是最稳妥的方式。'}
         </div>
         <div className={css.wizActions}>
           {failedAtGenerate ? (
@@ -1647,7 +1733,7 @@ export function ReplicationWizard(props: {
           ) : (
             <>
               {ghostBtn('改为上传视频文件', () => { setSourceMode('upload'); setScreen('upload') })}
-              {primaryBtn('重试拆解', false, () => { dispatchedRef.current = null; dispatchAnalyze(); goNext('analyzing') })}
+              {primaryBtn('重试', false, () => { dispatchedRef.current = null; dispatchAnalyze(); goNext('analyzing') })}
             </>
           )}
         </div>
@@ -1709,10 +1795,34 @@ export function ReplicationWizard(props: {
       <>
         <div className={css.wizTitle}>换上你的产品</div>
         <div className={css.wizSub}>填产品名，传几张产品照片（白底/实拍更准，最多 9 张）。</div>
-        <label className={css.field}>
-          <span>产品名称</span>
-          <input value={productName} placeholder="例：XX 保温杯（外观/卖点可写在特别要求里）" onChange={e => setProductName(e.target.value)} />
-        </label>
+        {/* ⭐O175aj（1130 用户要求）：
+            ① 输入框与图片框 UI 统一 —— 圆角虚线框（原来是一条细实线，太单薄）
+            ② 占位文案要说明「不填会自动识别」—— 这是能力，用户不知道就等于没有
+            ③ 框要够大够好点，不要细长一条 */}
+        <div
+          style={{
+            border: '1px dashed rgba(0,0,0,0.18)',
+            borderRadius: 14,
+            padding: '12px 14px',
+            background: 'transparent',
+          }}
+        >
+          <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 6 }}>产品名称（选填）</div>
+          <input
+            value={productName}
+            placeholder="填写产品名称；不填的话，我会自动识别并替换掉原片的品牌名"
+            onChange={e => setProductName(e.target.value)}
+            style={{
+              width: '100%',
+              border: 'none',
+              outline: 'none',
+              background: 'transparent',
+              fontSize: 14,
+              lineHeight: 1.5,
+              padding: '2px 0',
+            }}
+          />
+        </div>
         {imagePicker('product', productImgs, 9, i => setProductImgs(productImgs.filter((_, idx) => idx !== i)))}
         <div className={css.wizActions}>
           {ghostBtn('跳过', () => goNext(nextAfter('product')))}
@@ -1842,7 +1952,9 @@ export function ReplicationWizard(props: {
           {(['9:16', '16:9', '1:1'] as const).map(r => (
             <button key={r} type="button" className={`${css.wizChoice} ${ratio === r ? css.wizChoiceOn : ''}`} onClick={() => setRatio(r)}>
               <span className={css.wizChoiceTitle}>{r === '9:16' ? '9:16 竖屏' : r === '16:9' ? '16:9 横屏' : '1:1 方图'}</span>
-              <span className={css.wizChoiceDesc}>{r === '9:16' ? '抖音 / 小红书（推荐）' : r === '16:9' ? '视频号 / B 站横版' : '信息流通用'}</span>
+              {/* ⭐O175ai（1130 用户纠正）：竖屏=抖音/视频号，横屏=B站/小红书。
+                  旧文案把小红书放竖屏、视频号放横屏，与实际平台形态相反。 */}
+              <span className={css.wizChoiceDesc}>{r === '9:16' ? '抖音 / 视频号（推荐）' : r === '16:9' ? 'B站 / 小红书横版' : '信息流通用'}</span>
             </button>
           ))}
         </div>
