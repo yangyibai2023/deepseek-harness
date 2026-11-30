@@ -417,6 +417,33 @@ export function apply(ctx: ClientContext): void {
             localStorage.setItem('hl-replication-sessions', JSON.stringify(list.slice(-50)))
           } catch { /* 非致命 */ }
         }
+        /* ⭐O175d 修（1130 用户实测「点开用过模板的会话，右栏没恢复向导」）：
+         *
+         * 上面这个 return 的原意是「复刻模式鲜活期间**不要关闭**创作台」
+         * （2026-10-26 误关事故）。但它把**开台决策**也一起跳过了 ——
+         * 表现：10 分钟内切到任何用过模板的会话，右栏保持原状，
+         * 不会自动恢复该会话的向导快照（用户以为持久化没生效）。
+         *
+         * 修法：保留「不关闭」的意图，补上「按本会话快照开台」：
+         * 查 hlWizard 快照，有则开台 + 恢复复刻标记。
+         * 无快照 → 什么都不做（维持原「不关不开」，不重现
+         * 2026-10-23「无关对话自动弹面板」事故）。
+         * ⚠️ 这里只**开**不**关**，与上面注释的承诺一致。 */
+        void (async () => {
+          try {
+            const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sid)}`, {
+              signal: AbortSignal.timeout(2500),
+            })
+            const j = (await res.json()) as { draft?: { hlWizard?: unknown } | null }
+            if (j.draft?.hlWizard === undefined || j.draft?.hlWizard === null) return
+            diag('session-switched-replication-hold-restore', { sid })
+            try {
+              localStorage.setItem('hl-console-mode', 'replication')
+              localStorage.setItem('hl-console-mode-at', String(Date.now()))
+            } catch { /* 非致命 */ }
+            window.dispatchEvent(new CustomEvent('hl:open-console', { detail: { restore: true } }))
+          } catch { /* 宿主未就绪 → 按无快照处理，不打扰用户 */ }
+        })()
         return
       }
       if (!registered && justEnteredReplication) {
