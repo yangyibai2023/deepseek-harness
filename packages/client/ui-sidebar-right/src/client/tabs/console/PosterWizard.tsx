@@ -70,13 +70,24 @@ const STYLES = [
 type StyleId = (typeof STYLES)[number]['id']
 
 /** 尺寸档位（覆盖主流投放位）。 */
+/**
+ * 尺寸档位——**带精确像素**（O175bg，对齐 oil-cover）。
+ *
+ * 为什么要写死像素而不是只给比例：
+ * `IMAGE_SIZE_MAP['gpt-image-2']['3:4'] = '1024x1360'`，而模型拿到「3:4」这种
+ * 模糊描述时会自己猜尺寸（实测直连传 1152x1536 也照样出图）。像素写死才能稳定复现。
+ * 三个主画幅的尺寸直接照抄 oil-cover 的 cover-rules（都是 16 的倍数）。
+ */
 const SIZES = [
-  { id: '3:4', name: '3:4 竖版', desc: '朋友圈 / 小红书（推荐）' },
-  { id: '9:16', name: '9:16 竖屏', desc: '抖音 / 视频号' },
-  { id: '1:1', name: '1:1 方图', desc: '电商主图 / 通用' },
-  { id: '16:9', name: '16:9 横版', desc: 'B站 / 官网 banner' },
+  { id: '3:4', name: '3:4 竖版', desc: '朋友圈 / 小红书（推荐）', size: '1024x1360' },
+  { id: '4:3', name: '4:3 横版', desc: 'B站主封面', size: '1360x1024' },
+  { id: '9:16', name: '9:16 竖屏', desc: '抖音 / 视频号', size: '1008x1792' },
+  { id: '16:9', name: '16:9 宽屏', desc: '官网 banner / B站个人空间', size: '1792x1008' },
+  { id: '1:1', name: '1:1 方图', desc: '电商主图 / 通用', size: '1024x1024' },
 ] as const
 type SizeId = (typeof SIZES)[number]['id']
+/** O175bg：三画幅并行 = oil-cover 的默认交付（3:4 竖 + 4:3 横 + 16:9 宽）。 */
+const TRIO: SizeId[] = ['3:4', '4:3', '16:9']
 
 /** 上传的图片（与复刻同构：name/size/path/localUrl）。 */
 interface PickedFile {
@@ -133,7 +144,9 @@ interface PosterSnapshot {
   styleRefs: PickedFile[]
   headline: string
   subline: string
-  size: SizeId
+  sizes: SizeId[]
+  /** 三画幅并行开关（3:4 + 4:3 + 16:9 各出一张）。 */
+  trioMode: boolean
   count: number
   posterPaths: string[]
   failureNote: string
@@ -165,7 +178,11 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   const [styleRefs, setStyleRefs] = useState<PickedFile[]>([])
   const [headline, setHeadline] = useState('')
   const [subline, setSubline] = useState('')
-  const [size, setSize] = useState<SizeId>('3:4')
+  /* O175bg（对齐 oil-cover）：尺寸**多选**，支持三画幅并行。
+   * 真实投放从来不是只发一个平台——3:4 发朋友圈/小红书、4:3 发 B站主封面、
+   * 16:9 做官网 banner，一次全出才不用反复回来改。 */
+  const [sizes, setSizes] = useState<SizeId[]>(['3:4'])
+  const [trioMode, setTrioMode] = useState(false)
   const [count, setCount] = useState(1)
   const [posterPaths, setPosterPaths] = useState<string[]>([])
   const [failureNote, setFailureNote] = useState('')
@@ -217,7 +234,8 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         if (Array.isArray(snap.styleRefs)) setStyleRefs(rehydratePicked(snap.styleRefs))
         if (typeof snap.headline === 'string') setHeadline(snap.headline)
         if (typeof snap.subline === 'string') setSubline(snap.subline)
-        if (snap.size !== undefined) setSize(snap.size)
+        if (Array.isArray(snap.sizes)) setSizes(snap.sizes.filter((x: unknown): x is SizeId => SIZES.some(z => z.id === x)))
+        if (typeof snap.trioMode === 'boolean') setTrioMode(snap.trioMode)
         if (typeof snap.count === 'number') setCount(snap.count)
         if (Array.isArray(snap.posterPaths)) setPosterPaths(snap.posterPaths)
         if (typeof snap.failureNote === 'string') setFailureNote(snap.failureNote)
@@ -238,7 +256,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   const snapshot: Record<string, unknown> = {
     hlPosterWizard: {
       v: SNAP_VERSION, screen, productName, productImgs, style, styleRefs, headline, subline,
-      size, count, posterPaths, failureNote, visited,
+      sizes, trioMode, count, posterPaths, failureNote, visited,
     } satisfies PosterSnapshot,
   }
   useWizardSnapshot(sessionId, snapshot, hydrated)
@@ -293,7 +311,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     setFailureNote('')
     goNext('generating')
     const styleName = style !== null ? (STYLES.find(s => s.id === style)?.name ?? style) : null
-    const sizeName = SIZES.find(s => s.id === size)?.name ?? size
+    const targets = (trioMode ? TRIO : sizes).map(id => SIZES.find(z => z.id === id)).filter((x): x is typeof SIZES[number] => x !== undefined)
     /* ⭐⭐O175ba（1201 真机实测，这是本节最重要的一条）：
      *
      * **海报必须先用干净的产品图，否则一定翻车。**
@@ -315,6 +333,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
      * 只是质量差），所以这里用**显式步骤 + 自检要求**代替硬门禁。 */
     const text = [
       '【模板创作任务】海报图片',
+      '（执行前先读章程：`~/.heightlab/yunj-skills/heightlab-agent-poster/SKILL.md`）',
       '',
       `产品：${productName !== '' ? productName : '（未填名称，请从产品图识别）'}`,
       `原始参考图（用户上传，可能含促销文字/水印/手/拼图）：${productImgs.map(p => p.path).filter(Boolean).join('、') || '（未上传）'}`,
@@ -324,8 +343,10 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       styleRefs.length > 0
         ? `风格参考图（只借版式/配色/字体气质，⛔不要照抄里面的文字、品牌、产品）：${styleRefs.map(x => x.path).filter(Boolean).join('、')}`
         : '',
-      `尺寸：${sizeName}（比例 ${size}）`,
-      `数量：${String(count)} 张`,
+      targets.length === 1
+        ? `尺寸：${targets[0]!.name}（比例 ${targets[0]!.id}，**像素 ${targets[0]!.size}**）`
+        : `尺寸：**${String(targets.length)} 个画幅各出一张** —— ${targets.map(t => `${t.id}（${t.size}）`).join(' / ')}`,
+      `每个尺寸 ${String(count)} 张（共 ${String(targets.length * count)} 张）`,
       headline !== '' ? `主标题：${headline}` : '',
       subline !== '' ? `副标题：${subline}` : '',
       '',
@@ -335,9 +356,31 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         + '并重绘出干净的正面图）。**直接拿原始参考图去生图一定会把手和促销字画进海报**'
         + '（1201 实测实锤：连续两次，一次画进了手）。',
       '2. 用归一化返回的**白底图**作为生图的 `image_source`，不要再用用户原图。',
-      '3. 按上面风格与尺寸调 `heightlab_image_generate`（ratio 按比例、n 按数量）。',
+      '3. 按上面风格与尺寸调 `heightlab_image_generate`。'
+        + (targets.length > 1
+          ? '**每个画幅一次独立调用**（不要用 n 出变体来凑画幅），并并发提交；'
+          : '')
+        + '`size` 必须传上面写死的像素值（不要只传比例让模型猜尺寸）。',
+      /* O175bg（对齐 oil-cover cover-rules 的构图百分比）：把构图写成可判定的数值，
+       * 而不是「标题在上、产品在下」这种模糊描述。 */
+      '3.1 构图必须按画幅遵守下面的**精确分区**（来自 oil-cover 视觉规范）：',
+      '    · 3:4 竖版：标题块占画面高 **10%–42%**，主视觉/屏幕占 **42%–96%**；'
+        + '标题每行横向铺满安全区宽 **90%–96%**，每行字高占画面高 **8%–12%**；'
+        + '宁可断成两行大字，也不要一行小字。',
+      '    · 4:3 横版：标题区占画面宽 **45%–55%**，主视觉占 **45%–55%**，两者可轻微重叠；'
+        + '标题每行字高占画面高 **11%–15%**，标题块整体（含副标题与装饰）占画面高 **35%–50%**；每行 3–6 字断行。',
+      '    · 16:9 宽版：标题与主视觉各占约 **45%–55%**，构图更横向铺开，留白更多。',
+      '    · 所有画幅：主标题是**第一视觉锚点**（视觉面积明显大于其它文字）；'
+        + '标题与主视觉必须落在清晰网格里（左对齐或居中轴线对齐），禁止随机漂浮。',
+      '3.2 标题不能只是裸文字：必须加 1–2 个**与内容相关**的装饰'
+        + '（关键词柔和高亮 / 细下划线 / 轻量括号 / 状态小标），装饰文字 2–5 个词。',
       '4. 海报上的文字只用我给的标题/副标题，**不要自己加价格、促销语、角标、二维码**。',
-      '5. 生成后用 workflow_stage 上报（stage=交付, status=done），deliverable 填成品路径。',
+      '5. ⭐**每张生成完必须调 `heightlab_poster_check` 自检**'
+        + `（expected_title 填主标题、original_prompt 填你刚才用的 prompt）。`
+        + '它会把「标题错字 / 多余文字（价格/促销语/二维码/水印）/ 出现人物 / 截图残留 / 产品走形 / 主体不突出」逐项判出来。',
+      '5.1 有 FAIL 项时：**用返回的 repair_prompt 重生成一次**（最多一次），再调一次质检确认；'
+        + '⛔不要跳过质检直接交付——用户会看到错字和多余文字。',
+      '6. 全部通过后用 workflow_stage 上报（stage=交付, status=done），deliverable 填成品路径。',
       '6. 若归一化失败（视觉服务报错/返回非 JSON），如实上报 blocked，'
         + '让用户补一张白底图；**不要跳过归一化硬着头皮生成**。',
     ].filter(Boolean).join('\n')
@@ -393,8 +436,15 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   /* ── 第 1 步：上传产品图 ── */
   if (screen === 'upload') {
     return shell(<>
-      <div className={css.wizTitle}>上传产品图</div>
-      <div className={css.wizSub}>海报会严格按这张图的产品外观来画（白底图或实拍最好）。</div>
+      /* ⭐⭐O175bg（1201 用户第二次指出）：「还是上传产品图啊」——
+       * 上一轮我只是把「产品名」拆走了，但**第一步仍然强制上传产品图**，
+       * 等于还是「产品图思维」。海报可以是纯文案/品牌宣言/活动通知/节日祝福，
+       * 根本不需要产品图。所以这一屏改成**可选素材**，允许直接跳过。 */
+      <div className={css.wizTitle}>要放产品吗</div>
+      <div className={css.wizSub}>
+        要放产品就传几张图（白底图或实拍最好，我会先清洗成干净白底）。
+        <br />纯文案 / 品牌宣言 / 活动通知这类海报，可以直接跳过这一步。
+      </div>
       <div
         className={css.wizDrop}
         style={productImgs.length > 0 ? { padding: 10 } : undefined}
@@ -435,7 +485,11 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         )}
       </div>
       <div className={css.wizActions}>
-        {primaryBtn('下一步', productImgs.length === 0, () => goNext('name'))}
+        {primaryBtn(
+          productImgs.length === 0 ? '不需要产品图，继续' : '下一步',
+          false,
+          () => goNext('name'),
+        )}
       </div>
     </>)
   }
@@ -445,7 +499,9 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     return shell(<>
       <div className={css.wizTitle}>这是什么产品</div>
       <div className={css.wizSub}>
-        填个名字，海报上的产品归因才不会跑偏。不填我会从产品图识别。
+        {productImgs.length > 0
+          ? '填个名字，海报上的产品归因才不会跑偏。不填我会从产品图识别。'
+          : '这张海报不涉及产品，可跳过。'}
       </div>
       <div style={{ border: '1px dashed rgba(0,0,0,0.18)', borderRadius: 14, padding: '12px 14px' }}>
         <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 6 }}>产品名称（选填）</div>
@@ -589,23 +645,45 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
 
   /* ── 第 4 步：尺寸与数量 ── */
   if (screen === 'size') {
+    /* O175bg（对齐 oil-cover）：尺寸**多选** + 三画幅一键开关。
+     * 真实投放要同时发多个平台，一次全出才不用反复回来改。 */
+    const toggleSize = (id: SizeId): void => {
+      setSizes(prev => (prev.includes(id) ? (prev.length > 1 ? prev.filter(x => x !== id) : prev) : [...prev, id]))
+    }
+    const effectiveSizes: SizeId[] = trioMode ? TRIO : sizes
     return shell(<>
-      <div className={css.wizTitle}>尺寸与数量</div>
-      <div className={css.wizSub}>按投放位置选；数量越多耗时越长。</div>
-      <div className={css.wizChoices}>
-        {SIZES.map(s => (
-          <button
-            key={s.id} type="button"
-            className={`${css.wizChoice} ${size === s.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setSize(s.id)}
-          >
-            <span className={css.wizChoiceTitle}>{s.name}</span>
-            <span className={css.wizChoiceDesc}>{s.desc}</span>
-          </button>
-        ))}
+      <div className={css.wizTitle}>出几个尺寸</div>
+      <div className={css.wizSub}>可以多选。发多个平台时一次全出，不用来回改。</div>
+
+      <div className={css.wizFieldBlock}>
+        <button
+          type="button"
+          className={`${css.wizChoice} ${trioMode ? css.wizChoiceOn : ''}`}
+          onClick={() => setTrioMode(!trioMode)}
+          style={{ width: '100%' }}
+        >
+          <span className={css.wizChoiceTitle}>一键三画幅（3:4 + 4:3 + 16:9）</span>
+          <span className={css.wizChoiceDesc}>朋友圈/小红书 + B站主封面 + 官网 banner，一次全出</span>
+        </button>
+      </div>
+
+      <div className={css.wizFieldBlock}>
+        <div className={css.wizFieldLabel}>{trioMode ? '三画幅已开启（下面单独选会覆盖）' : '自定义尺寸（可多选）'}</div>
+        <div className={css.wizChoices} style={trioMode ? { opacity: 0.45, pointerEvents: 'none' } : undefined}>
+          {SIZES.map(s => (
+            <button
+              key={s.id} type="button"
+              className={`${css.wizChoice} ${sizes.includes(s.id) ? css.wizChoiceOn : ''}`}
+              onClick={() => toggleSize(s.id)}
+            >
+              <span className={css.wizChoiceTitle}>{s.name}</span>
+              <span className={css.wizChoiceDesc}>{s.desc}</span>
+            </button>
+          ))}
+        </div>
       </div>
       <div className={css.wizFieldBlock}>
-        <div className={css.wizFieldLabel}>生成数量</div>
+        <div className={css.wizFieldLabel}>每个尺寸几张</div>
         <div className={css.wizSegCtrl}>
           {[1, 2, 3, 4].map(n => (
             <button
@@ -615,6 +693,10 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
             >{n} 张</button>
           ))}
         </div>
+      </div>
+      <div className={css.wizSub}>
+        本次将出 <b>{String(effectiveSizes.length)}</b> 个尺寸 × {String(count)} 张 = {String(effectiveSizes.length * count)} 张图
+        （{effectiveSizes.map(id => SIZES.find(z => z.id === id)?.size).filter(Boolean).join(' / ')}）
       </div>
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook('copy'))}
@@ -626,7 +708,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   /* ── 第 5 步：确认方案 ── */
   if (screen === 'specs') {
     const styleName = style !== null ? (STYLES.find(s => s.id === style)?.name ?? style) : null
-    const sizeName = SIZES.find(s => s.id === size)?.name ?? size
+    const confirmedSizes = (trioMode ? TRIO : sizes).map(id => SIZES.find(z => z.id === id)).filter((x): x is typeof SIZES[number] => x !== undefined)
     /* O175bf：风格来源三态在确认页要一眼看清（选了预设 / 只传图 / 两者都有）。 */
     const styleSummary = styleName !== null
       ? (styleRefs.length > 0 ? `${styleName} + ${String(styleRefs.length)} 张参考图` : styleName)
@@ -638,8 +720,8 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         <div>产品：{productName !== '' ? productName : '（从产品图识别）'}</div>
         <div>参考图：{String(productImgs.length)} 张</div>
         <div>风格：{styleSummary}</div>
-        <div>尺寸：{sizeName}</div>
-        <div>数量：{String(count)} 张</div>
+        <div>尺寸：{confirmedSizes.map(t => t.name).join('、')}{trioMode ? '（三画幅）' : ''}</div>
+        <div>数量：每尺寸 {String(count)} 张，共 {String(confirmedSizes.length * count)} 张</div>
         {headline !== '' ? <div>主标题：{headline}</div> : null}
         {subline !== '' ? <div>副标题：{subline}</div> : null}
       </div>
