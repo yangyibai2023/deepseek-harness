@@ -427,9 +427,41 @@ export function apply(ctx: ClientContext): void {
           localStorage.setItem('hl-replication-sessions', JSON.stringify(list.slice(-50)))
         } catch { /* 非致命 */ }
       } else if (!registered) {
-        try { controller.closeIn(sid as SessionId, CONSOLE_ID as TabId) } catch { /* 无 tab 时静默 */ }
-        try { localStorage.removeItem('hl-console-mode') } catch { /* 忽略 */ }
-        window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: '' } }))
+        /* ── O175 v21（1130 用户令「再次点击该对话时，仍会自动打开右侧边栏，
+         * 并进入当时使用模板对应的状态」）──────────────────────────────
+         * 切到一个**未登记**的会话时，先向宿主查一次该会话是否存有向导快照
+         * （/hl/console-state → draft.hlWizard）。有 → 这是"用过模板的会话"：
+         * 恢复复刻模式标记 + 自动开台，让向导读回快照回到当时那一步。
+         * 查不到 → 维持原行为（关台 + 清 mode），不会重现 2026-10-23 的
+         * 「无关对话自动弹面板」事故（那次是无条件开台，这里是按会话快照开）。
+         * 探测走异步且**不阻塞**本监听器的同步路径：先按老逻辑关台，命中
+         * 快照再开回来（用户看到的是"自动打开"，中间不闪空白）。 */
+        void (async () => {
+          let hasSnapshot = false
+          try {
+            const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sid)}`, {
+              signal: AbortSignal.timeout(2500),
+            })
+            const j = (await res.json()) as { draft?: { hlWizard?: unknown } | null }
+            hasSnapshot = j.draft?.hlWizard !== undefined && j.draft?.hlWizard !== null
+          } catch { /* 宿主未就绪 → 无快照 */ }
+          if (!hasSnapshot) {
+            try { controller.closeIn(sid as SessionId, CONSOLE_ID as TabId) } catch { /* 无 tab 时静默 */ }
+            try { localStorage.removeItem('hl-console-mode') } catch { /* 忽略 */ }
+            window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: '' } }))
+            return
+          }
+          /* 命中快照：登记为复刻会话 + 恢复模式标记 + 开台（只动右栏）。 */
+          diag('session-switched-snapshot-restore', { sid })
+          try {
+            const list = Array.isArray(rep) ? rep : []
+            if (!list.includes(sid)) list.push(sid)
+            localStorage.setItem('hl-replication-sessions', JSON.stringify(list.slice(-50)))
+            localStorage.setItem('hl-console-mode', 'replication')
+            localStorage.setItem('hl-console-mode-at', String(Date.now()))
+          } catch { /* 非致命 */ }
+          window.dispatchEvent(new CustomEvent('hl:open-console', { detail: { restore: true } }))
+        })()
       }
       if (!inBootWindow('session-switched')) ensureReplicationConsole(sid, 'session-switched')
     }

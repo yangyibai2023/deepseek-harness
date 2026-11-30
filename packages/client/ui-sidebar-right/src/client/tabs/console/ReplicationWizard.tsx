@@ -43,6 +43,39 @@ interface VoiceAssetRow {
   path?: string
 }
 
+/** O175 v21：向导快照 schema 版本（结构变更时 +1，老快照会被忽略而非错位渲染）。 */
+const WIZ_SNAPSHOT_VERSION = 1
+
+/** O175 v21：按会话持久化的向导快照（落盘到 workflow-state/<session>.draft.json）。 */
+interface WizardSnapshot {
+  v: number
+  screen: Screen
+  repMode: 'storyboard' | 'pixel'
+  sourceMode: 'upload' | 'link'
+  linkUrl: string
+  changes: { product: boolean; character: boolean; scene: boolean; copy: boolean }
+  productName: string
+  productImgs: PickedFile[]
+  characterImgs: PickedFile[]
+  sceneImgs: PickedFile[]
+  copyMode: 'keep' | 'rewrite'
+  voiceMode: 'keep' | 'ai' | 'asset'
+  voiceAsset: VoiceAssetRow | null
+  ratio: '9:16' | '16:9' | '1:1'
+  resolution: '768P' | '2K'
+  copyDraft: string
+  deliverable: string | null
+  sourceVideo: string | null
+  posterSets: Array<{ title: string; cover: string; image?: string }>
+  resultNote: string
+  source: PickedFile | null
+  visited: Screen[]
+  pct: number
+  progText: string
+  generating: boolean
+  savedAt: string
+}
+
 /** O175 v6：workflow-state 响应两种形态（裸内容 / workflow 包裹）兼容类型。 */
 interface WfStateResponse {
   workflow?: { template?: string; stage?: string; status?: string; detail?: string; updated_at?: string } | null
@@ -58,6 +91,21 @@ const GENERATE_TEXTS = ['生成第一段画面…', '生成中段画面…', '�
 
 /* workflow stage → 进度百分比（与经典 STAGES 同源：拆解/方案确认/生成/质检/交付）。 */
 const STAGE_PCT: Record<string, number> = { '拆解': 18, '方案确认': 38, '生成': 68, '质检': 88, '交付': 96 }
+
+/** O175 v21：回退导航用的屏名（用户可见）。进行中的 analyzing/generating 不在其中
+ * （它们是引擎实时态，回退进去只看得到旧的假进度）。 */
+const SCREEN_LABELS: Partial<Record<Screen, string>> = {
+  upload: '上传原片',
+  analyzeResult: '拆解结果',
+  select: '选改造项',
+  product: '换产品',
+  character: '换人物',
+  scene: '换场景',
+  copyVoice: '文案与声音',
+  copyPreview: '文案预览',
+  specs: '画面与规格',
+  result: '结果',
+}
 
 function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -152,6 +200,17 @@ export function ReplicationWizard(props: {
   const [posterLoading, setPosterLoading] = useState(false)
   /* 生成是否已结束（结果页占位文案用）。 */
   const [generating, setGenerating] = useState(false)
+  /* ── O175 v21（1130 用户令「状态与记录持久化 + 模板可回退」）─────────────
+   * 之前向导的 20+ 个 state 全在内存：关掉右栏/退出 APP/切会话即全部丢失，
+   * 用户回来只看到空白的第 1 步。
+   * 现在：**按会话**把整个向导快照（当前屏 + 复刻方式 + 素材 + 改造项 + 各页
+   * 填写值 + 文案定稿 + 交付产物 + 历史步骤栈）落盘到宿主
+   * `/hl/console-draft`（→ workflow-state/<session>.draft.json，与经典控制台
+   * 同一通道、同目录、同会话语义）；挂载时先读回快照再决定初始屏。
+   * 不落 blob（localUrl 无法序列化），预览用本机路径/远端地址重建。 */
+  const [hydrated, setHydrated] = useState(false)
+  /* 回退导航：曾到达过的屏序列（只追加、去重，供「上一步」与步骤跳转）。 */
+  const [visited, setVisited] = useState<Screen[]>([])
   /* O175 v8：兜底按钮只在引擎真正空闲时亮（替代纯 45s 定时——引擎还在跑也
    * 亮按钮会诱用户提前翻页，第 3 步数据不完整）。判据 [data-chat-running]：
    * 聊天侧 RunningStatus 仅在回合运行期间渲染（/hl/app-state 的 running 同源，
@@ -193,6 +252,117 @@ export function ReplicationWizard(props: {
       if (s !== null && (valid as string[]).includes(s)) setScreen(s as Screen)
     } catch { /* 忽略 */ }
   }, [])
+
+  /* ══ O175 v21：向导快照——挂载恢复 ═══════════════════════════════════════
+   * 读回本会话的向导快照（宿主 /hl/console-state?session=<id>，draft 字段）。
+   * 快照带 schema 版本；版本不符则忽略（老结构不兼容时宁可从第 1 步开始，
+   * 也不要用错位数据渲染出错误界面）。 */
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      try {
+        const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sessionId)}`)
+        const j = (await res.json()) as { draft?: Record<string, unknown> | null }
+        const wiz = (j.draft ?? {}) as Record<string, unknown>
+        const snap = wiz.hlWizard as WizardSnapshot | undefined
+        if (!alive) return
+        if (snap === undefined || snap.v !== WIZ_SNAPSHOT_VERSION) { setHydrated(true); return }
+        /* 逐字段恢复；缺字段用默认值兜底（老快照部分字段缺失也能开）。 */
+        if (typeof snap.screen === 'string') setScreen(snap.screen as Screen)
+        if (snap.repMode === 'pixel' || snap.repMode === 'storyboard') setRepMode(snap.repMode)
+        if (snap.sourceMode === 'upload' || snap.sourceMode === 'link') setSourceMode(snap.sourceMode)
+        if (typeof snap.linkUrl === 'string') setLinkUrl(snap.linkUrl)
+        if (snap.changes !== undefined) {
+          const c = snap.changes as Partial<Record<'product' | 'character' | 'scene' | 'copy', boolean>>
+          setChanges({
+            product: c.product === true,
+            character: c.character === true,
+            scene: c.scene === true,
+            copy: c.copy === true,
+          })
+        }
+        if (typeof snap.productName === 'string') setProductName(snap.productName)
+        if (Array.isArray(snap.productImgs)) setProductImgs(snap.productImgs as PickedFile[])
+        if (Array.isArray(snap.characterImgs)) setCharacterImgs(snap.characterImgs as PickedFile[])
+        if (Array.isArray(snap.sceneImgs)) setSceneImgs(snap.sceneImgs as PickedFile[])
+        if (snap.copyMode === 'keep' || snap.copyMode === 'rewrite') setCopyMode(snap.copyMode)
+        if (snap.voiceMode === 'keep' || snap.voiceMode === 'ai' || snap.voiceMode === 'asset') setVoiceMode(snap.voiceMode)
+        if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset as VoiceAssetRow)
+        if (snap.ratio === '9:16' || snap.ratio === '16:9' || snap.ratio === '1:1') setRatio(snap.ratio)
+        if (snap.resolution === '768P' || snap.resolution === '2K') setResolution(snap.resolution)
+        if (typeof snap.copyDraft === 'string') setCopyDraft(snap.copyDraft)
+        if (typeof snap.deliverable === 'string') setDeliverable(snap.deliverable)
+        if (typeof snap.sourceVideo === 'string') setSourceVideo(snap.sourceVideo)
+        if (Array.isArray(snap.posterSets)) setPosterSets(snap.posterSets as Array<{ title: string; cover: string; image?: string }>)
+        if (typeof snap.resultNote === 'string') setResultNote(snap.resultNote)
+        if (typeof snap.source === 'object' && snap.source !== null) setSource(snap.source as PickedFile)
+        if (Array.isArray(snap.visited)) setVisited(snap.visited as Screen[])
+        /* 已完成的分析/生成标记：模型侧可能早已汇报完，恢复后由轮询自然接管，
+         * 这里不再重放 dispatched（否则用户回退后无法重新派发）。 */
+        if (snap.screen === 'generating' || snap.screen === 'analyzing') {
+          setProg({ pct: typeof snap.pct === 'number' ? snap.pct : 0, text: typeof snap.progText === 'string' ? snap.progText : '' })
+        }
+        if (snap.generating === true) setGenerating(true)
+      } catch { /* 宿主未就绪/无快照 → 从第 1 步开始 */ }
+      if (alive) setHydrated(true)
+    })()
+    return () => { alive = false }
+  }, [sessionId])
+
+  /* ══ O175 v21：向导快照——去抖保存（800ms，避免每次输入都打宿主）═══ */
+  const saveTimerRef = useRef<number | null>(null)
+  const lastSavedRef = useRef('')
+  useEffect(() => {
+    if (!hydrated) return   // 恢复完成前不保存，防止用初始默认值覆盖真实快照
+    const snap: WizardSnapshot = {
+      v: WIZ_SNAPSHOT_VERSION,
+      screen,
+      repMode,
+      sourceMode,
+      linkUrl,
+      changes,
+      productName,
+      productImgs,
+      characterImgs,
+      sceneImgs,
+      copyMode,
+      voiceMode,
+      voiceAsset,
+      ratio,
+      resolution,
+      copyDraft,
+      deliverable,
+      sourceVideo,
+      posterSets,
+      resultNote,
+      source,
+      visited,
+      pct: Math.round(prog.pct),
+      progText: prog.text,
+      generating,
+      savedAt: new Date().toISOString(),
+    }
+    const body = JSON.stringify(snap)
+    if (body === lastSavedRef.current) return
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = window.setTimeout(() => {
+      lastSavedRef.current = body
+      void fetch('/hl/console-draft', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, draft: { hlWizard: snap } }),
+      }).catch(() => { /* 宿主不可达：下次变更再试 */ })
+    }, 800)
+    return () => { if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current) }
+  }, [hydrated, sessionId, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
+    characterImgs, sceneImgs, copyMode, voiceMode, voiceAsset, ratio, resolution, copyDraft,
+    deliverable, sourceVideo, posterSets, resultNote, source, visited, prog, generating])
+
+  /* ══ O175 v21：到达过的屏记入 visited（回退导航的历史）═══ */
+  useEffect(() => {
+    if (!hydrated) return
+    setVisited(prev => (prev[prev.length - 1] === screen ? prev : [...prev, screen]))
+  }, [hydrated, screen])
 
   /* —— 任务派发（hl:send-template = 输入框自动发送通道，与经典 generate() 同链）—— */
   const sendTask = (text: string): void => {
@@ -680,15 +850,49 @@ export function ReplicationWizard(props: {
     </div>
   ) : null
 
+  /* ══ O175 v21：回退导航（用户令「模板是可回退的，操作完成后可以继续回退
+   * 查看每一页」）══
+   * 只允许回退到**本次会话已到达过的屏**（visited），且不允许回退进
+   * analyzing/generating 这类"进行中"屏（那是引擎的实时态，回退进去只会看到
+   * 旧的假进度）。回退不改数据，纯查看/改稿。 */
+  const canGoBack = stepIdx > 0 && visited.includes(screen)
+  const backTargets = visited.filter(s => s !== 'analyzing' && s !== 'generating' && s !== screen)
+  const goBack = (): void => {
+    const prev = visited[visited.length - 2]
+    if (prev === undefined) return
+    if (prev === 'analyzing' || prev === 'generating') return
+    setScreen(prev)
+  }
   const shell = (children: ReactNode): ReactNode => (
     <div className={css.wizShell}>
       {tutorialCard}
       <div className={css.wizTop}>
+        {/* v21：回退按钮——有历史时出现在步骤标签左侧 */}
+        {canGoBack
+          ? (
+            <button type="button" className={css.wizBackBtn} onClick={goBack} title="回到上一步（不影响已保存的内容）">
+              ← 上一步
+            </button>
+          )
+          : null}
         <span className={css.wizStepLabel}>{stepLabel}</span>
         <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button>
       </div>
       <div className={css.wizStepBar}><div style={{ width: `${stepIdx >= 0 ? Math.round(((stepIdx + 1) / order.length) * 100) : 0}%` }} /></div>
       {children}
+      {/* v21：可回退到的历史页（按到达顺序；点一下直接跳，不重跑任务） */}
+      {backTargets.length > 1
+        ? (
+          <div className={css.wizHistoryRow}>
+            <span className={css.wizHistoryLabel}>已走过的步骤</span>
+            {backTargets.map(s => (
+              <button key={s} type="button" className={css.wizHistoryChip} onClick={() => setScreen(s)}>
+                {SCREEN_LABELS[s] ?? s}
+              </button>
+            ))}
+          </div>
+        )
+        : null}
     </div>
   )
 

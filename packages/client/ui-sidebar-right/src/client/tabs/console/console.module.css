@@ -878,6 +878,43 @@
 }
 .wizClassicBtn:hover { color: var(--dsw-alias-text-primary, #1f1f1f); }
 
+/* O175 v21：回退导航（用户令「模板是可回退的，可以继续回退查看每一页」）。
+   回退按钮贴步骤标签左侧；历史页 chip 行贴底部，点击直接跳转（不重跑任务）。 */
+.wizBackBtn {
+  border: none;
+  background: none;
+  padding: 0 6px 0 0;
+  font-size: 12px;
+  color: #8a9097;
+  cursor: pointer;
+  flex: none;
+}
+.wizBackBtn:hover { color: #1f1f1f; }
+.wizHistoryRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.wizHistoryLabel {
+  font-size: 11px;
+  color: #a8aeb5;
+  flex: none;
+}
+.wizHistoryChip {
+  border: none;
+  background: rgba(127, 127, 127, 0.09);
+  color: #5b6167;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  cursor: pointer;
+  flex: none;
+}
+.wizHistoryChip:hover { background: rgba(127, 127, 127, 0.16); color: #1f1f1f; }
+
 .wizStepBar {
   height: 4px;
   border-radius: 999px;
