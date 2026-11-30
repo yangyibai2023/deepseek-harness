@@ -511,15 +511,26 @@ export function ReplicationWizard(props: {
     }
   }
 
-  /* O175 v12：读取模型回写到对话的文案草案（工作流状态里的 copy_draft）。 */
+  /* O175 v12：读取模型回写到对话的文案草案（工作流状态里的 copy_draft）。
+   * O175 v23（1130 真机实锤串台）：必须加**时间窗**——状态文件是跨会话共享的
+   * （工具拿不到 UI 会话 id，落 default.json），上一支视频的 copy_draft 会留在
+   * 文件里；不加窗口就会把**别的视频的口播稿**填进本次预览框（实测事故：
+   * 第二支「麂皮抹布」拿到了第一支「洗漱台置物架」的旧文案）。
+   * 时间窗 = 进入预览屏时刻 -5s；旧汇报/旧草案一律不采信。 */
+  const previewSinceRef = useRef(0)
   useEffect(() => {
-    if (screen !== 'copyPreview') return
+    if (screen !== 'copyPreview') { previewSinceRef.current = 0; return }
+    /* 每次**新进入**预览屏都重置时间基准（回退再进来也算新一次）。 */
+    previewSinceRef.current = Date.now()
     const iv = window.setInterval(async () => {
       try {
         const res = await fetch('/hl/workflow-state?latest=1')
         const raw = (await res.json()) as WfStateResponse & { copy_draft?: unknown }
-        const w = (raw.workflow ?? raw) as { copy_draft?: unknown }
+        const w = (raw.workflow ?? raw) as { copy_draft?: unknown; updated_at?: unknown }
         const draft = raw.copy_draft ?? w.copy_draft
+        const updatedAt = Date.parse(String(raw.updated_at ?? w.updated_at ?? ''))
+        /* 旧状态（本次进入预览屏之前写的）→ 不采信。 */
+        if (Number.isFinite(updatedAt) && updatedAt < previewSinceRef.current - 5000) return
         if (typeof draft === 'string' && draft.trim() !== '' && draft !== copyDraft) {
           setCopyDraft(draft.trim())
           setCopyDraftLoading(false)
