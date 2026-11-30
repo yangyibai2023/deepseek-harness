@@ -52,6 +52,8 @@ const WIZ_SNAPSHOT_VERSION = 3
 interface WizardSnapshot {
   v: number
   screen: Screen
+  /** O175m：「真实进度位置」（只有点下一步前进才变）。回看只改 screen。 */
+  progressScreen?: Screen
   /** O175 v29：至少一步真实跑完（引擎产出过结果）——恢复闸用它。 */
   stepDone?: boolean
   /** O175 v22：成功完成时间（仅完成态快照有值；用于左栏标「已完成」）。 */
@@ -176,6 +178,31 @@ export function ReplicationWizard(props: {
   useEffect(() => { todosRef.current = todos }, [todos])
 
   const [screen, setScreen] = useState<Screen>('upload')
+  /* ⭐O175m（1130 用户实测「我往后动了动，它会自动发消息」）：
+   *
+   * 引入「真实进度位置」与「当前查看位置」两个概念，彻底分开：
+   *   · screen        = 用户**眼前看到**的屏（回看时会变）
+   *   · progressScreen= 用户**实际推进到**的屏（只有点「下一步」前进才变）
+   *
+   * 目的：
+   *   ①回看历史步骤**绝不触发任何发送**（用户明确要求：「可以点开看，也可以
+   *     修改，但默认不会自动去改变」）；
+   *   ②回看期间关掉 App，重开回到**真实进度**，不被回看位置迷惑（用户拍板）。
+   *
+   * 两个 setter 的语义边界必须守住：
+   *   · goNext()  → 同时改 screen 与 progressScreen（真前进）
+   *   · goLook()  → **只**改 screen（回看/编辑，绝不动 progressScreen）
+   * ⛔不要图省事全用 setScreen：那会让回看覆盖真实进度（本次 bug 的根源）。 */
+  const [progressScreen, setProgressScreen] = useState<Screen>('upload')
+  /** 真前进：同时推进进度位置。 */
+  const goNext = (next: Screen): void => {
+    setScreen(next)
+    setProgressScreen(next)
+  }
+  /** 回看/编辑：只改眼前视图，不推进进度，也不触发任何发送。 */
+  const goLook = (target: Screen): void => {
+    setScreen(target)
+  }
   const [source, setSource] = useState<PickedFile | null>(null)
   /* O175（1130 用户拍板）：第一步新增——复刻方式胶囊（分镜驱动默认/像素复刻）
    * 与素材来源（上传视频/视频链接）。链接模式交给爆款复刻 Agent 下载转写。 */
@@ -307,15 +334,27 @@ export function ReplicationWizard(props: {
          * 并明确告诉用户「上次未完成」，让他重新触发——而不是假装还在跑。
          * ⛔不要恢复成「显示上次的百分比继续跳」：没有引擎在跑，那个数字只会骗人。 */
         const TRANSIENT_SCREENS: Screen[] = ['analyzing', 'generating']
+        /* ⭐O175m（用户拍板「回到真实进度位置」）：
+         * 恢复时**优先用 progressScreen**（真实进度），而不是 screen（可能是
+         * 回看位置）。老快照没有 progressScreen → 回退用 screen，行为不变。
+         * 若进度位置恰好是瞬时屏（analyzing/generating，说明上次中断在引擎
+         * 阶段），回退到 visited 里最后一个稳定屏并提示未跑完。 */
         const savedScreen = typeof snap.screen === 'string' ? snap.screen as Screen : 'upload'
+        const savedProgress = typeof snap.progressScreen === 'string'
+          ? snap.progressScreen as Screen
+          : savedScreen
         let fellBackFromTransient = false
-        if (TRANSIENT_SCREENS.includes(savedScreen)) {
+        if (TRANSIENT_SCREENS.includes(savedProgress)) {
           const stable = (Array.isArray(snap.visited) ? snap.visited as Screen[] : [])
             .filter((s): s is Screen => !TRANSIENT_SCREENS.includes(s))
-          setScreen(stable.length > 0 ? stable[stable.length - 1]! : 'upload')
+          const target = stable.length > 0 ? stable[stable.length - 1]! : 'upload'
+          setScreen(target)
+          setProgressScreen(target)
           fellBackFromTransient = true
         } else {
-          setScreen(savedScreen)
+          /* 两处都设成真实进度：重开后回到「该在的地方」，不是「上次回看到的地方」。 */
+          setScreen(savedProgress)
+          setProgressScreen(savedProgress)
         }
         if (snap.repMode === 'pixel' || snap.repMode === 'storyboard') setRepMode(snap.repMode)
         if (snap.sourceMode === 'upload' || snap.sourceMode === 'link') setSourceMode(snap.sourceMode)
@@ -405,6 +444,7 @@ export function ReplicationWizard(props: {
     const snap: WizardSnapshot = {
       v: WIZ_SNAPSHOT_VERSION,
       screen,
+      progressScreen,
       stepDone,
       /* 类型是 `string | undefined`；未完成时省略字段（而非写 null）。 */
       ...(completedAt !== null ? { completedAt } : {}),
@@ -623,15 +663,27 @@ export function ReplicationWizard(props: {
     return () => { window.clearInterval(iv) }
   }, [screen, copyDraft])
 
-  /* O175 v12：进入文案预览屏时自动索取草案（每次进入只发一次）。 */
+  /* ⭐O175m（1130 用户实测「我每次滑到一个地方的时候，它就会自动发送对话」）：
+   *
+   * 【原 bug】进 copyPreview 屏就自动索取草案，且离开时重置 draftRequestedRef
+   *   → **每次回看第 8 步都会真的发一次消息**（烧 token + 污染对话）。
+   *
+   * 【用户明确要求】「可以点开看，也可以修改…但是默认不会自动去改变。因为刚才
+   *   我发现我往后动了动，它会自动发消息。」
+   *
+   * 【正确判据】只有「真前进」进这一屏才允许自动索取一次：
+   *   progressScreen === 'copyPreview' 且尚未索取过。
+   *   回看（screen=copyPreview 但 progressScreen 停在别处）**绝不发送**。
+   *
+   * ⛔不要改回只看 screen —— 那正是本次 bug 的根源。 */
   const draftRequestedRef = useRef(false)
   useEffect(() => {
-    if (screen === 'copyPreview' && !draftRequestedRef.current) {
-      draftRequestedRef.current = true
-      void requestCopyDraft(copyMode === 'rewrite')
-    }
-    if (screen !== 'copyPreview') draftRequestedRef.current = false
-  }, [screen, copyMode])
+    if (progressScreen !== 'copyPreview') return
+    if (draftRequestedRef.current) return
+    if (copyDraft.trim() !== '') return   /* 已有草案（快照恢复/上次取回）→ 不重复索取 */
+    draftRequestedRef.current = true
+    void requestCopyDraft(copyMode === 'rewrite')
+  }, [progressScreen, copyMode, copyDraft])
 
   const dispatchPoster = async (): Promise<void> => {
     if (posterLoading) return
@@ -669,7 +721,7 @@ export function ReplicationWizard(props: {
         const statusNow = typeof k('status') === 'string' ? String(k('status')) : ''
         if (stageNow === '生成' && statusNow === 'start') {
           setResultNote('引擎仍在生成中，已自动切回进度视图…')
-          setScreen('generating')
+          goNext('generating')
           return
         }
         const d = k('deliverable')
@@ -751,9 +803,9 @@ export function ReplicationWizard(props: {
             setProg(p => ({ ...p, pct: 100 }))
             if (screen === 'analyzing') {
               setResultNote('任务清单已全部完成（左侧对话可查看明细）。')
-              setScreen('analyzeResult')
+              goNext('analyzeResult')
             } else {
-              setScreen('result')
+              goNext('result')
             }
             return
           }
@@ -779,7 +831,7 @@ export function ReplicationWizard(props: {
           window.clearInterval(tick)
           window.clearInterval(poll)
           setResultNote(typeof w.detail === 'string' && w.detail !== '' ? w.detail : '抓取或拆解失败（详见左侧对话）')
-          setScreen('analyzeFailed')
+          goNext('analyzeFailed')
           return
         }
         if (w.status === 'done') {
@@ -797,7 +849,7 @@ export function ReplicationWizard(props: {
           setProg(p => ({ ...p, pct: 100 }))
           if (screen === 'analyzing') {
             setResultNote(typeof w.detail === 'string' ? w.detail : '')
-            setScreen('analyzeResult')
+            goNext('analyzeResult')
           } else {
             /* O175 v16：交付即带上模型回传的成片/原片路径（结果页播放器用）。 */
             setGenerating(false)
@@ -807,7 +859,7 @@ export function ReplicationWizard(props: {
             if (typeof svv === 'string' && svv !== '') setSourceVideo(svv)
             /* O175 v22：**成功跑完**才置完成戳（唯一持久化触发点）。 */
             setCompletedAt(new Date().toISOString())
-            setScreen('result')
+            goNext('result')
           }
           return
         }
@@ -857,7 +909,7 @@ export function ReplicationWizard(props: {
          * 目录里 mtime 最新的那个文件——**可能是别的会话的**。于是：
          *   用户在开始页点模板 → 新会话没有任何任务 →
          *   但上一分钟刚跑过复刻的会话文件还「新鲜」→ 被当成自己的 →
-         *   setScreen('generating') → 右栏显示「正在剪辑 38%」。
+         *   goNext('generating') → 右栏显示「正在剪辑 38%」。
          * 这正是 v7 早就修掉的坑（见下方 v7 注释），我重复踩了一次。
          *
          * 现在只认**精确命中本会话**（v7 语义）：
@@ -873,7 +925,7 @@ export function ReplicationWizard(props: {
         /* O175 v7：只有「进行中」的工作流才续显加载态——done/blocked 不跳
          *（用户实测：别的会话的失败/完成态让新会话啥也没干就"正在拆解"）。 */
         if (w.template !== '视频复刻' || w.status === 'done' || w.status === 'blocked') return
-        setScreen(w.stage === '拆解' ? 'analyzing' : 'generating')
+        goNext(w.stage === '拆解' ? 'analyzing' : 'generating')
       } catch { /* 静默 */ }
     })()
   }, [sessionId])
@@ -945,6 +997,9 @@ export function ReplicationWizard(props: {
   order.push('specs', 'generating', 'result')
   const stepIdx = order.indexOf(screen)
   const stepLabel = stepIdx >= 0 ? `第 ${stepIdx + 1} 步 · 共 ${order.length} 步` : ''
+  /* O175m：当前是否处于「回看态」——眼前屏 ≠ 真实进度屏。
+   * 用于顶部「查看中 · 回到第 N 步」提示，让用户随时知道自己没在进度上。 */
+  const isLookingBack = screen !== progressScreen
 
   const setChange = (key: 'product' | 'character' | 'scene' | 'copy', on: boolean): void => {
     setChanges(c => ({ ...c, [key]: on }))
@@ -1080,11 +1135,11 @@ export function ReplicationWizard(props: {
     /* 用 indexOf（去重后唯一）而不是 lastIndexOf —— 后者在多步回退后
      * 会落到"最后一个同名项"，导致 navIdx-1 仍是同一屏幕（点上一步无反应）。 */
     const prev = navIdx > 0 ? navSeq[navIdx - 1] : undefined
-    if (prev !== undefined) setScreen(prev)
+    if (prev !== undefined) goLook(prev)
   }
   const goForward = (): void => {
     const next = navIdx >= 0 && navIdx < navSeq.length - 1 ? navSeq[navIdx + 1] : undefined
-    if (next !== undefined) setScreen(next)
+    if (next !== undefined) goLook(next)
   }
   const shell = (children: ReactNode): ReactNode => (
     <div className={css.wizShell}>
@@ -1114,6 +1169,21 @@ export function ReplicationWizard(props: {
           </button>
         </span>
         <span className={css.wizStepLabel}>{stepLabel}</span>
+        {/* O175m：回看态显式标识 + 一键回到真实进度。
+         * 用户回看历史步骤时，这里提示「正在查看」并给出回路——避免他误以为
+         * 流程被拨回、或忘了自己在看旧页。 */}
+        {isLookingBack
+          ? (
+            <button
+              type="button"
+              className={css.wizLookBackChip}
+              onClick={() => goLook(progressScreen)}
+              title={`回到当前进度（${SCREEN_LABELS[progressScreen] ?? '当前步骤'}）`}
+            >
+              查看中 · 回到第 {order.indexOf(progressScreen) + 1} 步
+            </button>
+          )
+          : null}
         <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button>
       </div>
       {/* ⭐O175k（1130 用户拍板）：顶部进度条 + 底部步骤 chip **合并成一个分步圆点条**。
@@ -1135,7 +1205,7 @@ export function ReplicationWizard(props: {
               key={`${s}-${i}`}
               type="button"
               className={`${css.wizStepDot} ${done ? css.wizStepDotDone : ''} ${active ? css.wizStepDotOn : ''}`}
-              onClick={() => setScreen(s)}
+              onClick={() => goLook(s)}
               title={SCREEN_LABELS[s] ?? '其他步骤'}
               aria-label={`${SCREEN_LABELS[s] ?? '其他步骤'}${active ? '（当前）' : ''}`}
               aria-current={active ? 'step' : undefined}
@@ -1198,7 +1268,7 @@ export function ReplicationWizard(props: {
           </>
         )}
         <div className={css.wizActions}>
-          {primaryBtn('下一步', nextDisabled, () => { dispatchTimeRef.current = Date.now() - 5000; dispatchAnalyze(); setScreen('analyzing') })}
+          {primaryBtn('下一步', nextDisabled, () => { dispatchTimeRef.current = Date.now() - 5000; dispatchAnalyze(); goNext('analyzing') })}
         </div>
       </>,
     )
@@ -1213,7 +1283,7 @@ export function ReplicationWizard(props: {
         <div className={css.wizLoadingStage}>{prog.text}（进度可在左侧对话查看实时执行）</div>
         {stalled !== null
           ? (
-            <button type="button" className={css.wizBtn} onClick={() => { if (analyzing) { setResultNote('拆解已在左侧对话完成（引擎已结束）。'); setScreen('analyzeResult') } else { setScreen('result') } }}>
+            <button type="button" className={css.wizBtn} onClick={() => { if (analyzing) { setResultNote('拆解已在左侧对话完成（引擎已结束）。'); goNext('analyzeResult') } else { goNext('result') } }}>
               {/* O175 v8：文案按真实成因区分——idle=回合确实已结束；timeout=45s
                * 从未见引擎运行（派发可能丢失），保持疑问式诚实标注。 */}
               {stalled === 'idle' ? '引擎已结束？进入下一步 →' : '引擎可能未启动？进入下一步 →'}
@@ -1222,7 +1292,7 @@ export function ReplicationWizard(props: {
           : null}
         {!analyzing
           ? (
-            <button type="button" className={css.wizDemoLink} onClick={() => { setResultNote('演示预览：以下为结果页版式，真实成片以左侧对话交付为准。'); setScreen('result') }}>
+            <button type="button" className={css.wizDemoLink} onClick={() => { setResultNote('演示预览：以下为结果页版式，真实成片以左侧对话交付为准。'); goNext('result') }}>
               预览结果页（演示）
             </button>
           )
@@ -1243,7 +1313,7 @@ export function ReplicationWizard(props: {
         </div>
         <div className={css.wizActions}>
           {ghostBtn('改为上传视频文件', () => { setSourceMode('upload'); setScreen('upload') })}
-          {primaryBtn('重试拆解', false, () => { dispatchedRef.current = null; dispatchAnalyze(); setScreen('analyzing') })}
+          {primaryBtn('重试拆解', false, () => { dispatchedRef.current = null; dispatchAnalyze(); goNext('analyzing') })}
         </div>
       </>,
     )
@@ -1263,7 +1333,7 @@ export function ReplicationWizard(props: {
           <span className={css.wizStatChip}>钩子 ✓</span>
         </div>
         <div className={css.wizActions}>
-          {primaryBtn('下一步', false, () => setScreen('select'))}
+          {primaryBtn('下一步', false, () => goNext('select'))}
         </div>
       </>,
     )
@@ -1291,8 +1361,8 @@ export function ReplicationWizard(props: {
           {item('copy', '文案与声音', '保留原片文案，或按结构重写')}
         </div>
         <div className={css.wizActions}>
-          {ghostBtn('全不选，保持原片', () => { setChanges({ product: false, character: false, scene: false, copy: false }); setScreen('specs') })}
-          {primaryBtn('下一步', false, () => setScreen(firstSubAfterSelect()))}
+          {ghostBtn('全不选，保持原片', () => { setChanges({ product: false, character: false, scene: false, copy: false }); goNext('specs') })}
+          {primaryBtn('下一步', false, () => goNext(firstSubAfterSelect()))}
         </div>
       </>,
     )
@@ -1310,8 +1380,8 @@ export function ReplicationWizard(props: {
         {dropZone('添加产品照片', 'JPG / PNG，最多 9 张', 'image/*', true, (files) => { void pickImages('product', files) })}
         {imageRows(productImgs, i => setProductImgs(productImgs.filter((_, idx) => idx !== i)))}
         <div className={css.wizActions}>
-          {ghostBtn('跳过', () => setScreen(nextAfter('product')))}
-          {primaryBtn('下一步', false, () => setScreen(nextAfter('product')))}
+          {ghostBtn('跳过', () => goNext(nextAfter('product')))}
+          {primaryBtn('下一步', false, () => goNext(nextAfter('product')))}
         </div>
       </>,
     )
@@ -1325,8 +1395,8 @@ export function ReplicationWizard(props: {
         {dropZone('添加人物照片', 'JPG / PNG，最多 3 张', 'image/*', true, (files) => { void pickImages('character', files) })}
         {imageRows(characterImgs, i => setCharacterImgs(characterImgs.filter((_, idx) => idx !== i)))}
         <div className={css.wizActions}>
-          {ghostBtn('跳过', () => setScreen(nextAfter('character')))}
-          {primaryBtn('下一步', false, () => setScreen(nextAfter('character')))}
+          {ghostBtn('跳过', () => goNext(nextAfter('character')))}
+          {primaryBtn('下一步', false, () => goNext(nextAfter('character')))}
         </div>
       </>,
     )
@@ -1340,8 +1410,8 @@ export function ReplicationWizard(props: {
         {dropZone('添加场景图片', 'JPG / PNG，最多 3 张', 'image/*', true, (files) => { void pickImages('scene', files) })}
         {imageRows(sceneImgs, i => setSceneImgs(sceneImgs.filter((_, idx) => idx !== i)))}
         <div className={css.wizActions}>
-          {ghostBtn('跳过', () => setScreen(nextAfter('scene')))}
-          {primaryBtn('下一步', false, () => setScreen(nextAfter('scene')))}
+          {ghostBtn('跳过', () => goNext(nextAfter('scene')))}
+          {primaryBtn('下一步', false, () => goNext(nextAfter('scene')))}
         </div>
       </>,
     )
@@ -1395,7 +1465,7 @@ export function ReplicationWizard(props: {
           )
           : null}
         <div className={css.wizActions}>
-          {primaryBtn('下一步', voiceMode === 'asset' && voiceAsset === null, () => setScreen(nextAfter('copyVoice')))}
+          {primaryBtn('下一步', voiceMode === 'asset' && voiceAsset === null, () => goNext(nextAfter('copyVoice')))}
         </div>
       </>,
     )
@@ -1424,7 +1494,7 @@ export function ReplicationWizard(props: {
         {copyDraftLoading ? <div className={css.wizSub}>正在起草…（不生成任何画面）</div> : null}
         <div className={css.wizActions}>
           {ghostBtn('让 AI 重写一版', () => { void requestCopyDraft(true) })}
-          {primaryBtn('确认，开始生成', copyDraft.trim() === '' || copyDraftLoading, () => setScreen('specs'))}
+          {primaryBtn('确认，开始生成', copyDraft.trim() === '' || copyDraftLoading, () => goNext('specs'))}
         </div>
       </>,
     )
@@ -1452,7 +1522,7 @@ export function ReplicationWizard(props: {
           ))}
         </div>
         <div className={css.wizActions}>
-          {primaryBtn('开始生成', false, () => { setGenerating(true); dispatchGenerate(); setScreen('generating') })}
+          {primaryBtn('开始生成', false, () => { setGenerating(true); dispatchGenerate(); goNext('generating') })}
         </div>
       </>,
     )

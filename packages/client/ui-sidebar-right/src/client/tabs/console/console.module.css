@@ -877,6 +877,20 @@
   cursor: pointer;
 }
 .wizClassicBtn:hover { color: var(--dsw-alias-text-primary, #1f1f1f); }
+/* O175m：回看态提示 chip（「查看中 · 回到第 8 步」）——可点击直接回到真实进度。
+ * 用户回看历史步骤时会出现，提醒他当前不在进度上，并给一键回路。 */
+.wizLookBackChip {
+  border: none;
+  background: rgba(127, 127, 127, 0.12);
+  color: #5b6167;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  flex: none;
+  white-space: nowrap;
+}
+.wizLookBackChip:hover { background: rgba(127, 127, 127, 0.2); color: #1f1f1f; }
 
 /* O175 v21：回退导航（用户令「模板是可回退的，可以继续回退查看每一页」）。
    回退按钮贴步骤标签左侧；历史页 chip 行贴底部，点击直接跳转（不重跑任务）。 */
