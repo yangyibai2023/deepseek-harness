@@ -849,33 +849,30 @@ export function ReplicationWizard(props: {
       /* 有快照 → 以快照为准，本探测不接管 screen。 */
       if (snapshotRestoredRef.current) return
       try {
-        /* O175d（1130 用户截图「左侧在跑、右侧退回第 1 步」）：原先只按 UI
-         * sessionId **精确**探测，而 `workflow_stage` 工具拿不到 UI 会话 id，
-         * 只能写 `default.json`（实测目录里只有它，没有 session-<UI id>.json）
-         * → 永远读不到 → 不续显 → 叠加「未完成即清 draft」= 退回首屏。
+        /* ⭐O175l（1130 用户实测「我在开始页面点击模板，还没用呢，右侧就显示
+         * 『正在剪辑』」）——**这是 O175d 那次修复引入的回归，必须记下来**：
          *
-         * 修法（与 v15 同构，两层语义分开）：
-         *   ①先精确命中（多会话并行时最准）；
-         *   ②未命中再带 `?latest=1`，但**必须过新鲜度窗**（2 分钟）——
-         *     防止 v7 之前那种「别的会话的旧 done/失败态污染新会话」（B2 事故）。
-         * 只认「非终态 + 新鲜」，两者缺一不可。 */
-        let w: WfStateResponse | null = null
+         * O175d 时我为了解决「右侧读不到状态」，给这个探测加了
+         * 「精确未命中 → 回退 ?latest=1（2 分钟新鲜度窗）」。但 latest 取的是
+         * 目录里 mtime 最新的那个文件——**可能是别的会话的**。于是：
+         *   用户在开始页点模板 → 新会话没有任何任务 →
+         *   但上一分钟刚跑过复刻的会话文件还「新鲜」→ 被当成自己的 →
+         *   setScreen('generating') → 右栏显示「正在剪辑 38%」。
+         * 这正是 v7 早就修掉的坑（见下方 v7 注释），我重复踩了一次。
+         *
+         * 现在只认**精确命中本会话**（v7 语义）：
+         *   · 跨会话污染在源头消除，新会话永远是干净的 upload 首屏；
+         *   · O175d 的真实根因（current-session.json 写读不同源，导致工具只能
+         *     写 default.json）已在宿主侧修好——实测能写出
+         *     `session-<UI id>.json`，所以精确命中已经可靠，不再需要 latest 兜底。
+         * ⛔不要再把 latest 兜底加回来。要解决"读不到"，去修写入端（让文件
+         *   落到正确的会话名下），而不是放宽读取端（那必然污染新会话）。 */
         const exactRes = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
         const exactRaw = (await exactRes.json()) as WfStateResponse
-        const exact = exactRaw.workflow ?? (exactRaw as WfStateResponse)
-        if (exact.template === '视频复刻') {
-          w = exact
-        } else {
-          const latestRes = await fetch('/hl/workflow-state?latest=1')
-          const latestRaw = (await latestRes.json()) as WfStateResponse
-          const latest = latestRaw.workflow ?? (latestRaw as WfStateResponse)
-          const at = Date.parse(latestRaw.updated_at ?? (latest as WfStateResponse).updated_at ?? '')
-          const fresh = Number.isFinite(at) && Date.now() - at < 120_000
-          if (latest.template === '视频复刻' && fresh) w = latest
-        }
+        const w: WfStateResponse = exactRaw.workflow ?? (exactRaw as WfStateResponse)
         /* O175 v7：只有「进行中」的工作流才续显加载态——done/blocked 不跳
          *（用户实测：别的会话的失败/完成态让新会话啥也没干就"正在拆解"）。 */
-        if (w === null || w.template !== '视频复刻' || w.status === 'done' || w.status === 'blocked') return
+        if (w.template !== '视频复刻' || w.status === 'done' || w.status === 'blocked') return
         setScreen(w.stage === '拆解' ? 'analyzing' : 'generating')
       } catch { /* 静默 */ }
     })()
