@@ -949,18 +949,57 @@
   cursor: default;
 }
 
-.wizStepBar {
-  height: 4px;
+/* O175k（1130 用户拍板）：进度条与底部步骤 chip 合并为「分步圆点条」。
+ * 一根细轨道 + N 个可点圆点——既显示进度，又能点击直达任意已完成步骤。
+ * 三态：未到达（浅灰小点）/ 已完成（深色实心）/ 当前（放大+外环）。
+ * ⛔不要恢复旧的 .wizStepBar（单条百分比填充）+ .wizHistoryRow（第二排 chip）：
+ *   前者不可点、后者是访问流水（回退几次就重复一堆），二者职责已合并到这里。 */
+.wizStepDots {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 18px;
+  margin: 2px 0 4px;
+  padding: 0 1px;
+}
+/* 轨道：贯穿整行的细横线，让圆点读起来是"一条进度条"而非散落的点 */
+.wizStepDots::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
   border-radius: 999px;
   background: rgba(127, 127, 127, 0.14);
-  overflow: hidden;
 }
-.wizStepBar > div {
-  height: 100%;
+.wizStepDot {
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: none;
   border-radius: 999px;
-  background: #111;
-  transition: width 0.4s ease;
+  background: rgba(127, 127, 127, 0.28);
+  cursor: pointer;
+  transition: width 0.2s ease, height 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
+.wizStepDot:hover { background: rgba(127, 127, 127, 0.55); }
+/* 已完成：深色实心 */
+.wizStepDotDone { background: #111; }
+.wizStepDotDone:hover { background: #333; }
+/* 当前：放大 + 深色 + 外环（一眼定位"我现在在哪一步"） */
+.wizStepDotOn {
+  width: 12px;
+  height: 12px;
+  background: #111;
+  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.14);
+}
+.wizStepDotOn:hover { background: #111; }
 
 .wizTitle {
   font-size: 22px;

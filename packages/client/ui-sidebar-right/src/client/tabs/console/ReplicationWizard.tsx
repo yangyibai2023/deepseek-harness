@@ -1052,11 +1052,36 @@ export function ReplicationWizard(props: {
    * - 回到较早页后若修改内容，后续页仍在内存里，继续「下一步」即可复查。
    * 完成后（completedAt 有值）整套页序都保留，可任意来回查看——这正是
    * 用户要的「操作完成后可以继续回退查看每一页」。 */
-  const navSeq: Screen[] = visited.filter((s): s is Screen => s !== 'analyzing' && s !== 'generating')
-  const navIdx = navSeq.lastIndexOf(screen)
+  /* ⭐O175k（1130 用户实测两个 bug）：
+   *
+   * 【Bug A】底部出现十几颗重复 chip（copyVoice/copyPreview 各 5+ 次）——
+   *   因为 navSeq 直接用了 visited（**访问流水**），用户回退几次就累积几条。
+   *   用户原话：「最下方『下一步』下面这些标签是干什么的？这些根本不需要啊。」
+   *
+   * 【Bug B】点 ‹ 上一步**没反应** ——
+   *   visited = [..., copyVoice, copyPreview, copyVoice, copyPreview, copyVoice]
+   *   当前 screen=copyVoice 时 lastIndexOf('copyVoice') 指向**最后一个**，
+   *   navIdx-1 也是 copyVoice → setScreen 同值 = 视觉上毫无变化。
+   *
+   * 修法：navSeq 改成**去重后的步骤序列**（按向导 order 排序），
+   *   让「上一步/下一步」与底部步骤条都基于真实步序，而不是流水账。
+   *   ⛔不要改回直接用 visited——那是历史记录，不是导航序列。 */
+  const navSeq: Screen[] = (() => {
+    const seen = new Set<Screen>()
+    for (const s of visited) {
+      if (s === 'analyzing' || s === 'generating') continue
+      seen.add(s)
+    }
+    const ordered = order.filter((s) => seen.has(s))
+    const extra = [...seen].filter((s) => !order.includes(s))
+    return [...ordered, ...extra]
+  })()
+  const navIdx = navSeq.indexOf(screen)
   const canGoBack = navIdx > 0
   const canGoForward = navIdx >= 0 && navIdx < navSeq.length - 1
   const goBack = (): void => {
+    /* 用 indexOf（去重后唯一）而不是 lastIndexOf —— 后者在多步回退后
+     * 会落到"最后一个同名项"，导致 navIdx-1 仍是同一屏幕（点上一步无反应）。 */
     const prev = navIdx > 0 ? navSeq[navIdx - 1] : undefined
     if (prev !== undefined) setScreen(prev)
   }
@@ -1094,26 +1119,34 @@ export function ReplicationWizard(props: {
         <span className={css.wizStepLabel}>{stepLabel}</span>
         <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button>
       </div>
-      <div className={css.wizStepBar}><div style={{ width: `${stepIdx >= 0 ? Math.round(((stepIdx + 1) / order.length) * 100) : 0}%` }} /></div>
+      {/* ⭐O175k（1130 用户拍板）：顶部进度条 + 底部步骤 chip **合并成一个分步圆点条**。
+       * 用户原话：「最下方『下一步』下面这些标签是干什么的？这些根本不需要啊。
+       * 或者是你把它和上面的进度条（就是那个『第 8 步共 12 步』的进度条）
+       * 合成一个，每一步是一个圆环，是不是也可以？」
+       *
+       * 现在：一根细轨道 + N 个可点圆点，一物三用——
+       *   · 已完成的点=实心深色；当前=放大+外环；未到达=浅灰；
+       *   · 点任意点直达该步（替代原底部 chip 的跳转能力）；
+       *   · 视觉上就是进度条，不再有第二排重复标签。
+       * ⛔不要恢复底部 wizHistoryRow —— 那是"访问流水"，回退几次就重复一堆。 */}
+      <div className={css.wizStepDots} role="group" aria-label="步骤进度">
+        {navSeq.map((s, i) => {
+          const done = i < navIdx
+          const active = i === navIdx
+          return (
+            <button
+              key={`${s}-${i}`}
+              type="button"
+              className={`${css.wizStepDot} ${done ? css.wizStepDotDone : ''} ${active ? css.wizStepDotOn : ''}`}
+              onClick={() => setScreen(s)}
+              title={SCREEN_LABELS[s] ?? '其他步骤'}
+              aria-label={`${SCREEN_LABELS[s] ?? '其他步骤'}${active ? '（当前）' : ''}`}
+              aria-current={active ? 'step' : undefined}
+            />
+          )
+        })}
+      </div>
       {children}
-      {/* v22：页序面包屑（当前页高亮，点任意页直达）——与箭头同源（visited） */}
-      {navSeq.length > 1
-        ? (
-          <div className={css.wizHistoryRow}>
-            {navSeq.map((s, i) => (
-              <button
-                key={`${s}-${i}`}
-                type="button"
-                className={`${css.wizHistoryChip} ${s === screen ? css.wizHistoryChipOn : ''}`}
-                onClick={() => setScreen(s)}
-                title={SCREEN_LABELS[s] ?? '其他步骤'}
-              >
-                {SCREEN_LABELS[s] ?? '其他步骤'}
-              </button>
-            ))}
-          </div>
-        )
-        : null}
     </div>
   )
 
