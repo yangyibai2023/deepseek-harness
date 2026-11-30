@@ -16,6 +16,30 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { schemaForTemplate, type TemplateSchema } from './templateSchemas.ts'
 import { VIDEO_REPLICATION_SCHEMA } from './schema.ts'
 import { ReplicationWizard } from './ReplicationWizard.tsx'
+/* ⭐⭐O175ay：**模板 Agent 向导注册表**。
+ *
+ * 加第 N 个模板向导只做两件事：
+ *   ① 在这里加一行 `<agentId> → 组件`
+ *   ② 入口处派发 `hl:open-agent-console { agent: '<agentId>' }`
+ * 分发逻辑不用改（ConsoleBody 按 agentId 查这张表）。
+ *
+ * 组件契约（三条都必需，见 wizardKit.tsx 文档）：
+ *   · 接收 `{ sessionId, onExit, todos }`
+ *   · 用 `<WizardShell>` 渲染（自带箭头+圆点条，8 模板共用一套交互）
+ *   · 失败文案走 wizardKit 的 `userFacingFailureMessage` / `safeNote`
+ *
+ * ⛔ 禁止在 ConsoleBody 里写 `if (agentId === 'xxx')` 分支——一律走表。 */
+import { PosterWizard } from './PosterWizard.tsx'
+
+const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
+  replication: ReplicationWizard,
+  /* O175az（第 2 个模板 Agent 打样）：海报图片。
+   * ⚠️ 已登记但**入口尚未切换到它**——Hero 卡仍走模板工作台（旧路径）。
+   * 切换入口 = 在 HeroCategoryDock 里对海报卡派发
+   *   hl:open-agent-console { agent: 'poster' } + hl-console-mode='agent'
+   * 单独一行改动即可，等向导真机验证通过后再开。 */
+  poster: PosterWizard,
+}
 import css from './console.module.css'
 
 export interface ConsoleBodyProps extends PropsRuntime<'sidebar.right.pane.tab'> {}
@@ -178,6 +202,22 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     const onClear = (): void => {
       setTemplateSchema(null)
       setModuleConsole(null)
+      /* ⭐⭐O175az 关键修复（1201 真机实测「第一次点海报卡打开的却是复刻向导」）：
+       *
+       * 竞态：入口代码是「写 localStorage('hl-agent-console') → 派发
+       * hl:open-agent-console → 派发 hl:open-console」三连，同一个 tick 内完成。
+       * 但 ConsoleBody 可能是**刚挂载**的（右侧 tab 是异步开的），
+       * `hl:open-agent-console` 监听器还没注册 → **事件丢失** → agentId 停在旧值。
+       * 用户看到的就是「第一次点海报，出来复刻向导；关掉再点，才对」。
+       *
+       * 修法：`hl:open-console` 是**最后派发**的那个事件（且它能确保面板打开），
+       * 在这里再读一次 localStorage，把 agentId 补回来。localStorage 是
+       * 入口侧的权威写入点，事件只是加速通知——两条路径都要能取到值。
+       * ⛔ 不要改成「只在事件里读」——事件会丢，localStorage 不会。 */
+      try {
+        const saved = localStorage.getItem('hl-agent-console')
+        if (saved !== null && saved !== '') setAgentId(saved)
+      } catch { /* 非致命 */ }
       try {
         sessionStorage.removeItem('hl-template-console')
         sessionStorage.removeItem('hl-module-console')
@@ -205,7 +245,9 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
      * 的场景（实测控制台回落成复刻面板）。 */
     const onModeChange = (e: Event): void => {
       const mode = (e as CustomEvent<{ mode?: unknown }>).detail?.mode
-      if (mode === 'replication') { onClear(); return }
+      /* ⭐O175ay：agent 模式等同于「进入某个模板 Agent 的向导」——
+       * 与 replication 一样要收掉模块/模板残留（否则面板串台）。 */
+      if (mode === 'replication' || mode === 'agent') { onClear(); return }
       if (mode === 'module') {
         try {
           const parsed = JSON.parse(sessionStorage.getItem('hl-module-console') ?? 'null') as ModuleConsoleState | null
@@ -236,6 +278,38 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       window.removeEventListener('hl:open-module-console', onModuleOpen)
       window.removeEventListener('hl:mode-change', onModeChange)
     }
+  }, [])
+  /* ⭐⭐O175ay（1201 用户「每个模板都是 Agent」）：**向导选择机制**。
+   *
+   * ## 之前的结构问题
+   * `wizardOn && moduleConsole===null && templateSchema===null` 就渲染**唯一一个**
+   * `ReplicationWizard` —— 代码里根本没有「第 N 个模板的向导」这个概念。
+   * 加第二个模板 Agent 时无处可插（只能改这个条件，越改越乱）。
+   *
+   * ## 现在
+   * `agentId` 决定渲染哪个向导（注册在 `AGENT_WIZARDS` 表）。
+   * 默认 `'replication'` = 爆款复刻，**老行为零变化**（向后兼容）。
+   *
+   * ## 新模板接入两步
+   * 1. 入口处派发 `hl:open-agent-console` 且 `detail.agent = '<id>'`
+   * 2. 在 `AGENT_WIZARDS` 表里登记 `<id> → 组件`
+   * ⛔ 不要在这里加 `if (agentId === 'xxx')` 分支——一律走表，否则 8 个模板 8 处 if。
+   */
+  const [agentId, setAgentId] = useState<string>(() => {
+    try { return localStorage.getItem('hl-agent-console') ?? 'replication' } catch { return 'replication' }
+  })
+  useEffect(() => {
+    const onAgent = (e: Event): void => {
+      const id = (e as CustomEvent<{ agent?: unknown }>).detail?.agent
+      if (typeof id !== 'string' || id === '') return
+      setAgentId(id)
+      try { localStorage.setItem('hl-agent-console', id) } catch { /* 非致命 */ }
+      /* 切 agent 时收掉模块/模板态（否则会残留在新 agent 的面板上）。 */
+      setModuleConsole(null)
+      setTemplateSchema(null)
+    }
+    window.addEventListener('hl:open-agent-console', onAgent)
+    return () => { window.removeEventListener('hl:open-agent-console', onAgent) }
   }, [])
   /* O172（2026-11-29）：向导模式开关——复刻模式下默认渲染傻瓜式向导
    * （ReplicationWizard）；localStorage hl-replication-wizard='0' 或用户点
@@ -969,10 +1043,18 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       </div>
     )
   }
-  /* O172：复刻主路径优先渲染向导（模块/模板控制台分支已在上方 return，不受影响）。 */
+  /* O172：复刻主路径优先渲染向导（模块/模板控制台分支已在上方 return，不受影响）。
+   * ⭐O175ay：按 `agentId` 查表选向导——不再固定渲染 ReplicationWizard。
+   * 表里没有该 agentId 时**回落到复刻向导**（保护老会话的 hl-agent-console 脏值），
+   * 但会打一条 console.warn 便于排查「为什么打开的是复刻」。 */
   if (wizardOn && moduleConsole === null && templateSchema === null) {
+    const PickedWizard = AGENT_WIZARDS[agentId] ?? AGENT_WIZARDS.replication
+    if (PickedWizard === undefined) return null
+    if (AGENT_WIZARDS[agentId] === undefined && agentId !== 'replication') {
+      console.warn(`[ConsoleBody] 未知 agentId「${agentId}」→ 回落复刻向导`)
+    }
     return (
-      <ReplicationWizard
+      <PickedWizard
         sessionId={sessionId}
         onExit={() => enterWizard(false)}
         todos={wizTodos}

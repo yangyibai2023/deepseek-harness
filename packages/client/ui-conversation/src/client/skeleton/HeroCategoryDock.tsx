@@ -224,6 +224,25 @@ export function HeroCategoryCards({ category, compact = false }: {
       window.dispatchEvent(new CustomEvent('hl:open-console'))
       return
     }
+    /* ⭐O175az（1201）：**已接入 Agent 向导的模板**在这里登记。
+     *
+     * 与复刻同一条通道：先切 console-mode=agent（让右栏自动弹）+ 派发 agentId，
+     * 再派发 hl:open-console 触发打开。中间页不建会话、不切走（O172 用户铁律）。
+     *
+     * ⛔ 尚未接的模板**不要**加进来——它们继续走下方模板工作台（旧路径），
+     *    否则会从「表单」变成「没有对应向导」的空面板。
+     * 接入顺序建议：一个模板的向导真机验证通过后，才加一行。 */
+    const AGENT_READY: Record<string, string> = {
+      'yj-401-commercial-poster': 'poster',   // 海报图片（O175az 打样）
+    }
+    const agentId = AGENT_READY[String(item.id ?? '')]
+    if (agentId !== undefined) {
+      try { localStorage.setItem('hl-console-mode', 'agent') } catch { /* 非致命 */ }
+      window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
+      window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: agentId } }))
+      window.dispatchEvent(new CustomEvent('hl:open-console'))
+      return
+    }
     try {
       sessionStorage.setItem('hl-template-console', JSON.stringify({ id: item.id, template: item.name, skill: item.skill }))
     } catch { /* 非致命 */ }

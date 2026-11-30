@@ -234,8 +234,11 @@ export function apply(ctx: ClientContext): void {
      * 模式——'replication'（爆款复刻）与 'module'（视频创作一级页其余七模块）。
      * 二者共用同一套「新会话自动开创作台 / 鲜活期不自动关 / 空白会话登记」
      * 机制，判断统一走这里，禁止散落 `=== 'replication'` 字面量。 */
+    /* ⭐O175ay：加入 `'agent'`——模板 Agent 模式的统一开关。
+     * 以后再接第 2~8 个模板时，都用 `hl-console-mode='agent'` + 当前 agentId，
+     * 不再为每个模板加一个新 mode（否则白名单会无限增长）。 */
     const isStudioConsoleMode = (mode: string | null): boolean =>
-      mode === 'replication' || mode === 'module'
+      mode === 'replication' || mode === 'module' || mode === 'agent'
 
     let expandLoopRunning = false
     const openConsoleRetrying = (expand: boolean): void => {

@@ -12,7 +12,8 @@ export function useConsoleOpenState(): boolean {
   const [open, setOpen] = useState(() => {
     try {
       const mode = localStorage.getItem('hl-console-mode')
-      return mode === 'replication' || mode === 'module'
+      /* ⭐O175ay：agent = 模板 Agent 统一模式（第 2~8 个模板都用它）。 */
+      return mode === 'replication' || mode === 'module' || mode === 'agent'
     } catch { return false }
   })
   useEffect(() => {

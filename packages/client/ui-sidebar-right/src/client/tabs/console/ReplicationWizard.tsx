@@ -184,12 +184,22 @@ interface WizardTodo {
   activeForm?: string | undefined
 }
 
-export function ReplicationWizard(props: {
+/**
+ * ⭐O175az：**模板 Agent 向导的 props 契约**（所有模板向导必须同构）。
+ *
+ * 抽成导出类型的原因：`ConsoleBody` 的 `AGENT_WIZARDS` 表要求所有向导组件
+ * 签名一致。若每个模板各自写一份内联类型，`exactOptionalPropertyTypes`
+ * 会因 `todos?: T[]` vs `todos?: readonly T[]` 这类细微差异报不兼容
+ * （实测踩过）。统一引用本类型即可。
+ */
+export type TemplateWizardProps = {
   sessionId: string
   onExit: () => void
-  /** O175 v11（用户令「精准的进度对应」）：真实任务清单——进度数字逐项对应。 */
+  /** 真实任务清单——进度数字逐项对应（O175 v11）。 */
   todos?: readonly WizardTodo[] | undefined
-}): ReactNode {
+}
+
+export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const { sessionId, onExit, todos } = props
   /* 轮询/定时器闭包内读最新清单（不在依赖里重建 interval）。 */
   const todosRef = useRef<readonly WizardTodo[] | undefined>(undefined)
