@@ -292,7 +292,10 @@ export function AppFrame({
         useSessions={useSessions}
         usePanelInfo={usePanelInfo}
       />
-      <div className={css.sidebarCol}>
+      {/* O175 v19（1130 用户实测「打开右侧面板后左侧边栏会话记录滑不动」）：
+          左栏整列加标记——中间栈的全局滚轮接管层据此排除左栏子树，
+          否则鼠标停在左栏也会把滚轮转成中间栈 scrollTop。 */}
+      <div className={css.sidebarCol} data-hl-sidebar-left="">
         {sidebar}
       </div>
       <>

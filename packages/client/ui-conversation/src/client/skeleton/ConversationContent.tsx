@@ -186,19 +186,34 @@ export function ConversationContent(props: ConversationContentProps) {
        * data-sidebar-right-session 是右栏整个面板的根标记（含 tab 条与
        * 内容体，SidebarRight.tsx SidebarPanel）；右栏滚动容器原生自滚。 */
       if (event.target instanceof Element && event.target.closest('[data-sidebar-right-session]') !== null) return
+      /* O175 v19（1130 用户实测「打开右侧面板后，鼠标停在左侧边栏滚，只有中间在动、
+       * 左侧会话记录完全不动」）：**接管的前提是目标真的落在「无处可滚」的空白处**。
+       * 旧实现只在「目标在中间栈内」时才做滚动祖先检查；目标在栈外（左栏）就直接
+       * 把 deltaY 抢给中间栈——左栏自己的滚动容器永远收不到滚轮。
+       *
+       * 修法两层：
+       * ①**通用**：目标处在任何可滚动祖先内 → 一律不接管（与栈内同一判据），
+       *   左栏/右栏/任意面板都原生自滚；
+       * ②**显式**：左栏整列（data-hl-sidebar-left，AppFrame 标记）永不接管——
+       *   即使那一段恰好不可滚，也绝不该驱动中间栈折叠。
+       * 「接管」只保留给真正的空白背景，语义回到 O144 的初衷。 */
+      if (event.target instanceof Element && event.target.closest('[data-hl-sidebar-left]') !== null) return
+      if (event.target instanceof Node) {
+        let node: HTMLElement | null = event.target instanceof HTMLElement
+          ? event.target
+          : event.target.parentElement
+        while (node !== null && node !== document.body) {
+          const cs = getComputedStyle(node)
+          if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return
+          if (node === el) break
+          node = node.parentElement
+        }
+      }
       // O146：栈不可滚时**不接管**——否则滚轮会落到外层把 hero 滚成会话态
       // （实测：模板卡全消失、页面变聊天页）。
       if (el.scrollHeight <= el.clientHeight) return
       const target = event.target
-      if (target instanceof Node && el.contains(target)) {
-        let node: HTMLElement | null = target instanceof HTMLElement ? target : null
-        while (node !== null && node !== el) {
-          const cs = getComputedStyle(node)
-          if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return
-          node = node.parentElement
-        }
-        return
-      }
+      if (target instanceof Node && el.contains(target)) return
       /* O154（1129 用户：「滑到最上面之后再滑就不要有任何反应，一有反应就抖动」）：
        * **边界判断**——已经到顶还向下滚（deltaY<0）/ 到底还向上滚（deltaY>0）时
        * 直接吞掉事件、不写 scrollTop。此前无条件 `scrollTop += deltaY` 会在越界
