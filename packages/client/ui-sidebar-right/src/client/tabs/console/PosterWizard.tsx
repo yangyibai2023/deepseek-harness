@@ -215,6 +215,12 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   const [visited, setVisited] = useState<Screen[]>(['upload'])
   const [hydrated, setHydrated] = useState(false)
   const [busy, setBusy] = useState(false)
+  /* ⭐O175bj（1201 用户实测「点击生成没有进度」）：进度必须来自**真实状态机**，
+   * 不是界面自己编一个假进度条。轮询 `/hl/workflow-state`（精确 session），
+   * 读 agent 通过 `workflow_stage` 上报的 stage/status/detail。 */
+  const [wfStage, setWfStage] = useState('')
+  const [wfStatus, setWfStatus] = useState('')
+  const [wfDetail, setWfDetail] = useState('')
 
   /* ── 导航：真前进 vs 回看 ── */
   const goNext = (s: Screen): void => {
@@ -290,6 +296,43 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     } satisfies PosterSnapshot,
   }
   useWizardSnapshot(sessionId, snapshot, hydrated)
+
+  /* ══ 生成中的真实进度轮询（O175bj）══
+   *
+   * 只在 `generating` 屏轮询，5 秒一次（海报是单次生图，不需要 2.5 秒那么密）。
+   * 读的是 agent 通过 `workflow_stage` 上报的真实阶段——不编造百分比。
+   * 拿到 `status === 'done'` 时自动翻到结果页。 */
+  useEffect(() => {
+    if (screen !== 'generating' || sessionId === '') return
+    let alive = true
+    const tick = async (): Promise<void> => {
+      try {
+        const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
+        const j = (await res.json()) as {
+          workflow?: { template?: string; stage?: string; status?: string; detail?: string }
+          template?: string; stage?: string; status?: string; detail?: string
+        }
+        const w = j.workflow ?? j
+        if (!alive) return
+        if (typeof w.stage === 'string') setWfStage(w.stage)
+        if (typeof w.status === 'string') setWfStatus(w.status)
+        if (typeof w.detail === 'string') setWfDetail(w.detail)
+        if (w.status === 'done' && alive) {
+          window.clearInterval(poll)
+          goNext('result')
+        }
+        if (w.status === 'blocked' && alive) {
+          window.clearInterval(poll)
+          setBusy(false)
+          setFailureNote(userFacingFailureMessage('generate'))
+          goNext('failed')
+        }
+      } catch { /* 宿主未就绪：下一拍再试 */ }
+    }
+    void tick()
+    const poll = window.setInterval(() => { void tick() }, 5000)
+    return () => { alive = false; window.clearInterval(poll) }
+  }, [screen, sessionId])
 
   /* ══ 上传（与复刻同一条链路：uploadAsset → 拿到本机 path）══ */
   const pickImages = async (files: FileList): Promise<void> => {
@@ -424,7 +467,29 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       setBusy(false)
       setFailureNote(userFacingFailureMessage('generate'))
       goNext('failed')
+      return
     }
+    /* ⭐⭐⭐O175bj（1201 用户实测「点击生成没有进度，左侧也没有聊天」）：
+     *
+     * **只写 wizard-task 文件是不够的。**
+     *
+     * `/hl/wizard-task` 只是把任务文本**落成文件**，真正的注入发生在
+     * `heightlab-dispatch` 的 **agent pre-step 钩子**里——也就是说：
+     * **必须先有回合在跑，文件才会被消费**。
+     *
+     * 从首页点模板卡进来时，会话是空的、没有任何回合在跑 →
+     * 文件写完了却永远没人读 → 用户看到「正在生成海报」的空进度条，
+     * 左侧连一条消息都没有（这就是本次实测的现象）。
+     *
+     * 爆款复刻的 `sendTask` 早有这一步（`hl:send-template` 事件），
+     * 我写海报向导时漏掉了。补上：写完文件后**再派发一次对话**，
+     * 让引擎起一个回合，pre-step 才能读到任务文件。
+     *
+     * 下面这句是"人话"，只是触发通道用的占位——真正的任务参数全在文件里，
+     * 界面上不会出现提示词原文（合规红线：界面只显示这一句）。 */
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: '请按「海报图片」继续（任务参数已由右侧创作控制台下发）。' },
+    }))
   }
 
   /* ══ 界面 ══ */
@@ -768,7 +833,13 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSub}>核对一下，确认后开始生成。</div>
       <div className={css.wizSummary}>
         <div>产品：{productName !== '' ? productName : '（从产品图识别）'}</div>
-        <div>参考图：{String(productImgs.length)} 张</div>
+        {/* ⭐O175bj（1201 用户实测「我明明上传了参考图，他却说是 0」）：
+         * 这一行原来显示的是 **productImgs**（产品图）张数，而用户传的是
+         * **风格参考图**（styleRefs）——纯文案海报不传产品图，所以永远显示 0。
+         * 两件事必须分开说，否则用户以为自己传的图丢了。
+         * 而且产品图是 0 张时整行都不该出现（那是「不需要产品」的正常情况）。 */}
+        {useProduct === 'yes' ? <div>产品图：{String(productImgs.length)} 张</div> : null}
+        {styleRefs.length > 0 ? <div>风格参考图：{String(styleRefs.length)} 张</div> : null}
         <div>风格：{styleSummary}</div>
         <div>尺寸：{confirmedSizes.map(t => t.name).join('、')}{trioMode ? '（三画幅）' : ''}</div>
         <div>数量：每尺寸 {String(count)} 张，共 {String(confirmedSizes.length * count)} 张</div>
@@ -784,10 +855,29 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
 
   /* ── 生成中 ── */
   if (screen === 'generating') {
+    /* ⭐O175bj：进度来自**真实状态机**（agent 的 workflow_stage 上报），
+     * 不是界面自己编的假百分比。没收到任何状态时明确说「还没开始」，
+     * 而不是画一条假装在跑的进度条（1130 的老教训：编造进度比没有更糟）。 */
+    const stagePct: Record<string, number> = { 素材: 15, 方案确认: 30, 生成: 55, 质检: 80, 交付: 95, 完成: 100 }
+    const pct = stagePct[wfStage] ?? 0
+    const hasSignal = wfStage !== '' || wfStatus !== ''
     return shell(<>
       <div className={css.wizTitle}>正在生成海报</div>
-      <div className={css.wizSub}>左侧对话可以看到执行进度；生成完成后会自动到这里。</div>
-      <div className={css.wizLoadingBar}><span style={{ width: '60%' }} /></div>
+      <div className={css.wizSub}>
+        {hasSignal
+          ? `${wfStage !== '' ? wfStage : '执行中'}${wfStatus === 'start' ? ' · 进行中' : wfStatus === 'done' ? ' · 已完成' : ''}`
+          : '已经提交任务，正在等执行引擎接手…'}
+      </div>
+      {hasSignal ? <div className={css.wizLoadingBar}><span style={{ width: `${String(pct)}%` }} /></div> : null}
+      {wfDetail !== '' ? (
+        <div className={css.wizSummary} style={{ fontSize: 13 }}>{wfDetail}</div>
+      ) : null}
+      {!hasSignal ? (
+        <div className={css.wizSub} style={{ color: '#b45309' }}>
+          如果超过 1 分钟还没有进展，说明这个会话还没有开始执行任务——
+          可以在左侧输入框发一句话让它启动，或点下方「回到方案」重新提交。
+        </div>
+      ) : null}
       <div className={css.wizActions}>{ghostBtn('回到方案', () => goLook('specs'))}</div>
     </>)
   }
