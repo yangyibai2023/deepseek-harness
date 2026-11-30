@@ -109,6 +109,7 @@ const SCREEN_LABELS: Partial<Record<Screen, string>> = {
   copyPreview: '文案预览',
   specs: '画面与规格',
   result: '结果',
+  analyzeFailed: '拆解失败',
 }
 
 function formatSize(bytes: number): string {
@@ -397,9 +398,31 @@ export function ReplicationWizard(props: {
     setVisited(prev => (prev[prev.length - 1] === screen ? prev : [...prev, screen]))
   }, [hydrated, screen])
 
-  /* —— 任务派发（hl:send-template = 输入框自动发送通道，与经典 generate() 同链）—— */
-  const sendTask = (text: string): void => {
-    window.dispatchEvent(new CustomEvent('hl:send-template', { detail: { text } }))
+  /* —— 任务派发 ——
+   * O175 v27（1130 用户实测「怎么做着做着 APP 乱码了」——其实是提示词泄露）：
+   *
+   * v25 曾以为「改用输入框胶囊」就能藏住，**实测无效**：胶囊的 ref /
+   * clipboardText 就是 prompt 全文，发送时 `codec.serialize` 原样展开进
+   * user/message 正文——胶囊只隐藏**输入框**，消息气泡里照样是一大坨内部
+   * 指令（实测 hasStarRule=true、hasChipLabel=false）。
+   *
+   * 唯一能真正隐藏的通道是 **heightlab-dispatch 注入层**：
+   *   · 前端把任务全文 POST `/hl/wizard-task {session,label,prompt}` 落盘；
+   *   · 宿主 `agent/pre-step` 读文件 → 作为 `plugin:heightlab-dispatch`
+   *     消息注入（非 surface 事件 → 聊天界面不建节点，模型上下文照读）；
+   *   · 前端只发**一句人话**（label），用户看到的就是正常的一句话。
+   * 注入是一次性的（注入后删除，留 .last.json 供排查），所以每步都得写。 */
+  const sendTask = async (text: string, label: string): Promise<void> => {
+    try {
+      await fetch('/hl/wizard-task', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, label, prompt: text }),
+      })
+    } catch { /* 宿主不在线：仍发人话，模型会缺上下文——宁可显性失败也不要静默泄露 */ }
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: `请按「${label}」继续（任务参数已由右侧创作控制台下发）。` },
+    }))
   }
 
   const dispatchAnalyze = (): void => {
@@ -409,7 +432,7 @@ export function ReplicationWizard(props: {
       const url = extractedLink
       if (url === null) return
       dispatchedRef.current = 'analyze'
-      sendTask([
+      void sendTask([
         '【视频复刻 · 向导第一步：获取并拆解原片（链接模式）】',
         '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话，换了会话=进度永久丢失）',
         `[用户未下载视频，粘贴的是分享文案，原文：${linkUrl.trim()}]`,
@@ -421,12 +444,12 @@ export function ReplicationWizard(props: {
         '- 只做获取与拆解，不生成任何画面；改造参数由向导后续步骤下发',
         '- ⭐开工第一件事先调 workflow_stage（stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
         '- ⭐若抓取或拆解失败：按通道次序兜底；全部通道失败后必须调 workflow_stage（stage=拆解，status=blocked，detail=失败原因+需要用户提供什么），并在回复里明确告知用户「请上传视频文件或重新登录」——失败必须显性上报，禁止假装成功',
-      ].join('\n'))
+      ].join('\n'), '视频复刻 · 拆解原片（链接）')
       return
     }
     if (source?.path === undefined) return
     dispatchedRef.current = 'analyze'
-    sendTask([
+    void sendTask([
       '【视频复刻 · 向导第一步：拆解原片】',
       '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话）',
       `[用户上传了一个视频，本地路径：${source.path}]`,
@@ -435,7 +458,7 @@ export function ReplicationWizard(props: {
       '- 只做拆解，不生成任何画面；改造参数由向导后续步骤下发',
       '- ⭐开工第一件事先调 workflow_stage（stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
       '- ⭐若抓取或拆解失败：按通道次序兜底；全部通道失败后必须调 workflow_stage（stage=拆解，status=blocked，detail=失败原因+需要用户提供什么），并在回复里明确告知用户「请上传视频文件或重新登录」——失败必须显性上报，禁止假装成功',
-    ].join('\n'))
+    ].join('\n'), '视频复刻 · 拆解原片（上传）')
   }
 
   const dispatchGenerate = (): void => {
@@ -487,7 +510,7 @@ export function ReplicationWizard(props: {
       ...req,
       ...markers,
     ].join('\n')
-    sendTask(text)
+    void sendTask(text, '视频复刻 · 开始生成')
   }
 
   /* O175 v12：索取「改版文案草案」（只出文案不生成画面）。用户点「让 AI
@@ -498,13 +521,13 @@ export function ReplicationWizard(props: {
     setCopyDraftLoading(true)
     try {
       const detail = rewrite ? '请按原片结构重写一版' : '请输出本片原口播文案'
-      sendTask([
+      void sendTask([
         '【视频复刻 · 向导文案预览（只出文案，禁止生成任何画面）】',
         '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具',
         `- ${detail}：同节奏、同句数、同钩子位置；一句一行，不加解释、不加序号`,
         '- ⭐输出格式（必须严格）：先一行 `[文案草案]`，然后逐行给出最终要用的口播文案原文，最后一行 `[/文案草案]`',
         '- 该文案将作为本次复刻的唯一口播稿；用户确认后会随生成任务下发',
-      ].join('\n'))
+      ].join('\n'), rewrite ? '复刻 · 重写文案' : '复刻 · 读取原片文案')
     } finally {
       /* 草案由轮询读取（见下方 copyPreview 侦听）；此处只解除 loading 兜底 45s。 */
       window.setTimeout(() => setCopyDraftLoading(false), 45_000)
@@ -554,14 +577,14 @@ export function ReplicationWizard(props: {
     if (posterLoading) return
     setPosterLoading(true)
     setPosterNote('')
-    sendTask([
+    void sendTask([
       '【向导追加任务】为刚才的复刻成片生成标题与封面（结果会直接显示在右侧向导里）：',
       '- 依据成片内容拟 3 组「标题 + 封面描述」（标题 ≤20 字，带钩子）',
       '- 用 heightlab_image_generate 依每组封面描述生成 9:16 竖版封面图，**必须落盘**并记录绝对路径',
       '- ⭐交付硬令：调 workflow_stage（stage=交付，status=done）时必须回传 `poster_sets` 字段，格式：',
       '  poster_sets = [{"title":"标题文字","cover":"封面描述一句话","image":"封面图绝对路径"}]（3 组）',
       '- 漏传 poster_sets = 右侧向导拿不到封面（用户会看到「未回传」），此调用为硬性要求',
-    ].join('\n'))
+    ].join('\n'), '复刻 · 生成标题封面')
     /* 25s 兜底：模型若没按期回传，明确告知用户而不是无限转圈。 */
     window.setTimeout(() => {
       setPosterLoading(false)
@@ -578,6 +601,17 @@ export function ReplicationWizard(props: {
         const raw = (await res.json()) as Record<string, unknown>
         const w = (raw.workflow ?? raw) as Record<string, unknown>
         const k = (key: string): unknown => raw[key] ?? w[key]
+        /* O175 v25（1130 用户实测「左右进度不同步」的**自愈**）：
+         * 若结果页发现引擎其实还在跑（stage=生成 且 status=start），说明向导是
+         * 被中途的旧 done 骗进结果页的（v24 已堵住入口，但历史卡死态需要自愈）。
+         * 自动退回生成态继续跟随真实进度——**宁可回到"进行中"也不留在虚假的"完成了"**。 */
+        const stageNow = typeof k('stage') === 'string' ? String(k('stage')) : ''
+        const statusNow = typeof k('status') === 'string' ? String(k('status')) : ''
+        if (stageNow === '生成' && statusNow === 'start') {
+          setResultNote('引擎仍在生成中，已自动切回进度视图…')
+          setScreen('generating')
+          return
+        }
         const d = k('deliverable')
         if (typeof d === 'string' && d !== '') setDeliverable(d)
         const sv = k('source_video')
@@ -689,6 +723,15 @@ export function ReplicationWizard(props: {
           return
         }
         if (w.status === 'done') {
+          /* O175 v24（1130 真机全链实测严重虚报）：`status=done` **必须区分阶段**。
+           * 事故现场：拆解 done 之后用户点「开始生成」，模型刚说「现在进入生成阶段」、
+           * 对话显示「正在执行中 14 秒」，但向导已跳到第 7 步「完成了」——因为轮询
+           * 读到的仍是**拆解阶段**的 done（stage='拆解'），被当成全流程完成。
+           * 修：生成阶段（screen='generating'）只认 stage ∈ {交付, 完成} 的 done；
+           * 拆解 done 在生成语境下一律忽略（那是上一阶段的事实，不是本次完成）。 */
+          const stageOfDone = typeof w.stage === 'string' ? w.stage : ''
+          const deliverDone = stageOfDone === '交付' || stageOfDone === '完成'
+          if (screen === 'generating' && !deliverDone) return
           window.clearInterval(tick)
           window.clearInterval(poll)
           setProg(p => ({ ...p, pct: 100 }))
@@ -963,9 +1006,9 @@ export function ReplicationWizard(props: {
                 type="button"
                 className={`${css.wizHistoryChip} ${s === screen ? css.wizHistoryChipOn : ''}`}
                 onClick={() => setScreen(s)}
-                title={SCREEN_LABELS[s] ?? s}
+                title={SCREEN_LABELS[s] ?? '其他步骤'}
               >
-                {SCREEN_LABELS[s] ?? s}
+                {SCREEN_LABELS[s] ?? '其他步骤'}
               </button>
             ))}
           </div>
