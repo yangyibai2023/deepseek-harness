@@ -17,7 +17,7 @@
  *   引擎始终未运行 45s 兜底亮「引擎可能未启动？」——绝不无限卡死。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
 
@@ -45,13 +45,15 @@ interface VoiceAssetRow {
 
 /** O175 v22：向导快照 schema 版本（结构变更时 +1，老快照会被忽略而非错位渲染）。
  * v1→v2：**只持久化「完整跑完且成功」的会话**（用户明示：填了一半退出不该恢复）。 */
-const WIZ_SNAPSHOT_VERSION = 2
+const WIZ_SNAPSHOT_VERSION = 3
 
 /** O175 v21：按会话持久化的向导快照（落盘到 workflow-state/<session>.draft.json）。
- * v22：仅在**成功完成**时写入；`completedAt` 非空即代表这是一份"跑完的"记录。 */
+ * v29（1130 用户纠正）：每完成一步就写；`stepDone` 是「有真实产出」的判据。 */
 interface WizardSnapshot {
   v: number
   screen: Screen
+  /** O175 v29：至少一步真实跑完（引擎产出过结果）——恢复闸用它。 */
+  stepDone?: boolean
   /** O175 v22：成功完成时间（仅完成态快照有值；用于左栏标「已完成」）。 */
   completedAt?: string
   repMode: 'storyboard' | 'pixel'
@@ -271,15 +273,17 @@ export function ReplicationWizard(props: {
         const wiz = (j.draft ?? {}) as Record<string, unknown>
         const snap = wiz.hlWizard as WizardSnapshot | undefined
         if (!alive) return
-        /* O175 v22：只认**成功跑完**的快照（completedAt 必须有值）；版本不符、
-         * 或只是草稿态残留 → 一律当作无快照，从第 1 步开始。 */
+        /* O175 v29（1130 用户纠正）：恢复闸放宽为「**任一步跑完**」。
+         * 旧闸要求 `completedAt` 非空（=全链成功），导致「拆解已完成但还没
+         * 点生成」的快照恢复不了，用户每次测试都从第 1 步重来、白烧 token。
+         * 新闸：版本对 + 有 `stepDone` 标记（该步真实产出过结果）。
+         * ⚠️ 纯填表草稿（stepDone=false）仍不恢复——用户明确否决「填一半也存」。 */
         if (
           snap === undefined
           || snap.v !== WIZ_SNAPSHOT_VERSION
-          || typeof snap.completedAt !== 'string'
-          || snap.completedAt === ''
+          || snap.stepDone !== true
         ) { setHydrated(true); return }
-        setCompletedAt(snap.completedAt)
+        if (typeof snap.completedAt === 'string' && snap.completedAt !== '') setCompletedAt(snap.completedAt)
         /* 逐字段恢复；缺字段用默认值兜底（老快照部分字段缺失也能开）。 */
         if (typeof snap.screen === 'string') setScreen(snap.screen as Screen)
         if (snap.repMode === 'pixel' || snap.repMode === 'storyboard') setRepMode(snap.repMode)
@@ -322,22 +326,33 @@ export function ReplicationWizard(props: {
     return () => { alive = false }
   }, [sessionId])
 
-  /* ══ O175 v22：向导快照——**只在成功完成时**落盘 ═════════════════════════
-   * 用户明示（1130）：「我指的不是我填好东西的状态，是它一旦开始运行并且运行
-   * 结束、成功运行完毕的才算。比如说我填上链接，我退回去了，它还在，我不要
-   * 这个。」——所以**草稿态一律不写盘**（半填/半跑退出后本来就不该恢复）。
+  /* ══ O175 v29：向导快照——**每完成一步就落盘** ═════════════════════════════
+   * 用户 1130 纠正（推翻 v22 的理解）：「我表达的是：**哪怕它完成了一步也要
+   * 保存右侧的内容**。这样的话，我们测试的时候就会省点 token，不然每次都得
+   * 从头开始。」
    *
-   * 触发点：`completedAt !== null`（即已到结果页 / 全链成功）。
-   * 副作用：完成前若磁盘上有旧快照（早先的完成记录），**主动清掉**——避免
-   * 用户重新开一个同名会话时看到上一轮的陈旧结果。
-   * 完成后继续变更（回退改稿、重生成封面）会触发再次保存，保持最新。 */
+   * 语义（三档，必须分清 —— 用户否决的是「填了一半也存」）：
+   *   · **纯填表草稿**（还没派发、或派发了但该步没跑完）→ 不存；
+   *   · **某一步真实跑完**（拆解 done / 文案草案已取回 / 已到结果页）→ 存；
+   *   · 完成后继续改（回退改稿、重生成封面）→ 存，保持最新。
+   *
+   * 判据用「该步的执行结果是否已落盘」，不是「用户是否改过输入」：
+   * `stepDone` = 有没有走过 ≥1 个需要引擎产出结果的屏。 */
   const [completedAt, setCompletedAt] = useState<string | null>(null)
+  const stepDone = useMemo((): boolean => {
+    /* 这些屏代表「引擎已经产出过东西」= 一步真的跑完了。 */
+    const engineScreens: Screen[] = ['analyzeResult', 'analyzeFailed', 'copyPreview', 'result']
+    if (visited.some(s => engineScreens.includes(s))) return true
+    if (completedAt !== null) return true
+    /* 有真实产物（原片/成片/文案草案）同样算一步完成。 */
+    return deliverable !== null || sourceVideo !== null || copyDraft.trim() !== ''
+  }, [visited, completedAt, deliverable, sourceVideo, copyDraft])
   const saveTimerRef = useRef<number | null>(null)
   const lastSavedRef = useRef('')
   useEffect(() => {
     if (!hydrated) return   // 恢复完成前不保存，防止用初始默认值覆盖真实快照
-    /* 未完成 → 清掉本会话可能残留的旧完成快照（只在曾经写过时清一次）。 */
-    if (completedAt === null) {
+    /* 一步都没跑完（纯填表）→ 清掉旧快照，保持「草稿不落盘」的语义。 */
+    if (!stepDone) {
       if (lastSavedRef.current === '') return
       lastSavedRef.current = ''
       void fetch('/hl/console-draft', {
@@ -350,7 +365,9 @@ export function ReplicationWizard(props: {
     const snap: WizardSnapshot = {
       v: WIZ_SNAPSHOT_VERSION,
       screen,
-      completedAt,
+      stepDone,
+      /* 类型是 `string | undefined`；未完成时省略字段（而非写 null）。 */
+      ...(completedAt !== null ? { completedAt } : {}),
       repMode,
       sourceMode,
       linkUrl,
@@ -388,7 +405,7 @@ export function ReplicationWizard(props: {
       }).catch(() => { /* 宿主不可达：下次变更再试 */ })
     }, 800)
     return () => { if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current) }
-  }, [hydrated, sessionId, completedAt, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
+  }, [hydrated, sessionId, stepDone, completedAt, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
     characterImgs, sceneImgs, copyMode, voiceMode, voiceAsset, ratio, resolution, copyDraft,
     deliverable, sourceVideo, posterSets, resultNote, source, visited, prog, generating])
 
@@ -769,13 +786,33 @@ export function ReplicationWizard(props: {
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
-        /* O175 v6：响应形态兼容（裸内容或 workflow 包裹）。 */
-        const raw = (await res.json()) as WfStateResponse
-        const w = raw.workflow ?? (raw as WfStateResponse)
+        /* O175d（1130 用户截图「左侧在跑、右侧退回第 1 步」）：原先只按 UI
+         * sessionId **精确**探测，而 `workflow_stage` 工具拿不到 UI 会话 id，
+         * 只能写 `default.json`（实测目录里只有它，没有 session-<UI id>.json）
+         * → 永远读不到 → 不续显 → 叠加「未完成即清 draft」= 退回首屏。
+         *
+         * 修法（与 v15 同构，两层语义分开）：
+         *   ①先精确命中（多会话并行时最准）；
+         *   ②未命中再带 `?latest=1`，但**必须过新鲜度窗**（2 分钟）——
+         *     防止 v7 之前那种「别的会话的旧 done/失败态污染新会话」（B2 事故）。
+         * 只认「非终态 + 新鲜」，两者缺一不可。 */
+        let w: WfStateResponse | null = null
+        const exactRes = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
+        const exactRaw = (await exactRes.json()) as WfStateResponse
+        const exact = exactRaw.workflow ?? (exactRaw as WfStateResponse)
+        if (exact.template === '视频复刻') {
+          w = exact
+        } else {
+          const latestRes = await fetch('/hl/workflow-state?latest=1')
+          const latestRaw = (await latestRes.json()) as WfStateResponse
+          const latest = latestRaw.workflow ?? (latestRaw as WfStateResponse)
+          const at = Date.parse(latestRaw.updated_at ?? (latest as WfStateResponse).updated_at ?? '')
+          const fresh = Number.isFinite(at) && Date.now() - at < 120_000
+          if (latest.template === '视频复刻' && fresh) w = latest
+        }
         /* O175 v7：只有「进行中」的工作流才续显加载态——done/blocked 不跳
          *（用户实测：别的会话的失败/完成态让新会话啥也没干就"正在拆解"）。 */
-        if (w.template !== '视频复刻' || w.status === 'done' || w.status === 'blocked') return
+        if (w === null || w.template !== '视频复刻' || w.status === 'done' || w.status === 'blocked') return
         setScreen(w.stage === '拆解' ? 'analyzing' : 'generating')
       } catch { /* 静默 */ }
     })()
