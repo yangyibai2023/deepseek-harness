@@ -27,7 +27,7 @@ import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 type Screen =
   | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
   | 'product' | 'character' | 'scene' | 'copyVoice'
-  | 'copyPreview' | 'specs' | 'generating' | 'result' | 'analyzeFailed'
+  | 'copyPreview' | 'specs' | 'generating' | 'result' | 'cover' | 'analyzeFailed'
 
 interface PickedFile {
   name: string
@@ -113,6 +113,7 @@ const SCREEN_LABELS: Partial<Record<Screen, string>> = {
   copyPreview: '文案预览',
   specs: '画面与规格',
   result: '结果',
+  cover: '标题封面',
   analyzeFailed: '拆解失败',
 }
 
@@ -704,12 +705,27 @@ export function ReplicationWizard(props: {
     setPosterLoading(true)
     setPosterNote('')
     void sendTask([
-      '【向导追加任务】为刚才的复刻成片生成标题与封面（结果会直接显示在右侧向导里）：',
-      '- 依据成片内容拟 3 组「标题 + 封面描述」（标题 ≤20 字，带钩子）',
-      '- 用 heightlab_image_generate 依每组封面描述生成 9:16 竖版封面图，**必须落盘**并记录绝对路径',
-      '- ⭐交付硬令：调 workflow_stage（stage=交付，status=done）时必须回传 `poster_sets` 字段，格式：',
+      '【向导追加任务】为刚才的复刻成片做发布用的标题与封面（结果显示在右侧向导的封面页）：',
+      '',
+      '## 一、产品一致性（最高优先级，用户实测踩过）',
+      '- 封面画面里的产品**必须与成片视频里的产品完全一致**：同款、同色、同形状、同包装、同材质。',
+      '- 必须先从成片（或原片）抽帧确认产品外观，把观察到的具体特征写进生图描述',
+      '  （例：「米杏色 40×40 麂皮抹布，边缘有细密包边，折叠状态」）。',
+      '- ⛔禁止凭标题想象产品：用户实测出现过「封面产品与视频产品不是同一个」的严重错误。',
+      '',
+      '## 二、封面必须带文字（画在图里，不是后期叠加）',
+      '- 用户原话：「封面上面应该是有文字的」——文字必须**渲染进图片本身**。',
+      '- 每张封面都要有：主标题（≤20 字，带钩子）+ 最多 2 个关键词 chip（2-5 字）。',
+      '- 主标题是画面第一视觉锚点，字号约占画面宽度 8~12%，位置在上区 10%~42%。',
+      '- 字体：中文黑体/衬线按风格选，字重足够（粗体或超粗），必须清晰可读。',
+      '- ⛔禁止出「无字底图」交差——用户实测踩过（模型自述「封面图本身不含文字」被否）。',
+      '',
+      '## 三、出图与回传',
+      '- 拟 3 组「标题 + 封面描述」，每组用 heightlab_image_generate 生成 **9:16 竖版**封面',
+      '  （1024x1360 或等效竖版），**必须落盘**并记录绝对路径。',
+      '- ⭐交付硬令：调 workflow_stage（stage=交付，status=done）时必须回传 `poster_sets`：',
       '  poster_sets = [{"title":"标题文字","cover":"封面描述一句话","image":"封面图绝对路径"}]（3 组）',
-      '- 漏传 poster_sets = 右侧向导拿不到封面（用户会看到「未回传」），此调用为硬性要求',
+      '- 漏传 poster_sets = 右侧向导拿不到封面，此调用为硬性要求。',
     ].join('\n'), '复刻 · 生成标题封面')
     /* 25s 兜底：模型若没按期回传，明确告知用户而不是无限转圈。 */
     window.setTimeout(() => {
@@ -718,9 +734,11 @@ export function ReplicationWizard(props: {
     }, 120_000)
   }
 
-  /* O175 v16：结果页轮询交付字段（deliverable / source_video / poster_sets）。 */
+  /* O175 v16 / O175s：轮询交付字段（deliverable / source_video / poster_sets）。
+   * ⚠️ O175s：封面拆到独立 cover 屏后，本 effect 也要在 cover 屏生效
+   * （否则用户在封面页看不到刚生成的封面）。 */
   useEffect(() => {
-    if (screen !== 'result') return
+    if (screen !== 'result' && screen !== 'cover') return
     const iv = window.setInterval(async () => {
       try {
         const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
@@ -1021,7 +1039,7 @@ export function ReplicationWizard(props: {
   /* O175 v12（用户实测「更换之前应该先出文案让我预览，我确认没问题再进行
    * 下一步」）：改造项填完后、出规格前固定插入「文案预览确认」屏。 */
   if (changes.copy || changes.product || changes.character || changes.scene) order.push('copyPreview')
-  order.push('specs', 'generating', 'result')
+  order.push('specs', 'generating', 'result', 'cover')
   const stepIdx = order.indexOf(screen)
   /* ⭐O175r（1130 用户实测「你看这已经是十几步了，为什么我们之前没到这一步时，
    * 显示的只有 7 步呢？」）：
@@ -1587,6 +1605,15 @@ export function ReplicationWizard(props: {
     )
   }
 
+  /* O175 v16 / O175s：结果页与封面页共用的媒体路径 helper。
+   * 统一经 /hl/local-media（宿主白名单沙箱端点）供 <video>/<img> 直接加载。 */
+  const posterFor = (videoPath: string | null | undefined): string | undefined => {
+    if (videoPath === null || videoPath === undefined || videoPath === '') return undefined
+    const dir = videoPath.slice(0, videoPath.lastIndexOf('/'))
+    const base = videoPath.slice(videoPath.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '')
+    return mediaUrl(`${dir}/${base}_poster.jpg`)
+  }
+
   /* screen === 'result' */
   /* O175 v16（用户实测「原视频和复刻视频都没传到右侧，不能在那查看」）：
    * 结果页两栏都走真实播放器——原片用抓取落盘路径，成片用交付回传路径，
@@ -1610,15 +1637,7 @@ export function ReplicationWizard(props: {
    * 已能触发部分浏览器的首帧渲染；再补 `#t=0.1` 媒体片段参数强制解码首帧。
    * ⚠️ poster 只在有可靠首帧图时给——否则宁可不给，避免图裂。
    */
-  const posterFor = (videoPath: string | null | undefined): string | undefined => {
-    if (videoPath === null || videoPath === undefined || videoPath === '') return undefined
-    /* 约定：同目录下 <同名>_poster.jpg 或 ref/ 里第一张。这里只做轻量约定，
-     * 找不到就不给（浏览器会退回默认深灰底，不影响播放）。 */
-    const dir = videoPath.slice(0, videoPath.lastIndexOf('/'))
-    const base = videoPath.slice(videoPath.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '')
-    return mediaUrl(`${dir}/${base}_poster.jpg`)
-  }
-  return shell(
+  if (screen === 'result') return shell(
     <>
       <div className={css.wizTitle}>完成了</div>
       <div className={css.wizSub}>{resultNote !== '' ? resultNote : '成片已生成，可直接在下方播放与下载。'}</div>
@@ -1657,25 +1676,77 @@ export function ReplicationWizard(props: {
           </div>
         </div>
       </div>
-      {posterNote !== '' ? <div className={css.wizSub}>{posterNote}</div> : null}
+      {/* ⭐O175s（1130 用户明确要求）：「封面应该在下一步，而不是这一步，
+       * 不然的话还得向下滑动。我们每一步一个页面，只有一步，不然的话，
+       * 这里面既有视频又有封面是不对的。」
+       *
+       * 所以结果页**只放视频对比**，封面拆到独立一步（cover 屏）。
+       * 这里只留一个前进按钮，不再渲染封面列表/封面生成按钮。
+       * ⛔不要把封面卡塞回本屏——那会重新违反「一步一页」。 */}
+      <div className={css.wizActions}>
+        {ghostBtn('换种剪辑手法', () => { dispatchedRef.current = null; setScreen('select') })}
+        {primaryBtn('下一步：做标题封面', false, () => goNext('cover'))}
+      </div>
+    </>,
+  )
+
+/* ⭐O175s：封面独立屏（1130 用户拍板「封面应该是下一步」）。
+ *
+ * 与结果页彻底分离，原因有二：
+ *   ① 一步一页——结果页已有原片/成片两栏播放器，再塞三张封面卡就必须下滚；
+ *   ② 封面是**发布前**的独立动作（可反复重生成），语义上不属于「看结果」。
+ *
+ * 产品一致性（用户原话）：「封面里的这个产品，一定是我们视频里的产品。
+ * 别搞错了，懂吗？因为我发现现在和视频里的产品不一致」——这项约束在
+ * dispatchPoster 的任务文本里写成硬令（必须与成片同款：颜色/形状/包装/材质）。
+ */
+
+  /* screen === 'cover' */
+  /* 封面独立屏：三张封面竖排（一屏放下，不需滚动）+ 重生成 + 进入发布。 */
+  if (screen === 'cover') return shell(
+    <>
+      <div className={css.wizTitle}>标题封面</div>
+      <div className={css.wizSub}>
+        {posterNote !== ''
+          ? posterNote
+          : posterSets.length > 0
+            ? '封面里的产品与成片同款。选一个用于发布，或重新生成。'
+            : '还没生成封面——点下方按钮，AI 会按成片内容拟标题并出带字封面。'}
+      </div>
       {posterSets.length > 0
         ? (
-          <div className={css.wizChoices}>
+          <div className={css.wizCoverGrid}>
             {posterSets.map((p, i) => (
-              <div key={`${p.title}-${i}`} className={css.wizChoice}>
-                <span className={css.wizChoiceTitle}>{p.title}</span>
-                <span className={css.wizChoiceDesc}>{p.cover}</span>
+              <div key={`${p.title}-${i}`} className={css.wizCoverCard}>
                 {mediaUrl(p.image) !== undefined
-                  ? <img src={mediaUrl(p.image)} alt={p.title} style={{ width: '100%', borderRadius: 8, marginTop: 6 }} />
-                  : null}
+                  ? <img src={mediaUrl(p.image)} alt={p.title} className={css.wizCoverImg} />
+                  : <div className={css.wizCoverImgEmpty}>封面图未回传</div>}
+                <span className={css.wizCoverTitle}>{p.title}</span>
               </div>
             ))}
           </div>
         )
         : null}
       <div className={css.wizActions}>
-        {ghostBtn('换种剪辑手法', () => { dispatchedRef.current = null; setScreen('select') })}
-        {primaryBtn(posterLoading ? '封面生成中…' : '生成标题封面', posterLoading, () => { void dispatchPoster() })}
+        {posterLoading
+          ? <span className={css.wizSub}>封面生成中…</span>
+          : ghostBtn(posterSets.length > 0 ? '重新生成封面' : '生成标题封面', () => { void dispatchPoster() })}
+        {/* O175s：交付后交接到运营面板去发布。
+         * ⚠️ 4 平台自动发布是独立工程（平台自动化 + 登录态管理 + 逐个发布进度），
+         * 已登记 BACKLOG O176，本屏先给出明确的**交接出口**而不是假装能发。 */}
+        {primaryBtn('完成并去发布', false, () => {
+          /* 带上本次产物信息，供运营面板/后续发布流程使用。 */
+          try {
+            sessionStorage.setItem('hl-publish-handoff', JSON.stringify({
+              deliverable,
+              posterSets,
+              copyDraft,
+              at: Date.now(),
+            }))
+          } catch { /* 非致命 */ }
+          window.dispatchEvent(new CustomEvent('hl:open-ops-publish'))
+          onExit()
+        })}
       </div>
     </>,
   )
