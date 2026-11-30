@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
+import { safeNote, looksTechnical, userFacingFailureMessage, computeNavSeq, WizardShell } from './wizardKit.tsx'
 
 /* 与 ConsoleBody 同源的小工具（导出自 ConsoleBody，避免双份漂移）。 */
 import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
@@ -47,67 +48,6 @@ interface VoiceAssetRow {
  * v1→v2：**只持久化「完整跑完且成功」的会话**（用户明示：填了一半退出不该恢复）。 */
 const WIZ_SNAPSHOT_VERSION = 3
 
-/**
- * ⭐⭐O175ag（1130 用户明确要求，商业机密）：
- * **用户可见的失败文案必须脱敏**——不得暴露任何技术实现细节。
- *
- * ## 用户原话
- * 「这些原因不能显示出来给用户展示，这是技术层面，也是我们的商业机密，
- *   这种内容不能展示出来，同时检查整个流程是否有这种类型的泄露？」
- *
- * ## 为什么 `workflow_stage.detail` 不能直接给用户看
- * 那个字段是**写给内部排查看的**，模型会往里写：
- *   · 任务 ID（`task_rbUaLNniCq7v8EP3pLxszo63UtjOjRbK`）—— 泄露我们的任务编号体系
- *   · 上游/渠道/额度/余额 —— 泄露供应商关系与成本结构
- *   · 工具名（`heightlab_product_normalize`）与文件名（`product_refs.json`）—— 泄露架构
- *   · 模型名（MiniMax-H3 / gpt-image-2）—— 泄露技术选型
- *   · 「上游服务异常」「单个分段生成超时」—— 泄露系统分层与故障模式
- *
- * ## 修法
- * 面向用户只给**产品化语言**：发生了什么（人话）+ 你可以做什么（动作）。
- * 判定只依据**阶段**（在哪儿失败的），不依据 detail 原文。
- *
- * @param stage 失败发生的阶段（'analyze' 抓取/拆解 | 'generate' 生成）
- * @returns 用户可见的一句话（不含任何技术细节）
- */
-function userFacingFailureMessage(stage: 'analyze' | 'generate'): string {
-  /* O175ao（1201 用户实测「重复了，提示内容留一个就可以」）：
-   * 这句话**只讲「接下来怎么办」**，不再重复标题里的「没完成」，
-   * 也不再重复下面（已删除的）摘要块里的「已经做好的部分都保留着」。
-   * 一个失败屏只留**一条**正文。 */
-  return stage === 'generate'
-    ? '已经做好的部分（拆解、文案、产品图、分段方案）都保留着，重试会从这里继续，不用从头再来。'
-    : '可以重试再来一次；如果还是不行，把原片视频文件直接上传是最稳妥的方式。'
-}
-
-/**
- * O175ag：把可能夹带技术细节的 detail 做**最后一道过滤**，
- * 用于「必须展示某种进度说明」但不希望泄露实现的场景。
- *
- * 规则：命中任一敏感模式就整段丢弃（宁可少说，不可泄露），
- * 由调用方补产品化文案。**不做局部替换**——局部替换容易漏（如 `task_xxx` 后跟中文）。
- */
-function looksTechnical(text: string): boolean {
-  /* 分组书写（避免超长行 + 字符类重复告警）：
-   * ① 内部标识符 ② 模型/供应商 ③ 成本与额度 ④ 故障与技术词 */
-  const ids = /task_[a-z\d]{8,}|product_refs|scene_manifest|heightlab_[a-z_]+/i
-  const vendors = /minimax|gpt-image|deepseek|metaso|new\s*api/i
-  const cost = /上游|渠道|额度|余额|欠费|计费|成本/
-  const tech = /token|api|端点|超时|json|manifest|门禁|gate|鉴权|enoent|econn|ffmpeg|ffprobe|[45]0[123]\b/i
-  return ids.test(text) || vendors.test(text) || cost.test(text) || tech.test(text)
-}
-
-/**
- * O175ao（1201）：`resultNote` **上屏前必须过这一关**。
- *
- * 它的来源是 workflow detail 与磁盘快照 —— 快照可能是**旧构建**写的，
- * 里面存着「第 2 段上游服务异常（task_xxx），第 3-6 段当前余额不足」这类原文。
- * 只在两个实时写入点做脱敏不够：**旧快照回灌照样会泄露**。
- * 所以显示侧统一过滤：命中技术词就整段丢弃，由调用方补产品化文案。
- */
-function safeNote(text: string): string {
-  return text !== '' && !looksTechnical(text) ? text : ''
-}
 
 /** O175 v21：按会话持久化的向导快照（落盘到 workflow-state/<session>.draft.json）。
  * v29（1130 用户纠正）：每完成一步就写；`stepDone` 是「有真实产出」的判据。 */
@@ -1543,104 +1483,42 @@ export function ReplicationWizard(props: {
    * 修法：navSeq 改成**去重后的步骤序列**（按向导 order 排序），
    *   让「上一步/下一步」与底部步骤条都基于真实步序，而不是流水账。
    *   ⛔不要改回直接用 visited——那是历史记录，不是导航序列。 */
-  const navSeq: Screen[] = (() => {
-    const seen = new Set<Screen>()
-    for (const s of visited) {
-      if (s === 'analyzing' || s === 'generating') continue
-      seen.add(s)
-    }
-    const ordered = order.filter(s => seen.has(s))
-    const extra = [...seen].filter(s => !order.includes(s))
-    return [...ordered, ...extra]
-  })()
+  const navSeq: Screen[] = computeNavSeq(visited, order, ['analyzing', 'generating'])
   const navIdx = navSeq.indexOf(screen)
-  const canGoBack = navIdx > 0
-  const canGoForward = navIdx >= 0 && navIdx < navSeq.length - 1
-  const goBack = (): void => {
-    /* 用 indexOf（去重后唯一）而不是 lastIndexOf —— 后者在多步回退后
-     * 会落到"最后一个同名项"，导致 navIdx-1 仍是同一屏幕（点上一步无反应）。 */
-    const prev = navIdx > 0 ? navSeq[navIdx - 1] : undefined
-    if (prev !== undefined) goLook(prev)
-  }
-  const goForward = (): void => {
-    const next = navIdx >= 0 && navIdx < navSeq.length - 1 ? navSeq[navIdx + 1] : undefined
-    if (next !== undefined) goLook(next)
-  }
+  /* ⭐O175ax：导航箭头 + 圆点进度条已抽到 wizardKit 的 <WizardShell>，
+   * 这里只留业务需要的 classNames 映射与跳转回调。
+   * ⛔ 不要在这里重新写 ‹ › 箭头和圆点条——8 个模板必须共用一套交互。 */
+  /* ⭐O175ak（1130 用户拍板「经典控制台退场，不删代码，注释掉，保留回滚能力」）：
+   * 入口已注释，回滚方式=取消下面这行注释。
+   * ⚠️ O175ax 抽取 WizardShell 时这段注释一度被误删，已按用户要求恢复——
+   *    它是「可回滚」的唯一凭证，不许再删。
+   * 回看提示（「查看中 · 回到第 N 步」）同样已去掉：回看态用
+   * progressScreen vs screen 已能区分，不需要额外提示词占位。 */
+  // {/* <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button> */}
   const shell = (children: ReactNode): ReactNode => (
-    <div className={css.wizShell}>
-      {tutorialCard}
-      <div className={css.wizTop}>
-        {/* v22：上一步 / 下一步（箭头） */}
-        <span className={css.wizNavGroup}>
-          <button
-            type="button"
-            className={`${css.wizNavArrow} ${canGoBack ? '' : css.wizNavArrowOff}`}
-            onClick={goBack}
-            disabled={!canGoBack}
-            title="查看上一步（不影响已填写的内容）"
-            aria-label="上一步"
-          >
-            ‹
-          </button>
-          <button
-            type="button"
-            className={`${css.wizNavArrow} ${canGoForward ? '' : css.wizNavArrowOff}`}
-            onClick={goForward}
-            disabled={!canGoForward}
-            title="查看下一步"
-            aria-label="下一步"
-          >
-            ›
-          </button>
-        </span>
-        <span className={css.wizStepLabel}>{stepLabel}</span>
-        {/* ⭐O175ak（1130 用户拍板，两处改动）：
-         *
-         * 1) **去掉「查看中 · 回到第 N 步」chip**——用户原话「这些都不能显示出来」。
-         *    回看态本身用 `progressScreen` vs `screen` 已能区分，不需要额外提示词占位。
-         *    （回看功能本身保留，只是不再显式提示；用户点‹›本来就明白在看历史页。）
-         *
-         * 2) **经典控制台退场**（不删代码，仅注释掉，保留回滚能力）——
-         *    用户原话「经典控制台退场，不删代码，注释掉，保留回滚能力，
-         *    然后操作记录写入日志，避免丢失」。
-         *    回滚方式：取消下面这行注释即可恢复入口。
-         *
-         * 3) **前进箭头已挪到左侧**（见上方 wizNavGroup）——用户要求「把前进箭头挪过来，
-         *    左侧剩后退箭头」，实际是「‹ › 相邻在左，符合浏览器的后退/前进习惯」。
-         *    当前实现即 ‹ › 并列在左，右侧不再有箭头。 */}
-        {/* <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button> */}
-      </div>
-      {/* ⭐O175k（1130 用户拍板）：顶部进度条 + 底部步骤 chip **合并成一个分步圆点条**。
-       * 用户原话：「最下方『下一步』下面这些标签是干什么的？这些根本不需要啊。
-       * 或者是你把它和上面的进度条（就是那个『第 8 步共 12 步』的进度条）
-       * 合成一个，每一步是一个圆环，是不是也可以？」
-       *
-       * 现在：一根细轨道 + N 个可点圆点，一物三用——
-       *   · 已完成的点=实心深色；当前=放大+外环；未到达=浅灰；
-       *   · 点任意点直达该步（替代原底部 chip 的跳转能力）；
-       *   · 视觉上就是进度条，不再有第二排重复标签。
-       * ⛔不要恢复底部 wizHistoryRow —— 那是"访问流水"，回退几次就重复一堆。 */}
-      <div className={css.wizStepDots} role="group" aria-label="步骤进度">
-        {navSeq.map((s, i) => {
-          const done = i < navIdx
-          const active = i === navIdx
-          return (
-            <button
-              key={`${s}-${i}`}
-              type="button"
-              className={`${css.wizStepDot} ${done ? css.wizStepDotDone : ''} ${active ? css.wizStepDotOn : ''}`}
-              onClick={() => goLook(s)}
-              title={SCREEN_LABELS[s] ?? '其他步骤'}
-              aria-label={`${SCREEN_LABELS[s] ?? '其他步骤'}${active ? '（当前）' : ''}`}
-              aria-current={active ? 'step' : undefined}
-            />
-          )
-        })}
-      </div>
+    <WizardShell
+      tutorial={tutorialCard}
+      navSeq={navSeq}
+      navIdx={navIdx}
+      labels={SCREEN_LABELS}
+      stepLabel={stepLabel}
+      onLook={goLook}
+      classNames={{
+        shell: css.wizShell,
+        top: css.wizTop,
+        navGroup: css.wizNavGroup,
+        navArrow: css.wizNavArrow,
+        navArrowOff: css.wizNavArrowOff,
+        stepLabel: css.wizStepLabel,
+        stepDots: css.wizStepDots,
+        stepDot: css.wizStepDot,
+        stepDotDone: css.wizStepDotDone,
+        stepDotOn: css.wizStepDotOn,
+      }}
+    >
       {children}
-    </div>
+    </WizardShell>
   )
-
   if (screen === 'upload') {
     return shell(
       <>

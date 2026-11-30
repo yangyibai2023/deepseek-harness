@@ -1,0 +1,282 @@
+/**
+ * wizardKit —— 模板 Agent 的**通用向导骨架**（O175ax，1201）。
+ *
+ * ## 为什么要有这个文件
+ * 用户拍板：「每一个模板都是一个 Agent」。
+ * 但爆款复刻的 `ReplicationWizard.tsx` 有 2100+ 行，其中约 60%-70% 是
+ * **与业务无关的通用件**：失败文案脱敏、快照持久化、进度轮询、导航去重、
+ * 步骤圆点条、上传卡、图片选择器、失败屏、结果页对比。
+ *
+ * 如果每个新模板都从零写这些，会：
+ *   ① 把已经踩过的坑（blob 失效、进度不同源、回看错位、技术词泄露）再踩一遍
+ *   ② 代码量翻 8 倍，维护成本失控
+ *
+ * 所以把通用件抽到这里，新模板只需提供**业务配置**：
+ *   · 阶段表（stage 列表 + 百分比）
+ *   · 屏列表（screen 枚举 + 中文标签 + 顺序）
+ *   · 每屏的 JSX
+ *   · 每个 dispatch 的任务文本
+ *
+ * ## 使用方式（新模板接入清单）
+ * 1. 定义 `Screen` 联合类型 + `SCREEN_LABELS` + `order`
+ * 2. 用 `computeNavSeq()` 算导航序列（**去重 + 按 order 排序**，别自己写）
+ * 3. 用 `<WizardShell>` 包住每一屏（自带 ‹ › 箭头 + 圆点进度条）
+ * 4. 用 `useWizardSnapshot()` 做持久化（自带去抖 + 精确 session）
+ * 5. 失败文案一律走 `userFacingFailureMessage()` / `safeNote()`
+ *
+ * ⛔ 不要另起一套向导（`.agents/skills/heightlab-template-agent/SKILL.md` 四件一体②）。
+ */
+import { useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
+
+/* ════════════════════════════════════════════════════════════════
+ * 一、失败文案脱敏（商业机密红线，所有模板都必须用）
+ * ════════════════════════════════════════════════════════════════ */
+
+/**
+ * 把可能夹带技术细节的文本做**最后一道过滤**。
+ *
+ * 规则：命中任一敏感模式就整段丢弃（宁可少说，不可泄露），由调用方补产品化文案。
+ * **不做局部替换**——局部替换容易漏（如 `task_xxx` 后跟中文）。
+ *
+ * 为什么放在通用层：1130 事故里技术词是通过「模型照抄工具返回」泄露的，
+ * 而任何模板的工具返回都可能带这些词。放在这里 = 新模板自动获得保护。
+ */
+export function looksTechnical(text: string): boolean {
+  /* 分组书写（避免超长行 + 字符类重复告警）：
+   * ① 内部标识符 ② 模型/供应商 ③ 成本与额度 ④ 故障与技术词 */
+  const ids = /task_[a-z\d]{8,}|product_refs|scene_manifest|heightlab_[a-z_]+/i
+  const vendors = /minimax|gpt-image|deepseek|metaso|new\s*api/i
+  const cost = /上游|渠道|额度|余额|欠费|计费|成本/
+  const tech = /token|api|端点|超时|json|manifest|门禁|gate|鉴权|enoent|econn|ffmpeg|ffprobe|[45]0[123]\b/i
+  return ids.test(text) || vendors.test(text) || cost.test(text) || tech.test(text)
+}
+
+/**
+ * `xxxNote` 类文本**上屏前必须过这一关**。
+ *
+ * 它的来源是 workflow detail 与磁盘快照 —— 快照可能是**旧构建**写的，
+ * 里面存着「第 2 段上游服务异常（task_xxx），第 3-6 段当前余额不足」这类原文。
+ * 只在实时写入点脱敏不够：**旧快照回灌照样会泄露**。
+ *
+ * @returns 通过则原样返回；命中技术词则返回空字符串（调用方补产品化文案）
+ */
+export function safeNote(text: string): string {
+  return text !== '' && !looksTechnical(text) ? text : ''
+}
+
+/**
+ * 失败文案（产品化语言，零技术细节）。
+ *
+ * @param stage 失败发生的阶段
+ *   · `'analyze'` —— 取素材 / 解析 / 理解阶段
+ *   · `'generate'` —— 生成 / 产出阶段（已做的部分会保留）
+ */
+export function userFacingFailureMessage(stage: 'analyze' | 'generate'): string {
+  /* 一句话只讲「接下来怎么办」，不重复标题、不重复摘要。
+   * （1201 用户实测「重复了，提示内容留一个就可以」） */
+  return stage === 'generate'
+    ? '已经做好的部分都保留着，重试会从这里继续，不用从头再来。'
+    : '可以重试再来一次；如果还是不行，把原素材文件直接上传是最稳妥的方式。'
+}
+
+/* ════════════════════════════════════════════════════════════════
+ * 二、导航序列（原则 7：visited 是流水，不是导航序列）
+ * ════════════════════════════════════════════════════════════════ */
+
+/**
+ * 把「访问流水」转成**可导航的步骤序列**。
+ *
+ * 三条铁律（都是 1130 真机事故倒推的）：
+ *   ① 必须**去重**——回退几次后 `visited` 里会有重复屏，直接渲染会出一堆重复标签
+ *   ② 必须**按 order 排序**——流水顺序 ≠ 业务顺序（用户可能跳过某步）
+ *   ③ 必须**过滤掉瞬时屏**（如「分析中/生成中」）——它们不是可停留的位置
+ *
+ * @param visited 访问过的屏（流水，可含重复）
+ * @param order   该模板的业务顺序（权威）
+ * @param transient 不属于导航的瞬时屏（可选）
+ * @returns 去重且有序的步骤序列
+ */
+export function computeNavSeq<S extends string>(
+  visited: readonly S[],
+  order: readonly S[],
+  transient: readonly S[] = [],
+): S[] {
+  const skip = new Set<string>(transient)
+  const seen = new Set<S>()
+  for (const s of visited) {
+    if (skip.has(s)) continue
+    seen.add(s)
+  }
+  const ordered = order.filter(s => seen.has(s))
+  const extra = [...seen].filter(s => !order.includes(s))
+  return [...ordered, ...extra]
+}
+
+/* ════════════════════════════════════════════════════════════════
+ * 三、快照持久化（按会话落盘，精确 session）
+ * ════════════════════════════════════════════════════════════════ */
+
+/** 快照写盘的默认去抖（ms）。太短会和轮询抢 IO，太长会丢最后一次修改。 */
+const SNAPSHOT_DEBOUNCE_MS = 800
+
+/**
+ * 把向导快照按会话落盘到 `/hl/console-draft`。
+ *
+ * ## 为什么不能用 latest
+ * `?latest=1` 取目录里 mtime 最新的文件——**可能是别的会话的**。
+ * 1130 实测：第二支视频拿到第一支视频的文案稿。因此读写都只认**精确 session**。
+ *
+ * ## 为什么去抖
+ * 向导每次输入都会变，但没必要每次都打网络。800ms 内的连续变化合并成一次写。
+ *
+ * @param sessionId 当前会话 id（空则不写——宁可丢快照也不写错会话）
+ * @param snapshot  要持久化的内容（通常是 wizard 的全部业务 state）
+ * @param enabled   条件开关（如「还没有真实产出时不写」，避免脏快照）
+ */
+export function useWizardSnapshot(
+  sessionId: string,
+  snapshot: Record<string, unknown>,
+  enabled = true,
+): void {
+  const lastSavedRef = useRef('')
+  const timerRef = useRef<number | null>(null)
+  const body = JSON.stringify(snapshot)
+  useEffect(() => {
+    if (!enabled || sessionId === '') return
+    if (body === lastSavedRef.current) return
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    timerRef.current = window.setTimeout(() => {
+      lastSavedRef.current = body
+      void fetch('/hl/console-draft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, hlWizard: snapshot }),
+      }).catch(() => { /* 快照写失败不阻塞用户操作 */ })
+    }, SNAPSHOT_DEBOUNCE_MS)
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    }
+  }, [body, enabled, sessionId, snapshot])
+}
+
+/* ════════════════════════════════════════════════════════════════
+ * 四、通用组件
+ * ════════════════════════════════════════════════════════════════ */
+
+/** 文件大小格式化（上传进度、产物信息都要用）。 */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/**
+ * 向导外壳：**自带导航箭头 + 步骤圆点条 + 教程卡槽位**。
+ *
+ * 新模板的每一屏都这样包：
+ * ```tsx
+ * return <WizardShell {...nav} tutorial={tutorialCard}>
+ *   <div className={css.wizTitle}>…</div>
+ *   …
+ * </WizardShell>
+ * ```
+ *
+ * ⛔ 不要在模板里自己写 ‹ › 箭头和圆点条——那会导致 8 个模板 8 套交互。
+ */
+export function WizardShell<S extends string>(props: {
+  /** 顶部教程卡（可空） */
+  tutorial?: ReactNode
+  /** 去重后的步骤序列（用 `computeNavSeq` 算） */
+  navSeq: readonly S[]
+  /** 当前所在步骤的下标（-1 = 不在序列里） */
+  navIdx: number
+  /** 每步的中文名（圆点 tooltip 用） */
+  labels: Readonly<Partial<Record<S, string>>>
+  /** 右上角的「第 N 步 · 共 M 步」文案 */
+  stepLabel: string
+  /** 点箭头/圆点时跳到某步（回看，不改真实进度） */
+  onLook: (s: S) => void
+  /** 样式类名（不同模板的 CSS module 不同，由调用方传入）。
+   *  ⚠️ 必须是 `string | undefined`：CSS module 类型是
+   *  `Record<string, string | undefined>`（key 不存在时 undefined）。 */
+  classNames: {
+    shell: string | undefined
+    top: string | undefined
+    navGroup: string | undefined
+    navArrow: string | undefined
+    navArrowOff: string | undefined
+    stepLabel: string | undefined
+    stepDots: string | undefined
+    stepDot: string | undefined
+    stepDotDone: string | undefined
+    stepDotOn: string | undefined
+  }
+  children: ReactNode
+}): ReactNode {
+  const { tutorial, navSeq, navIdx, labels, stepLabel, onLook, classNames: c, children } = props
+  const canGoBack = navIdx > 0
+  const canGoForward = navIdx >= 0 && navIdx < navSeq.length - 1
+  /* ⚠️ 用下标而不是 lastIndexOf——后者在多步回退后会落到「最后一个同名项」，
+   * 导致 navIdx-1 仍是同一屏（1130 实测「点上一步没反应」）。 */
+  const goBack = (): void => {
+    const prev = navIdx > 0 ? navSeq[navIdx - 1] : undefined
+    if (prev !== undefined) onLook(prev)
+  }
+  const goForward = (): void => {
+    const next = navIdx >= 0 && navIdx < navSeq.length - 1 ? navSeq[navIdx + 1] : undefined
+    if (next !== undefined) onLook(next)
+  }
+  return (
+    <div className={c.shell}>
+      {tutorial}
+      <div className={c.top}>
+        {/* ‹ › 并列在左（浏览器前进/后退习惯，1201 用户要求） */}
+        <span className={c.navGroup}>
+          <button
+            type="button"
+            className={`${c.navArrow} ${canGoBack ? '' : c.navArrowOff}`}
+            onClick={goBack}
+            disabled={!canGoBack}
+            title="查看上一步（不影响已填写的内容）"
+            aria-label="上一步"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className={`${c.navArrow} ${canGoForward ? '' : c.navArrowOff}`}
+            onClick={goForward}
+            disabled={!canGoForward}
+            title="查看下一步"
+            aria-label="下一步"
+          >
+            ›
+          </button>
+        </span>
+        <span className={c.stepLabel}>{stepLabel}</span>
+      </div>
+      {/* 一物三用的分步圆点条：已完成=实心 / 当前=放大外环 / 未到达=浅灰；
+       * 点任意点直达该步。⛔ 不要恢复底部「访问流水」chip 那一排。 */}
+      <div className={c.stepDots} role="group" aria-label="步骤进度">
+        {navSeq.map((s, i) => {
+          const done = i < navIdx
+          const active = i === navIdx
+          const name = labels[s] ?? '其他步骤'
+          return (
+            <button
+              key={`${String(s)}-${String(i)}`}
+              type="button"
+              className={`${c.stepDot} ${done ? c.stepDotDone : ''} ${active ? c.stepDotOn : ''}`}
+              onClick={() => onLook(s)}
+              title={name}
+              aria-label={`${name}${active ? '（当前）' : ''}`}
+              aria-current={active ? 'step' : undefined}
+            />
+          )
+        })}
+      </div>
+      {children}
+    </div>
+  )
+}
