@@ -76,6 +76,10 @@ interface WizardSnapshot {
   sourceVideo: string | null
   posterSets: Array<{ title: string; cover: string; image?: string }>
   resultNote: string
+  /** O175ac：失败发生在哪个阶段——决定失败屏文案与兜底动作。 */
+  failedStage?: 'analyze' | 'generate'
+  /** O175af：失败发生时刻（ms），失败屏展示「这条有多旧」。 */
+  failedAt?: number
   source: PickedFile | null
   visited: Screen[]
   pct: number
@@ -223,6 +227,14 @@ export function ReplicationWizard(props: {
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
+  /* ⭐O175ac（1130 实测）：失败**发生在哪个阶段**——决定失败屏的标题/文案/兜底动作。
+   * 旧实现把「拆解失败」当通用失败屏，生成阶段失败也显示它，导致归因完全错误
+   * （把平台上游故障说成「抖音登录态失效」）。
+   * 'analyze' = 抓取/拆解失败（可重试拆解或改上传）；'generate' = 生成失败（可重试生成）。 */
+  const [failedStage, setFailedStage] = useState<'analyze' | 'generate'>('analyze')
+  /* ⭐O175af（1130 实测「左右不同步」）：失败发生的真实时刻。
+   * 让失败屏能显示「这条信息有多旧」，避免用户拿 20 分钟前的旧错误当现状。 */
+  const [failedAt, setFailedAt] = useState<number | null>(null)
   /* O175 v12：文案预览草案（用户可编辑；确认后随任务文本下发）。 */
   const [copyDraft, setCopyDraft] = useState('')
   const [copyDraftLoading, setCopyDraftLoading] = useState(false)
@@ -348,7 +360,7 @@ export function ReplicationWizard(props: {
         if (TRANSIENT_SCREENS.includes(savedProgress)) {
           const stable = (Array.isArray(snap.visited) ? snap.visited as Screen[] : [])
             .filter((s): s is Screen => !TRANSIENT_SCREENS.includes(s))
-          const target = stable.length > 0 ? stable[stable.length - 1]! : 'upload'
+          const target = stable.length > 0 ? (stable[stable.length - 1] ?? 'upload') : 'upload'
           setScreen(target)
           setProgressScreen(target)
           fellBackFromTransient = true
@@ -389,14 +401,16 @@ export function ReplicationWizard(props: {
         } else if (typeof snap.resultNote === 'string') {
           setResultNote(snap.resultNote)
         }
+        /* O175ac/af：把失败阶段与时刻一并恢复，否则重开会话后失败屏
+         * 又会退回默认的「拆解失败」文案（信息丢失）。 */
+        if (snap.failedStage === 'analyze' || snap.failedStage === 'generate') setFailedStage(snap.failedStage)
+        if (typeof snap.failedAt === 'number') setFailedAt(snap.failedAt)
         if (typeof snap.source === 'object' && snap.source !== null) setSource(snap.source as PickedFile)
         if (Array.isArray(snap.visited)) setVisited(snap.visited as Screen[])
         /* O175j：瞬时屏（analyzing/generating）**不恢复进度条**——引擎没在跑，
-         * 任何百分比都是假的。其余屏没有进度条语义，也不需要 pct。 */
-        if (fellBackFromTransient) {
-          setProg({ pct: 0, text: '' })
-        } else if (snap.screen === 'generating' || snap.screen === 'analyzing') {
-          /* 理论上不可达（上面已回退），保留以防将来改动漏掉。 */
+         * 任何百分比都是假的。其余屏没有进度条语义，也不需要 pct。
+         * （两条分支做同一件事=清零，合并为一个条件，避免 sonarjs 判重复分支。） */
+        if (fellBackFromTransient || snap.screen === 'generating' || snap.screen === 'analyzing') {
           setProg({ pct: 0, text: '' })
         }
         if (snap.generating === true && !fellBackFromTransient) setGenerating(true)
@@ -467,6 +481,10 @@ export function ReplicationWizard(props: {
       sourceVideo,
       posterSets,
       resultNote,
+      /* ⭐O175ac/af：失败阶段与失败时刻必须持久化——否则重开会话后
+       * 失败屏又会退回默认的「拆解失败」文案（旧实现就是这样丢信息的）。 */
+      failedStage,
+      ...(failedAt !== null ? { failedAt } : {}),
       source,
       visited,
       /* ⭐O175j（1130 用户实测「剪辑百分百完毕了吗？」）：原来是**硬编码 100**，
@@ -567,12 +585,48 @@ export function ReplicationWizard(props: {
     dispatchedRef.current = 'generate'
     const markers: string[] = []
     if (source?.path !== undefined) markers.push(`[用户上传了一个视频，本地路径：${source.path}]`)
-    for (const f of [...productImgs, ...characterImgs, ...sceneImgs]) {
-      if (f.path !== undefined) markers.push(`[用户上传了一张图片，本地路径：${f.path}]`)
+    /* ⭐O175v（1130 用户拍板「封面产品一定是我们视频里的产品」）：三类图必须**各自标注**。
+     * 旧实现把产品/人物/场景混成一条「[用户上传了一张图片，本地路径：…]」，
+     * 模型拿到一串无标签路径，根本分不清哪张是产品 → 参考图用错是必然结果。
+     * 产品图还要先走 heightlab_product_normalize 做白底归一化（有代码门禁）。 */
+    if (changes.product) {
+      const productPaths = productImgs.map(f => f.path).filter((p): p is string => p !== undefined)
+      if (productPaths.length > 0) {
+        markers.push(`[用户上传了 ${productPaths.length} 张**产品**图——换产品用，必须先做白底归一化]`)
+        for (const p of productPaths) markers.push(`  · 产品图：${p}`)
+      }
+    }
+    for (const f of characterImgs) {
+      if (f.path !== undefined) markers.push(`[用户上传了一张**人物**图片，本地路径：${f.path}]`)
+    }
+    for (const f of sceneImgs) {
+      if (f.path !== undefined) markers.push(`[用户上传了一张**场景**图片，本地路径：${f.path}]`)
     }
     const req: string[] = []
     if (changes.product && productName.trim() !== '') req.push(`- 替换产品：${productName.trim()}`)
-    if (changes.copy) req.push(copyMode === 'keep' ? '- 文案：保留原片文案' : '- 文案：按原片结构重写')
+    /* ⭐O175v：换产品时先归一化再生成（用户 1130 拍板）。写成**硬令+说明原因**，
+     * 让模型理解为什么不能直接用原图；不理解的令会被绕过。 */
+    if (changes.product && productImgs.length > 0) {
+      req.push(
+        '- ⭐换产品前置步骤（硬性，不做则生成工具会拦）：先调 `heightlab_product_normalize`',
+        `  （product_name="${productName.trim() || '新品'}"，images=上面列出的全部产品图路径），`,
+        '  得到白底主图 + 三视图。**后续所有分段生成的参考图必须用这套白底图**，',
+        '  ⛔不要把用户上传的详情图/头图/买家秀/拼图直接当参考图送生成——',
+        '  那些图含促销文字与过度精修，会让成片里的产品与实物不一致（用户已明确否决）。',
+      )
+    }
+    /* ⭐O175z/y：换产品时**禁止**说「保留原片文案」——那句话会让模型逐字照抄
+     * 竞品品牌名与原产品独有卖点（实测事故见 requestCopyDraft 注释）。
+     * 换产品一律要求「结构保留、内容替换」。 */
+    if (changes.copy) {
+      if (changes.product) {
+        req.push('- 文案：**保留原片的叙事结构，但内容必须按新产品重写**——')
+        req.push('  ⛔原片品牌名/产品名一律不得出现在成片口播里（原片品牌是对标对象，不是我们的品牌）；')
+        req.push('  ⛔原产品独有成分/参数/卖点若新产品不具备，必须删除或替换为新产品真实卖点。')
+      } else {
+        req.push(copyMode === 'keep' ? '- 文案：保留原片文案（本片不换产品，同款）' : '- 文案：按原片结构重写')
+      }
+    }
     /* O175 v12：用户在文案预览屏确认（可编辑）的草案是最终口播稿——优先级
      * 高于上面的文案模式行，模型必须逐字使用。 */
     if (copyDraft.trim() !== '') {
@@ -616,16 +670,57 @@ export function ReplicationWizard(props: {
 
   /* O175 v12：索取「改版文案草案」（只出文案不生成画面）。用户点「让 AI
    * 重写一版」或首次进预览屏时调用；模型把草案写成一行 `[文案草案] ...`
-   * 便于前端取回，同时正文里给用户看。 */
+   * 便于前端取回，同时正文里给用户看。
+   *
+   * ⭐⭐O175z + O175y（1130 用户明确纠正，P0 语义级）：
+   *
+   * **用户原话**：「如果用户没有填品牌名，你自己识别出来的话，要把品牌名改了。
+   * 比如说，我们现在的文案显示的叫『娜拉之下』，其实并不是，对不对？那只是我们
+   * 对标的品牌名，我们的品牌名其实是 ILEDDOG。」
+   *
+   * 爆款复刻的输入原片是**别人的视频**，里面出现的品牌名/产品名是**对标对象**，
+   * 不是我们的品牌。旧实现只说「请输出本片原口播文案」→ 模型逐字照抄原片 →
+   * 成片第一句就在念竞品名（等于给竞品做广告），且原产品的独有成分
+   * （VC 凝胶/椰子油/荷荷巴油）也被照搬，新产品根本没有这些。
+   *
+   * 现在按「是否换产品」分两条路：
+   *   · 换产品 → **结构保留、内容替换**（品牌名/产品名/独有卖点全部改写；
+   *     叙事结构、钩子位、句数、节奏保留）+ 要求输出替换清单供用户核对
+   *   · 不换产品 → 保持原样（原片就是同款，照抄是对的）
+   */
   const requestCopyDraft = async (rewrite: boolean): Promise<void> => {
     if (copyDraftLoading) return
     setCopyDraftLoading(true)
     try {
-      const detail = rewrite ? '请按原片结构重写一版' : '请输出本片原口播文案'
+      const productNameTrimmed = productName.trim()
+      const swappingProduct = changes.product
+      /* 换产品时的硬令：这是本次区别于「照抄」的关键，必须写透。 */
+      const swapRules = swappingProduct
+        ? [
+          '',
+          '⭐⭐【换产品硬令 —— 违反即返工】这次任务**要换产品**，原片是**别人的视频**。',
+          `本片新产品：${productNameTrimmed !== '' ? productNameTrimmed : '（用户未填名称，请你从上传的产品图里识别品牌与品类）'}`,
+          '1. **品牌名/产品名必须替换**：原片里出现的所有品牌名、产品名一律**不得保留**——',
+          '   原片品牌是**对标对象**，不是我们的品牌。有新产品名就用新产品名；',
+          '   识别不到品牌时**删掉品牌词只留品类词**（如「娜拉之下的花洒」→「这把花洒」）。',
+          '2. **原产品独有卖点必须替换**：原片文案里凡是新产品的物理事实不成立的表述',
+          '   （如原产品特有的成分、专利名、具体参数、"自带香味"等），一律删除或改写为新产品真实具备的卖点；',
+          '   ⛔严禁保留新产不具备的成分/参数（实测事故：把「VC 凝胶/椰子油/荷荷巴油」照搬给一支纯过滤花洒）。',
+          '3. **只保留叙事结构**：钩子位置、痛点→卖点→收尾的节奏、句数、每句时长、口播语气。',
+          '   结构照旧，**内容按新产品重写**。',
+          '4. 输出最后追加一行 `[替换清单] 原品牌名 → 新品牌名；删除的卖点：…；改写的卖点：…`，',
+          '   让用户在预览屏能一眼核对（这一行不会进成片字幕）。',
+          '5. 若原片里确实看不出品牌名，在替换清单里写「未识别到原品牌名」。',
+        ]
+        : [
+          '',
+          '【本片不换产品】原片就是同款产品 → 可逐句还原原片文案（无需替换品牌/卖点）。',
+        ]
       void sendTask([
         '【视频复刻 · 向导文案预览（只出文案，禁止生成任何画面）】',
         '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具',
-        `- ${detail}：同节奏、同句数、同钩子位置；一句一行，不加解释、不加序号`,
+        `- ${rewrite ? '请按原片结构重写一版' : '请输出本片原口播文案'}：同节奏、同句数、同钩子位置；一句一行，不加解释、不加序号`,
+        ...swapRules,
         '- ⭐输出格式（必须严格）：先一行 `[文案草案]`，然后逐行给出最终要用的口播文案原文，最后一行 `[/文案草案]`',
         '- 该文案将作为本次复刻的唯一口播稿；用户确认后会随生成任务下发',
       ].join('\n'), rewrite ? '复刻 · 重写文案' : '复刻 · 读取原片文案')
@@ -795,7 +890,16 @@ export function ReplicationWizard(props: {
 
   /* —— 真实工作流进度轮询（与经典 ConsoleBody 同端点）—— */
   useEffect(() => {
-    if (screen !== 'analyzing' && screen !== 'generating') return
+    /* ⭐⭐O175af（1130 用户实测「左侧和右侧同步吗？」）：
+     * 旧实现只在这两屏轮询 → 一旦 blocked 跳到 `analyzeFailed` 就**再也不会观察**，
+     * 用户重试后右侧永远停在旧错误上（实测停 16 分钟）。
+     *
+     * 现在把 `analyzeFailed`（失败屏）也纳入观察范围：
+     *   · 失败屏期间继续轮询，一旦左侧重试推进（status 变 start/done），
+     *     自动把用户带回对应流程屏，右侧始终跟得上左侧；
+     *   · 失败屏用**慢轮询**（15s），避免无意义的高频请求。 */
+    const observingFailure = screen === 'analyzeFailed'
+    if (screen !== 'analyzing' && screen !== 'generating' && !observingFailure) return
     const start = Date.now()
     /* O175 v9（用户 05:39 三截图「左侧任务才 1/5，右侧已 92%」）：进度数字
      * **禁止时间空跑**——旧版每秒向 92% 缓动封顶，与真实进度完全脱钩（引擎
@@ -809,6 +913,8 @@ export function ReplicationWizard(props: {
     let allDoneSince = 0
     const cap = (): number => Math.min(stageBase > 0 ? stageBase + 12 : (screen === 'analyzing' ? 24 : 48), 90)
     const tick = window.setInterval(() => {
+      /* O175af：失败屏不推进进度条（任务确实停了，再爬数字就是虚报）。 */
+      if (observingFailure) return
       /* O175 v11（用户令「精准的进度对应」）：有真实任务清单时，进度=完成度
        * （done 项 + 进行中项 45% 权重）/总数 × 90，与左侧任务条逐项同步；
        * 无清单（模型没建 todo）才回落 v9 台阶窄带。 */
@@ -871,12 +977,42 @@ export function ReplicationWizard(props: {
         const updatedAt = Date.parse(raw.updated_at ?? w.updated_at ?? '')
         if (Number.isFinite(updatedAt) && updatedAt < dispatchTimeRef.current - 5000) return
         /* O175 v7（用户实测「拆解失败却显示成功」）：失败必须显性呈现——
-         * blocked=抓取/拆解失败 → 失败屏（原因+重试+上传指引），绝不假装成功。 */
+         * blocked → 失败屏（原因+兜底动作），绝不假装成功。
+         *
+         * ⭐⭐O175af（1130 用户实测「他好像有失败…左侧和右侧同步吗？」）：
+         * 旧实现在这里 `clearInterval(poll)` **永久杀掉轮询**，且不论哪个阶段都跳
+         * 「拆解失败」。实测后果：左侧已推进到「第1段成功/第2段异常/第3-6段失败」，
+         * 右侧仍停在 16 分钟前那条「产品图门禁」旧错误上，用户完全看不到新进展。
+         *
+         * 新语义：
+         *  · **不杀轮询**——只把它降频（下方 `blocked` 态走 15s 慢轮询），
+         *    这样用户重试后右侧能自动跟上；
+         *  · 按 `stage` 判定失败发生在哪个阶段，写进 `failedStage`
+         *    供失败屏分支（O175ac）；
+         *  · 记录 `failedAt`，让失败屏能显示「这条有多旧」。 */
         if (w.status === 'blocked') {
-          window.clearInterval(tick)
-          window.clearInterval(poll)
-          setResultNote(typeof w.detail === 'string' && w.detail !== '' ? w.detail : '抓取或拆解失败（详见左侧对话）')
-          goNext('analyzeFailed')
+          const stageOfBlocked = typeof w.stage === 'string' ? w.stage : ''
+          const inGenerate = stageOfBlocked === '生成' || stageOfBlocked === '质检' || stageOfBlocked === '交付'
+          setFailedStage(inGenerate ? 'generate' : 'analyze')
+          setFailedAt(Number.isFinite(updatedAt) ? updatedAt : Date.now())
+          setResultNote(typeof w.detail === 'string' && w.detail !== '' ? w.detail : '任务被阻断（详见左侧对话）')
+          /* 首次进入失败屏才翻页；已在失败屏则只更新文案（保持观察，不打断用户阅读） */
+          if (screen !== 'analyzeFailed') {
+            window.clearInterval(tick)   // 进度条动画停掉（任务确实停了）
+            goNext('analyzeFailed')
+          }
+          return
+        }
+        /* ⭐O175af：**左侧已恢复**（status 变回 start，且状态比失败更新）→ 右侧自动跟上。
+         * 这是「用户重试后右侧不再卡在旧错误上」的关键分支：
+         * 失败屏期间慢轮询会走到这里，把用户直接带回正在跑的那一屏（分析中/生成中），
+         * 无需用户手动点任何东西。 */
+        if (screen === 'analyzeFailed' && w.status === 'start') {
+          const stageNow = typeof w.stage === 'string' ? w.stage : ''
+          const backToGenerate = stageNow === '生成' || stageNow === '质检' || stageNow === '交付'
+          setResultNote('')
+          setFailedAt(null)
+          goNext(backToGenerate ? 'generating' : 'analyzing')
           return
         }
         if (w.status === 'done') {
@@ -915,7 +1051,9 @@ export function ReplicationWizard(props: {
           setProg(p => (base > p.pct ? { pct: base, text: `${w.stage}中…` } : p))
         }
       } catch { /* 宿主未就绪：继续模拟进度 */ }
-    }, 2500)
+      /* O175af：失败屏用慢轮询（15s）——只为「左侧恢复后右侧能跟上」，
+       * 不需要 2.5s 的高频。正常进度期保持 2.5s。 */
+    }, observingFailure ? 15_000 : 2_500)
     return () => {
       window.clearInterval(tick)
       window.clearInterval(poll)
@@ -1116,6 +1254,8 @@ export function ReplicationWizard(props: {
     <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`} onClick={onClick}>{label}</button>
   )
 
+  /* 视频上传仍用带 footer 的原始 dropZone（链接输入框在卡片内底部）。
+   * 图片三屏已改用下方 imagePicker（O175x 框内网格 + O175w 粘贴通道）。 */
   const dropZone = (
     label: string, hint: string, accept: string, multiple: boolean,
     onFiles: (files: FileList) => void, footer?: ReactNode,
@@ -1123,17 +1263,97 @@ export function ReplicationWizard(props: {
     <DropZone label={label} hint={hint} accept={accept} multiple={multiple} onFiles={onFiles} footer={footer} />
   )
 
-  const imageRows = (list: PickedFile[], onRemove: (idx: number) => void): ReactNode => (
-    <div className={css.wizImgGrid}>
-      {list.map((f, i) => (
-        <div key={`${f.name}-${i}`} className={css.wizImgCell}>
-          {f.localUrl !== undefined ? <img src={f.localUrl} alt={f.name} /> : null}
-          {f.uploading ? <span className={css.wizImgUploading}>上传中…</span> : <span className={css.wizImgOk}>✓</span>}
-          <button type="button" className={css.wizImgRemove} title="移除" onClick={() => onRemove(i)}>×</button>
-        </div>
-      ))}
-    </div>
-  )
+  /* ⭐⭐O175x（1130 用户拍板）：
+   * 「照片上传之后应该是在上传的框里，不应该在它外边。上传的框里再有一个小框，
+   *   是加号就行了，你懂吗？先进的软件都是这样的。」
+   *
+   * 旧形态：`dropZone(...)` 与 `imageRows(...)` 是**并列兄弟节点** →
+   *   有图之后虚线框仍显示大图标 +「添加产品照片 / JPG / PNG，最多 9 张」，
+   *   缩略图排在框**下方外面**，看起来像两块不相干的东西。
+   *
+   * 新形态（先进软件通用做法，三屏共用）：
+   *   · 空态：整块虚线框 = 大图标 + 文案，点击选文件（原样保留）；
+   *   · 有图：同一块虚线框内部渲染 `[...缩略图, 「+」格子]` 网格，
+   *     「+」与缩略图同尺寸、虚线边、居中，点击继续追加；
+   *   · 满额时「+」消失；
+   *   · 有图后不再显示大图标与大提示文案（避免与缩略图抢视线）。
+   *
+   * ⭐O175w（1130 实测）：原生文件选择器在 Tauri 下是屏幕外的 NSOpenPanel，
+   *   任何自动化都无法驱动 → 用户必须手点。加**粘贴通道**：
+   *   聚焦本区域后 Cmd+V 可直接从剪贴板上传图片（截图/复制的图），
+   *   既是最符合直觉的操作，也是唯一能被脚本/测试驱动的入口。
+   */
+  const imagePicker = (
+    kind: 'product' | 'character' | 'scene',
+    list: PickedFile[],
+    max: number,
+    onRemove: (idx: number) => void,
+  ): ReactNode => {
+    const full = list.length >= max
+    const zoneLabel = kind === 'product' ? '添加产品照片' : kind === 'character' ? '添加人物照片' : '添加场景照片'
+    const zoneHint = `JPG / PNG，最多 ${max} 张${kind === 'product' ? '（白底/实拍更准）' : ''}`
+    const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>): void => {
+      const files = Array.from(e.clipboardData?.files ?? []).filter(f => f.type.startsWith('image/'))
+      if (files.length === 0) return
+      e.preventDefault()
+      /* 复用 pickImages 的上传链路：构造一个 FileList 兼容对象不方便，
+       * 这里直接用同一套逻辑（逐张 uploadAsset）。 */
+      void (async () => {
+        for (const file of files.slice(0, max - list.length)) {
+          await pickImages(kind, [file] as unknown as FileList)
+        }
+      })()
+    }
+    return (
+      <div
+        className={css.wizDrop}
+        onPaste={handlePaste}
+        tabIndex={0}
+        style={list.length > 0 ? { padding: 10 } : undefined}
+      >
+        {list.length === 0 ? (
+          <DropZone label={zoneLabel} hint={zoneHint} accept="image/*" multiple onFiles={(files) => { void pickImages(kind, files) }} />
+        ) : (
+          <div className={css.wizImgGrid} style={{ marginTop: 0 }}>
+            {list.map((f, i) => (
+              <div key={`${f.name}-${i}`} className={css.wizImgCell}>
+                {f.localUrl !== undefined ? <img src={f.localUrl} alt={f.name} /> : null}
+                {f.uploading ? <span className={css.wizImgUploading}>上传中…</span> : <span className={css.wizImgOk}>✓</span>}
+                <button type="button" className={css.wizImgRemove} title="移除" onClick={() => onRemove(i)}>×</button>
+              </div>
+            ))}
+            {!full ? (
+              <button
+                type="button"
+                className={css.wizImgCell}
+                title={`继续${zoneLabel}（也可直接 Cmd+V 粘贴图片）`}
+                onClick={() => { void pickAddMore(kind) }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', background: 'transparent', border: '1px dashed currentColor', opacity: 0.5 }}
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
+            ) : null}
+          </div>
+        )}
+        {list.length > 0 ? (
+          <div style={{ fontSize: 11, opacity: 0.55, marginTop: 6, textAlign: 'center' }}>
+            {list.length}/{max} · 点「+」继续添加，或直接 Cmd+V 粘贴图片
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+  /** 「+」格子：调起同一个文件选择器（复用隐藏 input 的 click）。 */
+  const pickAddMore = async (kind: 'product' | 'character' | 'scene'): Promise<void> => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = 'image/*'
+    input.multiple = true
+    input.onchange = () => { if (input.files !== null && input.files.length > 0) void pickImages(kind, input.files) }
+    input.click()
+  }
 
   /* —— 各屏渲染 —— */
   /* O172 终版交互（1129 用户拍板）：顶部空间放「教程预览占位」（先静态卡，
@@ -1185,8 +1405,8 @@ export function ReplicationWizard(props: {
       if (s === 'analyzing' || s === 'generating') continue
       seen.add(s)
     }
-    const ordered = order.filter((s) => seen.has(s))
-    const extra = [...seen].filter((s) => !order.includes(s))
+    const ordered = order.filter(s => seen.has(s))
+    const extra = [...seen].filter(s => !order.includes(s))
     return [...ordered, ...extra]
   })()
   const navIdx = navSeq.indexOf(screen)
@@ -1380,17 +1600,56 @@ export function ReplicationWizard(props: {
 
   /* O175 v7：拆解失败屏（用户拍板：失败必须显性呈现+指明兜底动作）。
    * 展示失败原因 + 两个兜底动作：重试拆解 / 改为上传视频文件。 */
+  /* ⭐⭐O175ac + O175af（1130 用户实测「他好像有失败…左侧和右侧同步吗？」）：
+   *
+   * 事故：拆解+文案全部完成（14 镜/19 句），生成阶段被上游欠费拦住，
+   * 右侧却显示「拆解失败（第一步未完成）」+「常见原因：抖音登录态失效」——
+   * **阶段判断错**且**归因完全错误**，会把用户引向错误排查方向（甚至白跑一遍拆解）。
+   *
+   * 根因：`analyzeFailed` 被当成通用失败屏复用，文案与兜底动作用全部写死成拆解场景。
+   * 修法：失败屏按 `failedStage` 分支 —— 拆解失败保留原文案；生成失败换成生成专属文案，
+   * 且**不再提供「改为上传视频文件」**（原片早已有了，重传毫无意义）。
+   *
+   * 同时（O175af）：
+   *   · `blocked` 不再杀掉轮询（见轮询 effect），本屏也纳入轮询观察范围，
+   *     一旦左侧重试推进，右侧能自动跟上；
+   *   · 展示 `blocked` 的**完整 detail** 与**发生时间**，让用户知道这条信息有多旧。 */
   if (screen === 'analyzeFailed') {
+    const failedAtGenerate = failedStage === 'generate'
+    const detailText = resultNote !== ''
+      ? resultNote
+      : failedAtGenerate
+        ? '生成阶段被阻断，详见左侧对话。'
+        : '抓取或拆解失败，详见左侧对话。'
+    const occurredAt = failedAt !== null
+      ? new Date(failedAt).toLocaleString('zh-CN', { hour12: false })
+      : ''
     return shell(
       <>
-        <div className={css.wizTitle}>拆解失败（第一步未完成）</div>
-        <div className={css.wizSub}>{resultNote !== '' ? resultNote : '抓取或拆解失败，详见左侧对话。'}</div>
+        <div className={css.wizTitle}>{failedAtGenerate ? '生成被阻断' : '拆解失败（第一步未完成）'}</div>
+        <div className={css.wizSub}>{detailText}</div>
+        {occurredAt !== '' ? (
+          <div className={css.wizSub} style={{ opacity: 0.6, fontSize: 12 }}>
+            发生时间：{occurredAt}（若左侧已有新进展，本屏会自动刷新）
+          </div>
+        ) : null}
         <div className={css.wizSummary}>
-          常见原因：① 抖音登录态失效——请看左侧弹出的提示框重新登录；② 链接解析失败——请把原片视频文件直接上传（最稳妥的兜底）。完成任一操作后点「重试拆解」。
+          {failedAtGenerate
+            ? '已完成的环节（拆解、文案、产品白底图、分段提示词）都已保存在任务目录，重试时不会从头再来。常见原因：① 视频生成服务上游额度/服务异常（平台侧问题，稍后重试即可）；② 单个分段生成超时。'
+            : '常见原因：① 抖音登录态失效——请看左侧弹出的提示框重新登录；② 链接解析失败——请把原片视频文件直接上传（最稳妥的兜底）。完成任一操作后点「重试拆解」。'}
         </div>
         <div className={css.wizActions}>
-          {ghostBtn('改为上传视频文件', () => { setSourceMode('upload'); setScreen('upload') })}
-          {primaryBtn('重试拆解', false, () => { dispatchedRef.current = null; dispatchAnalyze(); goNext('analyzing') })}
+          {failedAtGenerate ? (
+            <>
+              {ghostBtn('回上一步改参数', () => goLook('specs'))}
+              {primaryBtn('重试生成', false, () => { dispatchedRef.current = null; setGenerating(true); dispatchGenerate(); goNext('generating') })}
+            </>
+          ) : (
+            <>
+              {ghostBtn('改为上传视频文件', () => { setSourceMode('upload'); setScreen('upload') })}
+              {primaryBtn('重试拆解', false, () => { dispatchedRef.current = null; dispatchAnalyze(); goNext('analyzing') })}
+            </>
+          )}
         </div>
       </>,
     )
@@ -1454,8 +1713,7 @@ export function ReplicationWizard(props: {
           <span>产品名称</span>
           <input value={productName} placeholder="例：XX 保温杯（外观/卖点可写在特别要求里）" onChange={e => setProductName(e.target.value)} />
         </label>
-        {dropZone('添加产品照片', 'JPG / PNG，最多 9 张', 'image/*', true, (files) => { void pickImages('product', files) })}
-        {imageRows(productImgs, i => setProductImgs(productImgs.filter((_, idx) => idx !== i)))}
+        {imagePicker('product', productImgs, 9, i => setProductImgs(productImgs.filter((_, idx) => idx !== i)))}
         <div className={css.wizActions}>
           {ghostBtn('跳过', () => goNext(nextAfter('product')))}
           {primaryBtn('下一步', false, () => goNext(nextAfter('product')))}
@@ -1469,8 +1727,7 @@ export function ReplicationWizard(props: {
       <>
         <div className={css.wizTitle}>换上你的人物</div>
         <div className={css.wizSub}>传 1~3 张人物参考照片；不传 = 保持原片人物。</div>
-        {dropZone('添加人物照片', 'JPG / PNG，最多 3 张', 'image/*', true, (files) => { void pickImages('character', files) })}
-        {imageRows(characterImgs, i => setCharacterImgs(characterImgs.filter((_, idx) => idx !== i)))}
+        {imagePicker('character', characterImgs, 3, i => setCharacterImgs(characterImgs.filter((_, idx) => idx !== i)))}
         <div className={css.wizActions}>
           {ghostBtn('跳过', () => goNext(nextAfter('character')))}
           {primaryBtn('下一步', false, () => goNext(nextAfter('character')))}
@@ -1484,8 +1741,7 @@ export function ReplicationWizard(props: {
       <>
         <div className={css.wizTitle}>换上你的场景</div>
         <div className={css.wizSub}>传 1~3 张场景参考图；不传 = 保持原片场景。</div>
-        {dropZone('添加场景图片', 'JPG / PNG，最多 3 张', 'image/*', true, (files) => { void pickImages('scene', files) })}
-        {imageRows(sceneImgs, i => setSceneImgs(sceneImgs.filter((_, idx) => idx !== i)))}
+        {imagePicker('scene', sceneImgs, 3, i => setSceneImgs(sceneImgs.filter((_, idx) => idx !== i)))}
         <div className={css.wizActions}>
           {ghostBtn('跳过', () => goNext(nextAfter('scene')))}
           {primaryBtn('下一步', false, () => goNext(nextAfter('scene')))}
@@ -1690,7 +1946,7 @@ export function ReplicationWizard(props: {
     </>,
   )
 
-/* ⭐O175s：封面独立屏（1130 用户拍板「封面应该是下一步」）。
+  /* ⭐O175s：封面独立屏（1130 用户拍板「封面应该是下一步」）。
  *
  * 与结果页彻底分离，原因有二：
  *   ① 一步一页——结果页已有原片/成片两栏播放器，再塞三张封面卡就必须下滚；
