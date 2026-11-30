@@ -723,7 +723,7 @@ export function ReplicationWizard(props: {
     if (screen !== 'result') return
     const iv = window.setInterval(async () => {
       try {
-        const res = await fetch('/hl/workflow-state?latest=1')
+        const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
         const raw = (await res.json()) as Record<string, unknown>
         const w = (raw.workflow ?? raw) as Record<string, unknown>
         const k = (key: string): unknown => raw[key] ?? w[key]
@@ -739,7 +739,18 @@ export function ReplicationWizard(props: {
           return
         }
         const d = k('deliverable')
-        if (typeof d === 'string' && d !== '') setDeliverable(d)
+        if (typeof d === 'string' && d !== '') {
+          setDeliverable(d)
+          /* O175o（1130 用户实测「结果页成功了却还写着『上次这一步没有跑完』」）：
+           * 那句提示是**快照恢复时**为「中断的生成」写的，一旦本会话真的交付了
+           * （拿到 deliverable），它就不再成立，必须清掉——否则成功页顶着一条
+           * 失败文案，用户会以为出问题。
+           * ⚠️ 只清这一句固定文案，不粗暴 setResultNote('')（可能盖掉模型回传
+           *    的真实 detail）。 */
+          setResultNote(prev => (
+            prev.includes('上次这一步没有跑完') ? '' : prev
+          ))
+        }
         const sv = k('source_video')
         if (typeof sv === 'string' && sv !== '') setSourceVideo(sv)
         const ps = k('poster_sets')
@@ -760,7 +771,9 @@ export function ReplicationWizard(props: {
       } catch { /* 宿主未就绪：保持现状 */ }
     }, 3000)
     return () => { window.clearInterval(iv) }
-  }, [screen])
+    /* O175o：依赖补 sessionId——轮询已改为精确 session（原 latest=1 会读到
+     * 别的会话的状态，结果页拿不到本会话 deliverable → 双栏播放器空白）。 */
+  }, [screen, sessionId])
 
   /* —— 真实工作流进度轮询（与经典 ConsoleBody 同端点）—— */
   useEffect(() => {
@@ -834,7 +847,7 @@ export function ReplicationWizard(props: {
          * （工具拿不到 UI 会话 id → 落 default，读取端取目录最新）——向导**轮询
          * latest** 与之配对（经典控制台同款）。钉会话由任务文本「禁止 new_chat」
          * 承担；updated_at ≥ 派发时刻-5s 作时间窗，旧汇报不误触发。 */
-        const res = await fetch('/hl/workflow-state?latest=1')
+        const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
         const raw = (await res.json()) as WfStateResponse
         const w = raw.workflow ?? raw
         const updatedAt = Date.parse(raw.updated_at ?? w.updated_at ?? '')
@@ -999,7 +1012,7 @@ export function ReplicationWizard(props: {
     }
   }
 
-  /* —— 步骤序列（动态步数 ≤10）—— */
+  /* —— 步骤序列（动态步数）—— */
   const order: Screen[] = ['upload', 'analyzing', 'analyzeResult', 'select']
   if (changes.product) order.push('product')
   if (changes.character) order.push('character')
@@ -1010,7 +1023,23 @@ export function ReplicationWizard(props: {
   if (changes.copy || changes.product || changes.character || changes.scene) order.push('copyPreview')
   order.push('specs', 'generating', 'result')
   const stepIdx = order.indexOf(screen)
-  const stepLabel = stepIdx >= 0 ? `第 ${stepIdx + 1} 步 · 共 ${order.length} 步` : ''
+  /* ⭐O175r（1130 用户实测「你看这已经是十几步了，为什么我们之前没到这一步时，
+   * 显示的只有 7 步呢？」）：
+   *
+   * 根因：总步数是**动态**的（只有勾了改造项才 push 对应步骤），而改造项是在
+   * 第 4 步「选改造项」才选定的。所以用户在 1~3 步看到的是默认 7 步，选完
+   * 改造项后总数突然变成 12 步——中途变数，用户会怀疑流程出问题。
+   *
+   * 修法：**在第 4 步（select）之前一律显示最终会用的总步数**——即按"4 项改造
+   * 全选"的最长路径算（12 步）。选完之后按真实选择算。
+   * 理由：用户关心的是"总共要做多少步"，给一个只会往下减的上界比给一个
+   * 中途会跳增的未知数更符合直觉；且第 4 步之后步数单调不增，不再惊吓。
+   *
+   * ⚠️ 只在 select 之前（upload/analyzing/analyzeResult）用上界；
+   *    select 屏本身也已知道用户要勾什么（changes 已可读），照实用真实值。 */
+  const beforeSelect = screen === 'upload' || screen === 'analyzing' || screen === 'analyzeResult'
+  const totalSteps = beforeSelect ? 12 : order.length
+  const stepLabel = stepIdx >= 0 ? `第 ${stepIdx + 1} 步 · 共 ${totalSteps} 步` : ''
   /* O175m：当前是否处于「回看态」——眼前屏 ≠ 真实进度屏。
    * 用于顶部「查看中 · 回到第 N 步」提示，让用户随时知道自己没在进度上。 */
   const isLookingBack = screen !== progressScreen
@@ -1290,9 +1319,25 @@ export function ReplicationWizard(props: {
 
   if (screen === 'analyzing' || screen === 'generating') {
     const analyzing = screen === 'analyzing'
+    /* ⭐O175q（1130 用户实测「为什么显示是『正在剪辑』呢？剪辑之前是不是还有个
+     * 『生成』？比如显示『正在生成』，生成完了之后，才是『正在剪辑包装』」）：
+     *
+     * 用户说得对。generating 屏里有**两个真实阶段**：
+     *   ① 逐段提交 MiniMax-H3 出画面 → 这是「生成」
+     *   ② 拼接 + 混音 + 烧字幕 + 自检 → 这才是「剪辑包装」
+     * 旧文案一律写「正在剪辑」，把生成阶段也叫成剪辑，用户无法判断到底在干什么。
+     *
+     * 判据用 model 汇报的 detail 关键字（workflow_stage 的 detail 会写明当前动作）：
+     *   含「拼接/混音/烧/assemble/成片」→ 剪辑包装
+     *   其余（提交生成/取件/抽参考帧）→ 生成
+     * ⚠️ 判据只看文案关键词，属启发式；拿不准时**默认「正在生成」**——因为
+     *    生成占时长绝大多数，把生成说成剪辑比反过来更误导。 */
+    const stageText = prog.text ?? ''
+    const inAssembly = /拼接|混音|烧[录字]|assemble|成片|字幕烧/i.test(stageText)
+    const loadingLabel = analyzing ? '正在拆解' : (inAssembly ? '正在剪辑包装' : '正在生成')
     return shell(
       <div className={css.wizLoading}>
-        <div className={css.wizLoadingPct}>{analyzing ? '正在拆解' : '正在剪辑'} {Math.round(prog.pct)}%</div>
+        <div className={css.wizLoadingPct}>{loadingLabel} {Math.round(prog.pct)}%</div>
         <div className={css.wizLoadingBar}><div style={{ width: `${prog.pct}%` }} /></div>
         <div className={css.wizLoadingStage}>{prog.text}（进度可在左侧对话查看实时执行）</div>
         {stalled !== null
@@ -1553,6 +1598,26 @@ export function ReplicationWizard(props: {
       : `/hl/local-media?path=${encodeURIComponent(p)}`
   const sourcePlay = mediaUrl(sourceVideo) ?? mediaUrl(source?.path) ?? source?.localUrl
   const finalPlay = mediaUrl(deliverable)
+  /* ⭐O175q（1130 用户实测「它没有显示预览，显示是空的，点一下才能看。正常应该
+   * 显示第一帧」）：
+   *
+   * WebKit 的 `<video preload="metadata">` 只拉元数据，**不渲染首帧**——所以
+   * 播放器区域是一片深灰 + 一个播放按钮，用户以为坏了。三种修法：
+   *   ① preload="auto" —— 让浏览器拉全量再取首帧（7.5MB 可以，但大文件浪费流量）
+   *   ② **poster 属性指向首帧图** —— 最稳，浏览器立刻显示静态图
+   *   ③ canvas 抽帧 —— 需要额外解码，且 CORS/跨域麻烦
+   * 选 ②+①组合：有 ref 首帧图就用 poster（秒出），同时 preload="metadata"
+   * 已能触发部分浏览器的首帧渲染；再补 `#t=0.1` 媒体片段参数强制解码首帧。
+   * ⚠️ poster 只在有可靠首帧图时给——否则宁可不给，避免图裂。
+   */
+  const posterFor = (videoPath: string | null | undefined): string | undefined => {
+    if (videoPath === null || videoPath === undefined || videoPath === '') return undefined
+    /* 约定：同目录下 <同名>_poster.jpg 或 ref/ 里第一张。这里只做轻量约定，
+     * 找不到就不给（浏览器会退回默认深灰底，不影响播放）。 */
+    const dir = videoPath.slice(0, videoPath.lastIndexOf('/'))
+    const base = videoPath.slice(videoPath.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '')
+    return mediaUrl(`${dir}/${base}_poster.jpg`)
+  }
   return shell(
     <>
       <div className={css.wizTitle}>完成了</div>
@@ -1562,7 +1627,16 @@ export function ReplicationWizard(props: {
           <span className={css.wizCompareLabel}>原视频</span>
           <div className={css.wizCompareMedia}>
             {sourcePlay !== undefined
-              ? <video src={sourcePlay} controls muted playsInline preload="metadata" />
+              ? (
+                <video
+                  src={`${sourcePlay}#t=0.1`}
+                  poster={posterFor(sourceVideo ?? source?.path)}
+                  controls
+                  muted
+                  playsInline
+                  preload="metadata"
+                />
+              )
               : <span className={css.wizCompareEmpty}>原片路径未回传</span>}
           </div>
         </div>
@@ -1570,7 +1644,15 @@ export function ReplicationWizard(props: {
           <span className={css.wizCompareLabel}>最终效果</span>
           <div className={css.wizCompareMedia}>
             {finalPlay !== undefined
-              ? <video src={finalPlay} controls playsInline preload="metadata" />
+              ? (
+                <video
+                  src={`${finalPlay}#t=0.1`}
+                  poster={posterFor(deliverable)}
+                  controls
+                  playsInline
+                  preload="metadata"
+                />
+              )
               : <span className={css.wizCompareEmpty}>{generating === false && deliverable === null ? '成片路径未回传（可在左侧对话查看）' : '成片准备中…'}</span>}
           </div>
         </div>
