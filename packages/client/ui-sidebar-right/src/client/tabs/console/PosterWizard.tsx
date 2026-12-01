@@ -165,6 +165,10 @@ interface PosterSnapshot {
   style: StyleId | null
   /** 风格参考图（可选）：用户喜欢的海报/设计稿，照着它的视觉语言做。 */
   styleRefs: PickedFile[]
+  /** O175bl：品牌 LOGO（可选）——海报行业刚需，可出现在角落/页脚/主视觉旁。 */
+  logoImgs: PickedFile[]
+  /** LOGO 摆放位置。 */
+  logoPos: 'corner' | 'footer' | 'beside-product' | 'none'
   headline: string
   subline: string
   sizes: SizeId[]
@@ -202,6 +206,10 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
    * style 默认 **null**——给默认值这条约束就永远自动满足，等于没约束。 */
   const [style, setStyle] = useState<StyleId | null>(null)
   const [styleRefs, setStyleRefs] = useState<PickedFile[]>([])
+  /* ⭐O175bl（1201 用户要求）：「海报很多时候其实需要品牌或LOGO」，
+   * 所以要能选「加 LOGO / 不加 LOGO」。最多 1 张——品牌 LOGO 不该有多个版本。 */
+  const [logoImgs, setLogoImgs] = useState<PickedFile[]>([])
+  const [logoPos, setLogoPos] = useState<'corner' | 'footer' | 'beside-product' | 'none'>('corner')
   const [headline, setHeadline] = useState('')
   const [subline, setSubline] = useState('')
   /* O175bg（对齐 oil-cover）：尺寸**多选**，支持三画幅并行。
@@ -268,6 +276,10 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
           setStyle(snap.style)
         }
         if (Array.isArray(snap.styleRefs)) setStyleRefs(rehydratePicked(snap.styleRefs))
+        if (Array.isArray(snap.logoImgs)) setLogoImgs(rehydratePicked(snap.logoImgs))
+        if (snap.logoPos === 'corner' || snap.logoPos === 'footer' || snap.logoPos === 'beside-product' || snap.logoPos === 'none') {
+          setLogoPos(snap.logoPos)
+        }
         if (typeof snap.headline === 'string') setHeadline(snap.headline)
         if (typeof snap.subline === 'string') setSubline(snap.subline)
         if (Array.isArray(snap.sizes)) setSizes(snap.sizes.filter((x: unknown): x is SizeId => SIZES.some(z => z.id === x)))
@@ -291,7 +303,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   /* ══ 快照落盘（骨架统一实现：去抖 800ms + 精确 session）══ */
   const snapshot: Record<string, unknown> = {
     hlPosterWizard: {
-      v: SNAP_VERSION, screen, useProduct, productName, productImgs, style, styleRefs, headline, subline,
+      v: SNAP_VERSION, screen, useProduct, productName, productImgs, style, styleRefs, logoImgs, logoPos, headline, subline,
       sizes, trioMode, count, posterPaths, failureNote, visited,
     } satisfies PosterSnapshot,
   }
@@ -378,6 +390,20 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     }
   }
 
+  /** 上传品牌 LOGO（最多 1 张）。 */
+  const pickLogo = async (files: FileList): Promise<void> => {
+    const file = files[0]
+    if (file === undefined) return
+    const placeholder: PickedFile = { name: file.name, size: file.size, uploading: true }
+    setLogoImgs([placeholder])
+    try {
+      const path = await uploadAsset('image', file)
+      setLogoImgs([{ name: file.name, size: file.size, uploading: false, path, localUrl: URL.createObjectURL(file) }])
+    } catch {
+      setLogoImgs([])
+    }
+  }
+
   /* ══ 派发：把任务交给左侧对话（隐藏注入通道，界面零提示词泄露）══ */
   const dispatchGenerate = async (): Promise<void> => {
     setBusy(true)
@@ -422,6 +448,9 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       `每个尺寸 ${String(count)} 张（共 ${String(targets.length * count)} 张）`,
       headline !== '' ? `主标题：${headline}` : '',
       subline !== '' ? `副标题：${subline}` : '',
+      logoImgs.length > 0 && logoImgs[0]?.path !== undefined
+        ? `品牌 LOGO：${logoImgs[0].path}（摆放位置：${({ corner: '画面角落', footer: '底部页脚', 'beside-product': '主视觉旁' } as const)[logoPos === 'none' ? 'corner' : logoPos]}）`
+        : '品牌 LOGO：**不加**（不要自己编造品牌名或 logo）',
       '',
       '执行要求（按顺序，不要跳步）：',
       '1. ⛔**第一步必须调 `heightlab_product_normalize`**，把上面那些原始参考图'
@@ -448,6 +477,17 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       '3.2 标题不能只是裸文字：必须加 1–2 个**与内容相关**的装饰'
         + '（关键词柔和高亮 / 细下划线 / 轻量括号 / 状态小标），装饰文字 2–5 个词。',
       '4. 海报上的文字只用我给的标题/副标题，**不要自己加价格、促销语、角标、二维码**。',
+      /* O175bl：LOGO 规范（用户明确要求「海报很多时候需要品牌或LOGO」）。 */
+      logoImgs.length > 0
+        ? '4.2 LOGO 规范：必须**原样使用**上传的 logo 图——不重绘、不变形、不改色、不加描边、'
+          + '不替换成文字品牌名；按指定位置摆放；尺寸克制（占画面宽 8%–15%）；'
+          + '与画布边留安全距 ≥4%，不与标题/主视觉重叠。'
+        : '4.2 本张**没有**品牌 LOGO：⛔不要自己编造品牌名、logo、商标或水印。',
+      /* O175bf：风格参考图的用法（借语言不借内容）。 */
+      styleRefs.length > 0
+        ? '4.1 有风格参考图时：**只借用它的版式结构、配色体系、字体气质、留白节奏**；'
+          + '⛔不要照抄参考图里的文字、品牌、产品、logo——那些不是我们的内容。'
+        : '',
       '5. ⭐**每张生成完必须调 `heightlab_poster_check` 自检**'
         + `（expected_title 填主标题、original_prompt 填你刚才用的 prompt）。`
         + '它会把「标题错字 / 多余文字（价格/促销语/二维码/水印）/ 出现人物 / 截图残留 / 产品走形 / 主体不突出」逐项判出来。',
@@ -560,11 +600,16 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   }
 
   if (screen === 'upload') {
+    /* ⭐⭐O175bk（1201 用户实测「回退到第一页上面就有乱码」）：
+     * 上一版把这坨说明写在了 `return shell(<>` **和第一个元素之间**，
+     * 但 JSX 子节点里 `/* ... *\/` **不是注释**，而是**纯文本**，会被原样渲染到界面上。
+     * 正确做法：JSX 内必须写 `{/* ... *\/}`；或者（更好）把说明提到 return 之前
+     * 作为真正的 JS 注释——本文件采用后者，避免同类错误再犯。
+     *
+     * 历史背景（移到这里，不再进界面）：
+     * O175bg 用户指出「还是上传产品图啊」——上一轮只把「产品名」拆走，
+     * 但第一步仍强制上传产品图 = 仍是产品图思维。现在改为可选素材。 */
     return shell(<>
-      /* ⭐⭐O175bg（1201 用户第二次指出）：「还是上传产品图啊」——
-       * 上一轮我只是把「产品名」拆走了，但**第一步仍然强制上传产品图**，
-       * 等于还是「产品图思维」。海报可以是纯文案/品牌宣言/活动通知/节日祝福，
-       * 根本不需要产品图。所以这一屏改成**可选素材**，允许直接跳过。 */
       <div className={css.wizTitle}>上传产品图</div>
       <div className={css.wizSub}>白底图或实拍最好——我会先把促销字/水印/手清洗掉，再画进海报。</div>
       <div
@@ -751,6 +796,68 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
           onChange={e => setSubline(e.target.value)}
         />
       </div>
+      {/* ⭐O175bl（1201 用户要求）：「海报很多时候其实需要品牌或LOGO，
+          所以有的地方应该可以选择添加LOGO或不添加LOGO」。
+          放在文案页之后同一屏的「品牌露出」区块——它和文案同属「海报上要出现的内容」，
+          不算把两件事塞进一屏（核心问题仍只有「文字」一个）。 */}
+      <div className={css.wizFieldBlock}>
+        <div className={css.wizFieldLabel}>品牌 LOGO（可选）</div>
+        {logoImgs.length === 0 ? (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <label
+              className={css.wizDrop}
+              style={{ display: 'block', flex: 1, cursor: 'pointer', textAlign: 'center', padding: '16px 0' }}
+            >
+              <input
+                type="file" accept="image/*" hidden
+                onChange={e => { if (e.target.files !== null) void pickLogo(e.target.files); e.target.value = '' }}
+              />
+              <div style={{ fontSize: 13, fontWeight: 600 }}>加 LOGO</div>
+              <div style={{ fontSize: 11, opacity: 0.55, marginTop: 4 }}>PNG 透明底最佳</div>
+            </label>
+            <button
+              type="button"
+              className={`${css.wizChoice} ${css.wizChoiceOn}`}
+              style={{ flex: 1, minHeight: 'auto', padding: '16px 0' }}
+              onClick={() => { setLogoImgs([]); setLogoPos('none') }}
+            >
+              <span className={css.wizChoiceTitle} style={{ fontSize: 13 }}>不加 LOGO</span>
+              <span className={css.wizChoiceDesc} style={{ fontSize: 11 }}>纯文字/产品海报</span>
+            </button>
+          </div>
+        ) : (
+          <div className={css.wizImgGrid} style={{ marginTop: 0 }}>
+            {logoImgs.map((f, i) => (
+              <div key={`${f.name}-${String(i)}`} className={css.wizImgCell}>
+                {f.localUrl !== undefined ? <img src={f.localUrl} alt={f.name} /> : null}
+                {f.uploading === true
+                  ? <span className={css.wizImgUploading}>上传中…</span>
+                  : <span className={css.wizImgOk}>✓</span>}
+                <button
+                  type="button" className={css.wizImgRemove} title="移除"
+                  onClick={() => { setLogoImgs([]); setLogoPos('none') }}
+                >×</button>
+              </div>
+            ))}
+          </div>
+        )}
+        {logoImgs.length > 0 ? (
+          <div className={css.wizSegCtrl} style={{ marginTop: 8 }}>
+            {([
+              ['corner', '角落'],
+              ['footer', '页脚'],
+              ['beside-product', '主视觉旁'],
+            ] as const).map(([id, name]) => (
+              <button
+                key={id} type="button"
+                className={`${css.wizSeg} ${logoPos === id ? css.wizSegOn : ''}`}
+                onClick={() => setLogoPos(id)}
+              >{name}</button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook('style'))}
         {primaryBtn('下一步', false, () => goNext('size'))}
@@ -840,6 +947,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
          * 而且产品图是 0 张时整行都不该出现（那是「不需要产品」的正常情况）。 */}
         {useProduct === 'yes' ? <div>产品图：{String(productImgs.length)} 张</div> : null}
         {styleRefs.length > 0 ? <div>风格参考图：{String(styleRefs.length)} 张</div> : null}
+        <div>品牌 LOGO：{logoImgs.length > 0 ? `有（${({ corner: '角落', footer: '页脚', 'beside-product': '主视觉旁', none: '不加' } as const)[logoPos]}）` : '不加'}</div>
         <div>风格：{styleSummary}</div>
         <div>尺寸：{confirmedSizes.map(t => t.name).join('、')}{trioMode ? '（三画幅）' : ''}</div>
         <div>数量：每尺寸 {String(count)} 张，共 {String(confirmedSizes.length * count)} 张</div>
