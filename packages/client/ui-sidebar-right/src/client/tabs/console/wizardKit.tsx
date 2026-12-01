@@ -131,7 +131,9 @@ const SNAPSHOT_DEBOUNCE_MS = 800
  * 向导每次输入都会变，但没必要每次都打网络。800ms 内的连续变化合并成一次写。
  *
  * @param sessionId 当前会话 id（空则不写——宁可丢快照也不写错会话）
- * @param snapshot  要持久化的内容（通常是 wizard 的全部业务 state）
+ * @param snapshot  要持久化的内容（= **draft 文件的完整内容**，形如
+ *                  `{ hlPosterWizard: {...} }`；一个会话只归属一个模板，
+ *                  所以这里就是该模板的 key → 数据）
  * @param enabled   条件开关（如「还没有真实产出时不写」，避免脏快照）
  */
 export function useWizardSnapshot(
@@ -151,7 +153,23 @@ export function useWizardSnapshot(
       void fetch('/hl/console-draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session: sessionId, hlWizard: snapshot }),
+        /* ⭐O175ce（1202 全链审计，**骨架级重大 bug**）：
+         *
+         * 原写法是 `{ session, hlWizard: snapshot }` —— **漏了 `draft` 包装**。
+         * 而宿主 `/hl/console-draft` 只读 `body.draft`：
+         *     writeFileSync(file, JSON.stringify(data.draft ?? null))
+         * 于是 `data.draft` 永远是 `undefined` → **每次写都把 draft 文件清成 `null`**。
+         *
+         * 后果（海报是当时唯一调用方，所以只有它中招）：
+         *   · 向导快照**从未真正落盘过**；
+         *   · 「回到第几步、填了什么」永远恢复不了，只能靠 `workflow-state`
+         *     做粗粒度二级恢复（交付/生成/确认 三档）；
+         *   · 更糟：这个覆盖写会**清掉同会话里别的 key**（等第二模板共用骨架时必炸）。
+         *
+         * 修正：把 snapshot 作为 `draft` 的**完整内容**发送，与宿主的读法对齐
+         * （`draft: { hlPosterWizard: {...} }`）。同时宿主端改为 **merge 写**，
+         * 双保险：任何模板写入都不会清掉别的模板的 key。 */
+        body: JSON.stringify({ session: sessionId, draft: snapshot }),
       }).catch(() => { /* 快照写失败不阻塞用户操作 */ })
     }, SNAPSHOT_DEBOUNCE_MS)
     return () => {

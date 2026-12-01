@@ -180,8 +180,6 @@ interface PosterSnapshot {
 /* ════════ 二、组件 ════════ */
 
 export function PosterWizard(props: TemplateWizardProps): ReactNode {
-  /* todos 暂时未用（未来可做「引擎空闲」兜底按钮，与复刻同款）；
-   * 保留参数是为了让所有模板向导的 props 契约一致。 */
   const { sessionId, onExit, onClose } = props
   /* ⭐O175bw：把「完成」和「回滚」分开——
    * · 完成 → onClose（关闭创作控制台）
@@ -229,6 +227,37 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   const [wfStage, setWfStage] = useState('')
   const [wfStatus, setWfStatus] = useState('')
   const [wfDetail, setWfDetail] = useState('')
+
+  /* ⭐O175cg（1202 全链审计）：**卡死兜底**（复刻有、海报原来完全没有）。
+   *
+   * 原实现只认 `workflow_stage` 的 `done` / `blocked`。如果 agent 压根没启动
+   * （派发丢失、权限拦截、模型没按任务文本调工具），或上报 start 后就再也没消息，
+   * 界面会**永久停在「正在生成海报」**，用户唯一的出路是自己发现左边的
+   * 「如果超过 1 分钟还没有进展…」那句提示——那不是兜底，那是让他读文档。
+   *
+   * 与复刻 v8 同款判据（两分支，绝不无限卡死）：
+   *   ① 引擎跑过又转空闲 ≥4s（`[data-chat-running]`，留缓冲让最后一拍
+   *      workflow_stage 汇报先被 5s 轮询吃掉）→ 回合已结束但 done/blocked 漏报
+   *   ② 引擎始终没跑起来 → 45s 绝对兜底（安全性质不变）
+   * 亮按钮只给「重试 / 回去改参数」，不改任何状态。 */
+  const [stalled, setStalled] = useState<'idle' | 'timeout' | null>(null)
+  useEffect(() => {
+    if (screen !== 'generating') { setStalled(null); return }
+    let seenRunning = false
+    let idleSince = 0
+    const t0 = Date.now()
+    const iv = window.setInterval(() => {
+      const running = document.querySelector('[data-chat-running]') !== null
+      if (running) { seenRunning = true; idleSince = 0; setStalled(null); return }
+      if (seenRunning) {
+        if (idleSince === 0) { idleSince = Date.now(); return }
+        if (Date.now() - idleSince > 4000) setStalled('idle')
+        return
+      }
+      if (Date.now() - t0 > 45_000) setStalled('timeout')
+    }, 1000)
+    return () => { window.clearInterval(iv) }
+  }, [screen])
 
   /* ── 导航：真前进 vs 回看 ── */
   const goNext = (s: Screen): void => {
@@ -490,7 +519,16 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
      * 只是质量差），所以这里用**显式步骤 + 自检要求**代替硬门禁。 */
     const text = [
       '【模板创作任务】海报图片',
-      '（执行前先读章程：`~/.heightlab/yunj-skills/heightlab-agent-poster/SKILL.md`）',
+      /* ⭐O175cf（1202 全链审计）：**不要硬编码章程绝对路径**。
+       *
+       * 原来硬编码了一条生产 home 下的绝对路径（`yunj-skills/<slug>/SKILL.md`）——
+       * 三处全错：① 章程实际落在 `<home>/dsh-home/skills/<slug>/`（走 skill-sync
+       * 下发），不是 `yunj-skills`；② dev 环境 home 是 `~/.heightlab-dev`，
+       * 硬编码 `~/.heightlab` 必然读到生产目录；③ 该文件此前根本没下发过。
+       *
+       * 与复刻保持一致：**只按 skill 名路由**，由运行时自己解析路径。
+       * 若该 skill 确实未安装，模型应当如实说「章程缺失」而不是假装读过。 */
+      '（执行前先读章程 skill：`heightlab-agent-poster`。读不到就如实说明，不要凭猜测执行）',
       '',
       `产品：${productName !== '' ? productName : '（未填名称，请从产品图识别）'}`,
       `原始参考图（用户上传，可能含促销文字/水印/手/拼图）：${productImgs.map(p => p.path).filter(Boolean).join('、') || '（未上传）'}`,
@@ -527,6 +565,9 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
           + '⛔不要凭空编造任何产品、商品、包装，也不要从风格参考图里搬一个产品过来。'
           + '画面主体靠**版式、大字标题、主视觉符号/质感**撑起来。\n'
           + '2. 没有产品图，因此不要传 `image_source`（或只在有风格参考图时传风格参考图）。',
+      '2.5 ⭐**开工第一件事**先调 `workflow_stage`（template=海报图片, stage=生成, status=start）——'
+        + '右侧工作台靠它判断任务真的启动了（漏调=界面只能等 45 秒兜底）；'
+        + '每个画幅出图后调一次 status=update，最后按第 6 条报 done。',
       '3. 按上面风格与尺寸调 `heightlab_image_generate`。'
         + (targets.length > 1
           ? '**每个画幅一次独立调用**（不要用 n 出变体来凑画幅），并并发提交；'
@@ -562,7 +603,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         + '它会把「标题错字 / 多余文字（价格/促销语/二维码/水印）/ 出现人物 / 截图残留 / 产品走形 / 主体不突出」逐项判出来。',
       '5.1 有 FAIL 项时：**用返回的 repair_prompt 重生成一次**（最多一次），再调一次质检确认；'
         + '⛔不要跳过质检直接交付——用户会看到错字和多余文字。',
-      '6. 全部通过后用 workflow_stage 上报（stage=交付, status=done），deliverable 填成品路径。',
+      '6. 全部通过后用 workflow_stage 上报（**template=海报图片**, stage=交付, status=done），deliverable 填成品路径。',
       /* 同上：只有真的传了产品图，才存在「归一化失败」这条路径。 */
       productImgs.length > 0
         ? '7. 若归一化失败（视觉服务报错/返回非 JSON），如实上报 blocked，'
@@ -1061,7 +1102,18 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
           可以在左侧输入框发一句话让它启动，或点下方「回到方案」重新提交。
         </div>
       ) : null}
-      <div className={css.wizActions}>{ghostBtn('回到方案', () => goLook('specs'))}</div>
+      {/* O175cg：卡死兜底（引擎空闲 / 45s 绝对）——没有它用户会永久停在本屏 */}
+      {stalled !== null ? (
+        <div className={css.wizSub} style={{ color: '#b45309' }}>
+          {stalled === 'idle'
+            ? '任务似乎已经结束，但没有收到完成通知。可以重试，或回去改一下参数。'
+            : '任务可能没能启动。可以重试，或回去改一下参数再提交。'}
+        </div>
+      ) : null}
+      <div className={css.wizActions}>
+        {ghostBtn('回到方案', () => goLook('specs'))}
+        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate() }) : null}
+      </div>
     </>)
   }
 

@@ -543,7 +543,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       void fetch('/hl/console-draft', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ session: sessionId, draft: {} }),
+        /* ⭐O175ce（1202 全链审计）：宿主已改为 **merge 写**（防任何一方清掉别人的 key）。
+         * 在 merge 语义下 `draft: {}` 是 no-op —— 旧快照会被静默留着，与「草稿不落盘」
+         * 的意图相反。要撤掉自己的快照必须显式删 key：值是 `null` = 删除该 key。 */
+        body: JSON.stringify({ session: sessionId, draft: { hlWizard: null } }),
       }).catch(() => { /* 宿主不可达：下次变更再试 */ })
       return
     }
@@ -655,8 +658,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         '- 若原片是录屏：手机信号栏/状态栏/聊天界面等无关信息一律忽略，只以参考视频画面内容为准',
         '- 取得原片后执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：摸清时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
         '- 只做获取与拆解，不生成任何画面；改造参数由向导后续步骤下发',
-        '- ⭐开工第一件事先调 workflow_stage（stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
-        '- ⭐若抓取或拆解失败：按通道次序兜底；全部通道失败后必须调 workflow_stage（stage=拆解，status=blocked，detail=失败原因+需要用户提供什么），并在回复里明确告知用户「请上传视频文件或重新登录」——失败必须显性上报，禁止假装成功',
+        '- ⭐开工第一件事先调 workflow_stage（template=视频复刻，stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（template=视频复刻，stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
+        '- ⭐若抓取或拆解失败：按通道次序兜底；全部通道失败后必须调 workflow_stage（template=视频复刻，stage=拆解，status=blocked，detail=失败原因+需要用户提供什么），并在回复里明确告知用户「请上传视频文件或重新登录」——失败必须显性上报，禁止假装成功',
       ].join('\n'), '视频复刻 · 拆解原片（链接）')
       return
     }
@@ -669,8 +672,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '请执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：',
       '- 摸清原片时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
       '- 只做拆解，不生成任何画面；改造参数由向导后续步骤下发',
-      '- ⭐开工第一件事先调 workflow_stage（stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
-      '- ⭐若抓取或拆解失败：按通道次序兜底；全部通道失败后必须调 workflow_stage（stage=拆解，status=blocked，detail=失败原因+需要用户提供什么），并在回复里明确告知用户「请上传视频文件或重新登录」——失败必须显性上报，禁止假装成功',
+      '- ⭐开工第一件事先调 workflow_stage（template=视频复刻，stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（template=视频复刻，stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
+      '- ⭐若抓取或拆解失败：按通道次序兜底；全部通道失败后必须调 workflow_stage（template=视频复刻，stage=拆解，status=blocked，detail=失败原因+需要用户提供什么），并在回复里明确告知用户「请上传视频文件或重新登录」——失败必须显性上报，禁止假装成功',
     ].join('\n'), '视频复刻 · 拆解原片（上传）')
   }
 
@@ -753,9 +756,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '- 执行方式：一次生成——无需中途确认，但每个阶段完成时必须调用 workflow_stage 输出进度',
       /* O175 v16（1130 真机实测：模型先调生成被闸门连拦 2 次才补 confirmed）：
        * 第一个动作就把确认落盘，避免无谓往返。 */
-      '- ⭐**第一个动作**必须先调 workflow_stage（action=update，stage=生成，status=start，confirmed=true，execution=once）——把「用户已在向导确认」落盘，否则生成闸门会拦住你的第一次 heightlab_video_generate（实测会连拦两次、白烧往返）',
+      '- ⭐**第一个动作**必须先调 workflow_stage（template=视频复刻，action=update，stage=生成，status=start，confirmed=true，execution=once）——把「用户已在向导确认」落盘，否则生成闸门会拦住你的第一次 heightlab_video_generate（实测会连拦两次、白烧往返）',
       /* O175 v16：交付时把可播放路径回传，右栏结果页靠它内嵌播放器。 */
-      '- ⭐交付时必须调 workflow_stage（stage=交付，status=done）并在 detail 之外回传 `deliverable`（成片**绝对路径**）与 `source_video`（原片绝对路径）——右侧结果页直接用它们内嵌播放器；同时 present 这两个文件',
+      '- ⭐交付时必须调 workflow_stage（template=视频复刻，stage=交付，status=done）并在 detail 之外回传 `deliverable`（成片**绝对路径**）与 `source_video`（原片绝对路径）——右侧结果页直接用它们内嵌播放器；同时 present 这两个文件',
       ...req,
       ...markers,
     ].join('\n')
