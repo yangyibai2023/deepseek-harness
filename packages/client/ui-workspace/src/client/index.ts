@@ -342,7 +342,6 @@ export function apply(ctx: Context): void {
          * 覆盖 onModuleOpen 的 removeItem）。 */
         /* O175bm：先声明 agent=replication（模块/模板态随后会覆盖渲染分支，
          * 但不清就会把上一次的 poster 残留带进来）。 */
-        try { localStorage.setItem('hl-agent-console', 'replication') } catch { /* 非致命 */ }
         window.dispatchEvent(new CustomEvent('hl:open-console'))
         window.dispatchEvent(new CustomEvent('hl:open-module-console', { detail: moduleState }))
         if (templateDetail !== undefined) {

@@ -214,22 +214,16 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
        * 在这里再读一次 localStorage，把 agentId 补回来。localStorage 是
        * 入口侧的权威写入点，事件只是加速通知——两条路径都要能取到值。
        * ⛔ 不要改成「只在事件里读」——事件会丢，localStorage 不会。 */
-      /* ⚠️ O175bm（1202）：「补读 localStorage」只该用于**确实指定了 agent 的入口**。
-       * 但 `hl:open-console` 这个老事件**不带 agent 信息**——爆款卡、start-replication、
-       * 恢复逻辑都可能派发它。若这里无条件继承残留值，就会出现
-       * 「点爆款复刻却打开海报向导」（用户实测）。
+      /* ⭐O175bn（1202）：**这里不再读任何全局存储**。
        *
-       * 现在的契约（**所有入口都必须遵守**）：
-       *   ① 先 `localStorage.setItem('hl-agent-console', <自己的 agent>)`
-       *   ② 再派发 `hl:open-agent-console`（加速通知）
-       *   ③ 最后派发 `hl:open-console`（触发打开）
-       * 这样无论 ConsoleBody 是「已挂载（收事件）」还是「刚挂载（读初始值）」
-       * 还是「事件丢失（此处补读）」，三条路都能拿到**正确的** agent。
-       * 目前所有入口已按此契约改造：复刻卡 → 'replication'，海报卡 → 'poster'。 */
-      try {
-        const saved = localStorage.getItem('hl-agent-console')
-        setAgentId(saved !== null && saved !== '' ? saved : 'replication')
-      } catch { /* 非致命 */ }
+       * 历史上这里先后做过两件事，都是错的：
+       *   ① 无条件读 `localStorage['hl-agent-console']` → 上次点过海报就串到海报
+       *   ② 让每条入口都写它 → 变成「点什么都是最后一次点的那个」
+       * 根因：**用「最后一次点过什么」当权威**，而模板归属是**会话属性**。
+       *
+       * 现在 agentId 的权威来源只有一处：**本会话快照**（见会话切换 effect 里的
+       * `AGENT_BY_SNAPSHOT` 推断）。`hl:open-console` 只是「打开面板」的信号，
+       * 不带也不该带 agent 信息。 */
       try {
         sessionStorage.removeItem('hl-template-console')
         sessionStorage.removeItem('hl-module-console')
@@ -307,15 +301,50 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * 2. 在 `AGENT_WIZARDS` 表里登记 `<id> → 组件`
    * ⛔ 不要在这里加 `if (agentId === 'xxx')` 分支——一律走表，否则 8 个模板 8 处 if。
    */
-  const [agentId, setAgentId] = useState<string>(() => {
-    try { return localStorage.getItem('hl-agent-console') ?? 'replication' } catch { return 'replication' }
-  })
+  /* ⭐⭐⭐O175bn（1202 用户两次实测后拍板）：
+   *
+   * **agentId 属于「会话」，不属于「浏览器」。**
+   *
+   * ## 我犯过的两个错（同一个根因的两面）
+   * ① 第一版：`agentId` 存在**全局** localStorage → 上次点过海报，
+   *    点复刻卡开出来的是海报（用户实测：「点爆款复刻，右侧却是海报生成」）。
+   * ② 第二版：给每条入口都加「写全局 localStorage」→ 变成「点什么都是爆款」
+   *    （用户实测：「点开原来的海报聊天页面，显示的竟然是爆款视频复刻」）。
+   *
+   * 根因同一个：**用「最后一次点过什么」当权威**。
+   * 同一个用户会在不同会话里做不同模板的事，全局值必然是错的。
+   *
+   * ## 现在的判据（按优先级，写死在这里，禁止再改回全局）
+   *   ① **该会话的快照里有哪个向导的快照** → 就是那个 agent（**权威**）
+   *      `hlWizard` → replication，`hlPosterWizard` → poster，未来模板在此登记
+   *   ② 该会话**还没有任何快照**（全新会话）→ 用「本次点卡派发的 agent」
+   *   ③ 都拿不到 → `replication`（老默认，向后兼容）
+   *
+   * 这样「一对一」是结构性保证：做海报的会话永远开海报（并恢复到它自己的进度），
+   * 做复刻的会话永远开复刻，与用户后来点过哪张卡完全无关。
+   */
+  /** 快照 key → agentId。**新增模板必须在此登记**，否则它的会话会被判成默认。 */
+  const AGENT_BY_SNAPSHOT: Record<string, string> = {
+    hlWizard: 'replication',
+    hlPosterWizard: 'poster',
+  }
+  /** 当前会话快照推断出的 agent（'' = 该会话还没有可识别的快照）。 */
+  const snapshotAgentRef = useRef<string>('')
+
+  const [agentId, setAgentId] = useState<string>('replication')
   useEffect(() => {
     const onAgent = (e: Event): void => {
       const id = (e as CustomEvent<{ agent?: unknown }>).detail?.agent
       if (typeof id !== 'string' || id === '') return
+      /* ⭐ 核心门禁：本会话**已有**快照且属于另一个 agent → 拒绝切换。
+       * 这正是「点复刻卡却把海报会话切成复刻」的拦截点。
+       * 要换模板请开新会话（产品语义：一个会话 = 一件事）。 */
+      const owned = snapshotAgentRef.current
+      if (owned !== '' && owned !== id) {
+        console.warn(`[ConsoleBody] 本会话属于「${owned}」，忽略切换到「${id}」（请开新会话）`)
+        return
+      }
       setAgentId(id)
-      try { localStorage.setItem('hl-agent-console', id) } catch { /* 非致命 */ }
       /* 切 agent 时收掉模块/模板态（否则会残留在新 agent 的面板上）。 */
       setModuleConsole(null)
       setTemplateSchema(null)
@@ -411,6 +440,23 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         } else {
           // 新会话/无关会话：进度归零——绝不显示上一个会话的完成态。
           setProgress(null)
+        }
+        /* ⭐O175bn：**从该会话的快照推断 agentId**（一对一的结构性保证）。
+         * 有 `hlWizard` → 复刻；有 `hlPosterWizard` → 海报；都没有 → 全新会话。 */
+        const draft = (state.draft ?? {}) as Record<string, unknown>
+        let inferred = ''
+        for (const [key, agent] of Object.entries(AGENT_BY_SNAPSHOT)) {
+          const v = draft[key]
+          if (v !== undefined && v !== null) { inferred = agent; break }
+        }
+        snapshotAgentRef.current = inferred
+        if (inferred !== '') {
+          /* 本会话有归属了 → agentId 以它为准（无视用户后来点过什么卡）。 */
+          setAgentId(inferred)
+        } else {
+          /* 全新会话（无任何向导快照）→ 不预设，等入口派发；
+           * 若入口也没派发则用默认（replication）。这里不重置 agentId，
+           * 因为「刚点卡进来 → 事件先到 → 本 effect 后到」的顺序会让刚设的值被冲掉。 */
         }
         if (state.draft !== null && state.draft !== undefined) restoreDraft(state.draft)
         else resetAll()

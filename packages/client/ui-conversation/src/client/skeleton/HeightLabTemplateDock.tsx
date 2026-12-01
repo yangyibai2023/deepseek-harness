@@ -266,8 +266,6 @@ export function HeightLabTemplateDock() {
     window.dispatchEvent(new CustomEvent('hl:send-template', {
       detail: { text: sameTemplateText(item) },
     }))
-    /* O175bm：模板坞不是 agent 向导，显式声明。 */
-    try { localStorage.setItem('hl-agent-console', 'replication') } catch { /* 非致命 */ }
     window.dispatchEvent(new CustomEvent('hl:open-console'))
   }
 
@@ -324,8 +322,6 @@ export function HeightLabTemplateDock() {
                           className={css.repChip}
                           onClick={() => {
                             if (chip.kind === 'console') {
-                              /* O175bm：模板坞不是 agent 向导，显式声明。 */
-    try { localStorage.setItem('hl-agent-console', 'replication') } catch { /* 非致命 */ }
     window.dispatchEvent(new CustomEvent('hl:open-console'))
                               return
                             }

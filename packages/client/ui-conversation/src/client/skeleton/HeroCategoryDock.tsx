@@ -221,7 +221,16 @@ export function HeroCategoryCards({ category, compact = false }: {
      * ⭐判定用目录 id 含 baokuan——运行时 item.name 是目录名
      * 「爆款1比1对标复刻」，展示名匹配永不命中（实测踩过）。 */
     if (String(item.id ?? '').includes('baokuan') || item.name === '爆款视频复刻') {
-      /* ⭐⭐O175bm（1202 用户实测「点爆款视频复刻，右侧却是海报生成」）：
+      /* ⭐⭐⭐O175bn（1202 定案）：**agent 归属是会话属性，不是全局状态**。
+       * 入口只声明「这次要开哪个 agent」，不写任何全局存储。
+       * 归属由 ConsoleBody 按**该会话的快照**判定（hlWizard→复刻 / hlPosterWizard→海报）：
+       *   · 做海报的会话永远开海报并恢复它的进度
+       *   · 做复刻的会话永远开复刻
+       *   · 已归属的会话拒绝被别的 agent 抢占（要换模板请开新会话）
+       * ⛔ 不要再往 localStorage 写 agentId —— 那是串台的根源。
+       *
+       * 以下是 O175bm 的历史记录（同一个根因的第一次错误尝试，保留供后人看）：
+       * ⭐⭐O175bm（1202 用户实测「点爆款视频复刻，右侧却是海报生成」）：
        *
        * **每条入口都必须显式声明自己的 agent。**
        *
@@ -236,7 +245,6 @@ export function HeroCategoryCards({ category, compact = false }: {
        *
        * 现在复刻卡也走同一条显式通道：写 'replication' + 派发 agent 事件。
        * 这样 8 张卡的行为都由自己声明，不再互相污染。 */
-      try { localStorage.setItem('hl-agent-console', 'replication') } catch { /* 非致命 */ }
       window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: 'replication' } }))
       window.dispatchEvent(new CustomEvent('hl:open-console'))
       return

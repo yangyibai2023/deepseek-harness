@@ -445,7 +445,6 @@ export function apply(ctx: ClientContext): void {
               localStorage.setItem('hl-console-mode-at', String(Date.now()))
               /* O175bm：恢复复刻会话时必须声明 agent=replication，
                * 否则会继承上次用过的 poster，恢复出错误向导。 */
-              localStorage.setItem('hl-agent-console', 'replication')
             } catch { /* 非致命 */ }
             window.dispatchEvent(new CustomEvent('hl:open-console', { detail: { restore: true } }))
           } catch { /* 宿主未就绪 → 按无快照处理，不打扰用户 */ }
@@ -493,7 +492,6 @@ export function apply(ctx: ClientContext): void {
             localStorage.setItem('hl-console-mode', 'replication')
             localStorage.setItem('hl-console-mode-at', String(Date.now()))
             /* O175bm：同上，恢复复刻会话时声明 agent。 */
-            localStorage.setItem('hl-agent-console', 'replication')
           } catch { /* 非致命 */ }
           window.dispatchEvent(new CustomEvent('hl:open-console', { detail: { restore: true } }))
         })()

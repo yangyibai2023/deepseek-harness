@@ -97,7 +97,6 @@ export function ConversationContent(props: ConversationContentProps) {
         window.setTimeout(() => {
           /* O175bm：模式切到复刻时必须声明 agent=replication，否则会继承上次的
            * poster（用户实测「点爆款视频复刻右侧却是海报生成」）。 */
-          try { localStorage.setItem('hl-agent-console', 'replication') } catch { /* 非致命 */ }
           window.dispatchEvent(new CustomEvent('hl:open-console'))
         }, 120)
       }
