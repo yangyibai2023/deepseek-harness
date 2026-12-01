@@ -271,6 +271,8 @@ export function HeroCategoryCards({ category, compact = false }: {
       口播视频制作: 'koubo',
       /* O175cs：Vlog（Vox 风格信息解说）。 */
       Vlog视频制作: 'vlog',
+      /* O175ct：电商图片（七种模式）。 */
+      电商图片制作: 'dianshang',
     }
     const agentKey = item.displayName ?? item.name ?? ''
     const agentId = AGENT_READY[agentKey]

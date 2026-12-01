@@ -33,6 +33,7 @@ import { PosterWizard } from './PosterWizard.tsx'
 import { DaohuoWizard } from './DaohuoWizard.tsx'
 import { KouboWizard } from './KouboWizard.tsx'
 import { VlogWizard } from './VlogWizard.tsx'
+import { DianshangWizard } from './DianshangWizard.tsx'
 
 const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
   replication: ReplicationWizard,
@@ -54,6 +55,10 @@ const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
    * ⚠️ 这里的 Vlog 是**信息图式解说视频**，不是「生活记录随手拍」；
    * 纯提示词驱动、不需要任何上传素材、固定 16:9。 */
   vlog: VlogWizard,
+  /* O175ct（第 6 个模板，图片类第 2 个）：电商图片。
+   * 与海报的差异：**商品图几乎必需**（商品是主角）、**七种模式**、
+   * 常是**多张成套**、且核心风险是**合规**（不许编造价格/认证/销量/功效）。 */
+  dianshang: DianshangWizard,
 }
 import css from './console.module.css'
 
@@ -364,6 +369,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     hlDaohuoWizard: 'daohuo',
     hlKouboWizard: 'koubo',
     hlVlogWizard: 'vlog',
+    hlDianshangWizard: 'dianshang',
   }
   /** ⭐O175bp：`workflow_stage` 上报的 template 名 → agentId。
    *  这是**最权威**的归属来源（agent 主动上报、与后续聊天无关）。
@@ -375,6 +381,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     带货视频: 'daohuo',
     口播视频: 'koubo',
     Vlog视频: 'vlog',
+    电商图片: 'dianshang',
   }
   /** 当前会话快照推断出的 agent（'' = 该会话还没有可识别的快照）。 */
   const snapshotAgentRef = useRef<string>('')
