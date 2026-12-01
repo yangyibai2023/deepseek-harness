@@ -35,6 +35,7 @@ import { KouboWizard } from './KouboWizard.tsx'
 import { VlogWizard } from './VlogWizard.tsx'
 import { DianshangWizard } from './DianshangWizard.tsx'
 import { XiaohongshuWizard } from './XiaohongshuWizard.tsx'
+import { PptWizard } from './PptWizard.tsx'
 
 const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
   replication: ReplicationWizard,
@@ -64,6 +65,10 @@ const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
    * 与电商图/海报的差异：**文案是主角**、内容平台不是货架、首图决定 80% 点击。
    * 确定性下沉：xiaohongshu_copy / xiaohongshu_content / xiaohongshu_extract 三个现成工具。 */
   xiaohongshu: XiaohongshuWizard,
+  /* O175cv（第 8 个模板，最后一个）：PPT 一键生成。
+   * 与其余模板的关键差异：**大纲必须先行确认**（PPT 成本在「结构错了要重做」），
+   * 产物是**多页演示文稿**（自包含 HTML 主产物 + 可选 pptx）。 */
+  ppt: PptWizard,
 }
 import css from './console.module.css'
 
@@ -376,6 +381,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     hlVlogWizard: 'vlog',
     hlDianshangWizard: 'dianshang',
     hlXhsWizard: 'xiaohongshu',
+    hlPptWizard: 'ppt',
   }
   /** ⭐O175bp：`workflow_stage` 上报的 template 名 → agentId。
    *  这是**最权威**的归属来源（agent 主动上报、与后续聊天无关）。
@@ -389,6 +395,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     Vlog视频: 'vlog',
     电商图片: 'dianshang',
     小红书图文: 'xiaohongshu',
+    PPT生成: 'ppt',
   }
   /** 当前会话快照推断出的 agent（'' = 该会话还没有可识别的快照）。 */
   const snapshotAgentRef = useRef<string>('')

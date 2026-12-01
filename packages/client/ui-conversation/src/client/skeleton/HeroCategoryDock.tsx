@@ -206,13 +206,15 @@ export function HeroCategoryCards({ category, compact = false }: {
 }) {
   const items = useMemo(() => itemsFor(category), [category])
   const openTemplatePanel = (item: HeroCardItem): void => {
-    /* PPT 等暂无模板的入口：插入通用创作指令（走输入框胶囊通道）。 */
-    if (item.chatOnly === true) {
-      window.dispatchEvent(new CustomEvent('hl:insert-template-chip', {
-        detail: { label: item.displayName ?? item.name, prompt: `请帮我${item.displayName ?? item.name}：` },
-      }))
-      return
-    }
+    /* ⭐O175cv（1202 修正）：**chatOnly 的判定必须放在 AGENT_READY 之后**。
+     *
+     * 原实现把 `chatOnly === true` 放在函数最前面并直接 return，
+     * 而 PPT 卡正是 `chatOnly: true`（历史原因：PPT 那时没有模板）。
+     * 现在 PPT 已经有真正的向导了，若仍先走 chatOnly 分支 →
+     * **点 PPT 卡只会往输入框插一句指令，永远打不开向导**（注册形同虚设）。
+     *
+     * 修法：先查 AGENT_READY——已接入向导的卡片优先走向导；
+     * 只有「chatOnly 且没有对应 agent」的卡片才回落插入指令。 */
     /* O172（2026-11-29 用户拍板）：中间开始页（高能实验室/输入框/八卡）保持
      * 原样——「爆款复刻」卡点击**不建会话、不切模式**（hl:start-replication
      * 会新建会话导致中间被切走，用户实测否决两次），只派发 hl:open-console
@@ -275,6 +277,8 @@ export function HeroCategoryCards({ category, compact = false }: {
       电商图片制作: 'dianshang',
       /* O175cu：小红书图文（文案是主角）。 */
       小红书图文生成: 'xiaohongshu',
+      /* O175cv：PPT 一键生成（大纲先行确认）。 */
+      'PPT 一键生成': 'ppt',
     }
     const agentKey = item.displayName ?? item.name ?? ''
     const agentId = AGENT_READY[agentKey]
@@ -298,6 +302,14 @@ export function HeroCategoryCards({ category, compact = false }: {
       window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
       window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: agentId } }))
       window.dispatchEvent(new CustomEvent('hl:open-console'))
+      return
+    }
+    /* 没有对应向导的 chatOnly 卡片（当前为空集）：回落插入通用指令。
+     * ⚠️ 这个分支必须在 AGENT_READY 之后，否则会把已接入向导的卡片拦掉。 */
+    if (item.chatOnly === true) {
+      window.dispatchEvent(new CustomEvent('hl:insert-template-chip', {
+        detail: { label: item.displayName ?? item.name, prompt: `请帮我${item.displayName ?? item.name}：` },
+      }))
       return
     }
     try {
