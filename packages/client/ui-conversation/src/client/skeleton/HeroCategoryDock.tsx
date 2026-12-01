@@ -271,8 +271,12 @@ export function HeroCategoryCards({ category, compact = false }: {
       带货视频制作: 'daohuo',
       /* O175cr：口播视频（第 4 个模板）。 */
       口播视频制作: 'koubo',
-      /* O175cs：Vlog（Vox 风格信息解说）。 */
-      Vlog视频制作: 'vlog',
+      /* O175cs：Vlog（Vox 风格信息解说）。
+       * ⚠️O176d（1202 真机实测）：key 必须与 `HERO_ALL_ITEMS[].name` **逐字符**
+       * 相同——这里原来写的 `Vlog视频制作`（无空格），而卡片 name 是
+       * `Vlog 视频制作`（**带空格**）→ 查表落空 → 落到「旧模板工作台」分支
+       * → 点 Vlog 卡打开的是「生活微剧场」经典表单，不是 VlogWizard。 */
+      'Vlog 视频制作': 'vlog',
       /* O175ct：电商图片（七种模式）。 */
       电商图片制作: 'dianshang',
       /* O175cu：小红书图文（文案是主角）。 */

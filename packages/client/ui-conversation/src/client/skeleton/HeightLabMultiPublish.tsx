@@ -11,7 +11,8 @@
  * 发布流程（勾选 → 串行 → 登录复查 → 记记录）是**平台无关**的；
  * 而每个平台的「上传控件 + 表单选择器」完全不同。所以：
  *   · 本组件 = 平台无关的**编排层**（4 选 N / 串行 / 断点续 / 留痕）
- *   · `hl_ops_publish`（Rust） = 逐平台的**执行层**（当前只有 douyin）
+ *   · `hl_ops_publish`（Rust） = 逐平台的**执行层**（四个平台各有独立执行器；
+ *     小红书/视频号的 DOM 交互**尚未真机验证** → 结果里 `liveTested:false`）
  * 未实现的平台会在执行层返回明确错误，编排层如实展示并继续下一个——
  * 绝不静默跳过（用户明确要求「失败显性上报，禁止静默跳过」）。
  *
@@ -41,11 +42,24 @@ interface PublishProviderDef {
  * 四平台定义。`implemented` 必须与 Rust 侧 `hl_ops_publish` 的实际分支一致——
  * 加了平台实现才把这里改成 true，否则用户会以为能发但实际报错。
  */
+/* ⭐⭐⭐O176（1202 真机实测发现）：**这张表曾经只放行抖音**。
+ *
+ * Rust 侧 `hl_ops_publish` 早已有四个独立执行器（Douyin / Bilibili / Xhs /
+ * Shipinhao），但这里 xhs/shipinhao/bilibili 全是 `implemented: false` ——
+ * 复选框 `disabled`，用户**根本点不到**。于是「四平台发布」实际只有 1/4 可用，
+ * 而所有源码级门禁（查 Rust 分支、查章程、查契约）全绿。
+ *
+ * 这又是**反面清单 17「登记了但到不了」**：执行层写完 ≠ 用户能用到。
+ * 判据必须从「源码里有」升级到「UI 可点」——已加 I10ex3 门禁：
+ * 本表 implemented 必须与 Rust 的 provider 分支一一对应，缺一即 FAIL。
+ *
+ * ⚠️ 未真机实测的平台仍要靠结果文案如实提示（见 Rust 侧 liveTested:false），
+ * **本表只表示「能点」，不表示「已验证」**——两者不能混为一谈。 */
 export const PUBLISH_PROVIDERS: readonly PublishProviderDef[] = [
   { id: 'douyin', name: '抖音', loginUrl: 'https://creator.douyin.com/', implemented: true },
-  { id: 'xhs', name: '小红书', loginUrl: 'https://creator.xiaohongshu.com/', implemented: false },
-  { id: 'shipinhao', name: '视频号', loginUrl: 'https://channels.weixin.qq.com/', implemented: false },
-  { id: 'bilibili', name: 'B站', loginUrl: 'https://member.bilibili.com/', implemented: false },
+  { id: 'xhs', name: '小红书', loginUrl: 'https://creator.xiaohongshu.com/', implemented: true },
+  { id: 'shipinhao', name: '视频号', loginUrl: 'https://channels.weixin.qq.com/', implemented: true },
+  { id: 'bilibili', name: 'B站', loginUrl: 'https://member.bilibili.com/', implemented: true },
 ] as const
 
 /** 单平台发布状态（串行编排的核心状态机）。 */

@@ -401,6 +401,10 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   const snapshotAgentRef = useRef<string>('')
   /** 诊断用：让 onAgent 闭包能读到当前 sessionId（effect 只注册一次）。 */
   const sessionIdRef = useRef<string>('')
+  /** ⭐⭐O176b（1202 真机实测确诊）：上一轮 sessionId —— 用来区分
+   * 「开始页点卡进来的新会话」与「在两个已有会话之间切换」。
+   * 两者的 `requestedAgentRef` 清空语义**完全不同**（见会话 effect 的 cameFromHome）。 */
+  const prevSessionIdRef = useRef<string>('')
   /** ⭐O175bs：本次入口点卡请求的 agent（用于对抗「会话 effect 后到覆盖 'none'」的竞态）。 */
   const requestedAgentRef = useRef<string>('')
 
@@ -608,6 +612,9 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   useEffect(() => {
     if (sessionId !== '') return
     snapshotAgentRef.current = ''
+    /* ⭐O176b：回到开始页 → 基线重置为「无会话」。
+     * 这是 cameFromHome 判据的关键一环：下次会话从 '' 变非空 = 点卡新建。 */
+    prevSessionIdRef.current = ''
     /* ⛔ 不要清 requestedAgentRef —— 开始页点卡正是靠它。
      * 它会在「切到别的已有会话」时被上面的 effect 用快照覆盖。 */
     setModuleConsole(null)
@@ -621,6 +628,30 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     if (sessionId === '') return
     let alive = true
     dirtyRef.current = false
+    /* ⭐⭐⭐O176b（1202 真机实测确诊）：cameFromHome = 本次会话是**从开始页点卡
+     * 新建**的（上一轮 sessionId 为空），而不是「在两个已有会话之间切换」。
+     *
+     * ## 事故
+     * 开始页点「小红书图文生成」→ 右栏画出**复刻向导**（12 步 / 上传原片）。
+     * （实测：点口播/小红书/电商图…任一新会话卡片都是复刻。）
+     *
+     * ## 根因：O175cp 的过度修正
+     * 点卡链路是「写 sessionStorage['hl-pending-agent'] → 派发 agent 事件 →
+     * 派发 open-console」。**onOpenConsume 会先把 pending 消费掉**（它是正常行为），
+     * 随后会话被创建、sessionId 由 '' 变非空 → 本 effect 跑起来时：
+     *   · pending2 = ''（已被消费）
+     *   · inferred = ''（新会话没有 workflow/draft）
+     *   → 命中 O175cp 那条 `if (inferred === '' && pending2 === '') requestedAgentRef.current = ''`
+     *   → requested 被清空 → 回落 `'replication'`。
+     *
+     * O175cp 想拦的是「切到**别人的**纯对话会话时不要继承上一个点卡请求」；
+     * 但这条判据把「刚点卡新建会话」的主路径一起清掉了 —— 8 个模板全部失效。
+     *
+     * ## 修法
+     * 只在**会话之间切换**（上一轮已有具体会话）时才清 `requestedAgentRef`。
+     * 从开始页点卡进来的那一次，`requestedAgentRef` 就是**本次入口意图**，必须保留。 */
+    const cameFromHome = prevSessionIdRef.current === ''
+    prevSessionIdRef.current = sessionId
     const load = async (): Promise<void> => {
       try {
         const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sessionId)}`)
@@ -736,8 +767,15 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
          *
          * 修法：进入具体会话时，requestedAgentRef 只允许由**本会话的 pending 标记**
          * 提供（pending2 已处理）；既无快照归属又无 pending → 立刻清空，回落默认复刻。
-         * 这样「点卡请求」的生命周期被严格限制在「开始页 → 该次新建会话」之内。 */
-        if (inferred === '' && pending2 === '') requestedAgentRef.current = ''
+         * 这样「点卡请求」的生命周期被严格限制在「开始页 → 该次新建会话」之内。
+         *
+         * ⭐⭐⭐O176b（1202 真机实测）：**上面这条判据过度了**。
+         * `pending2` 在正常点卡链路上**一定**已被 `onOpenConsume` 消费掉，
+         * 所以「刚点卡新建的会话」也命中这里 → requested 被清空 → 8 个模板全部
+         * 回落成复刻向导（实测：点口播/小红书/电商图都画成「上传要复刻的视频」）。
+         * 现在改为：只有**从一个已有会话切到另一个会话**（cameFromHome === false）
+         * 才清空。从开始页点卡进来的那一次保留 requested —— 那是本次入口意图。 */
+        if (inferred === '' && pending2 === '' && !cameFromHome) requestedAgentRef.current = ''
         const requested = requestedAgentRef.current
         setAgentId(inferred !== '' ? inferred : (requested !== '' ? requested : 'replication'))
         if (state.draft !== null && state.draft !== undefined) restoreDraft(state.draft)
