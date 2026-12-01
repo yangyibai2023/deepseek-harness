@@ -83,6 +83,36 @@ export type { SidebarRightOpenTab } from './tab-inventory.ts'
 /** This package's copy namespace. */
 const NS = 'sidebarRight'
 
+/* ⭐⭐⭐O175co（1202 全链审计，**D5 复制阻断项**）：
+ *
+ * `session-switched` 的两条恢复分支（10 分钟鲜活 / 未登记会话探测）此前都
+ * **硬编码只查 `draft.hlWizard`**。而 `ConsoleBody` 侧有独立的
+ * `AGENT_BY_SNAPSHOT` 表（hlWizard→复刻 / hlPosterWizard→海报 / hlDaohuoWizard→带货）。
+ * 于是：
+ *   · 海报会话切回来 → 侧栏判「无快照」→ **closeIn 把控制台关掉** + 清 mode；
+ *   · 带货以及剩下 6 个模板同理，全部进不了自己的面板。
+ * 这是「表与硬编码双份漂移」的典型后果，也是复制模板时第一个会撞的墙。
+ *
+ * 修法：把「快照 key → agent」做成**本文件的单一来源常量**，两条分支都按它遍历。
+ * ⛔ 新增模板时必须同时更新这里与 ConsoleBody 的 AGENT_BY_SNAPSHOT
+ *    （门禁 I10ew3 校验两处一致）。
+ */
+const SNAPSHOT_AGENTS: ReadonlyArray<{ key: string; agent: string }> = [
+  { key: 'hlWizard', agent: 'replication' },
+  { key: 'hlPosterWizard', agent: 'poster' },
+  { key: 'hlDaohuoWizard', agent: 'daohuo' },
+]
+
+/** 从 draft 里认出「这是哪个模板的会话」。返回 null = 不是模板会话。 */
+function agentOfDraft(draft: Record<string, unknown> | null | undefined): string | null {
+  if (draft === null || draft === undefined) return null
+  for (const { key, agent } of SNAPSHOT_AGENTS) {
+    const v = draft[key]
+    if (v !== undefined && v !== null) return agent
+  }
+  return null
+}
+
 /** Required browser services: the slot registry, the frame's panel actions, copy, and the resource model. */
 export const inject = ['slots', 'layout', 'locale', 'resources', 'sessions', 'uiSession', 'shortcuts']
 
@@ -437,11 +467,13 @@ export function apply(ctx: ClientContext): void {
             const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sid)}`, {
               signal: AbortSignal.timeout(2500),
             })
-            const j = (await res.json()) as { draft?: { hlWizard?: unknown } | null }
-            if (j.draft?.hlWizard === undefined || j.draft?.hlWizard === null) return
-            diag('session-switched-replication-hold-restore', { sid })
+            const j = (await res.json()) as { draft?: Record<string, unknown> | null }
+            /* O175co：按**全部模板**的快照 key 判定，不再只认 hlWizard。 */
+            const agent = agentOfDraft(j.draft)
+            if (agent === null) return
+            diag('session-switched-replication-hold-restore', { sid, agent })
             try {
-              localStorage.setItem('hl-console-mode', 'replication')
+              localStorage.setItem('hl-console-mode', 'agent')
               localStorage.setItem('hl-console-mode-at', String(Date.now()))
               /* O175bm：恢复复刻会话时必须声明 agent=replication，
                * 否则会继承上次用过的 poster，恢复出错误向导。 */
@@ -470,12 +502,15 @@ export function apply(ctx: ClientContext): void {
          * 快照再开回来（用户看到的是"自动打开"，中间不闪空白）。 */
         void (async () => {
           let hasSnapshot = false
+          let restoredAgent: string | null = null
           try {
             const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sid)}`, {
               signal: AbortSignal.timeout(2500),
             })
-            const j = (await res.json()) as { draft?: { hlWizard?: unknown } | null }
-            hasSnapshot = j.draft?.hlWizard !== undefined && j.draft?.hlWizard !== null
+            const j = (await res.json()) as { draft?: Record<string, unknown> | null }
+            /* O175co：同上，按全部模板的快照 key 判定。 */
+            restoredAgent = agentOfDraft(j.draft)
+            hasSnapshot = restoredAgent !== null
           } catch { /* 宿主未就绪 → 无快照 */ }
           if (!hasSnapshot) {
             try { controller.closeIn(sid as SessionId, CONSOLE_ID as TabId) } catch { /* 无 tab 时静默 */ }
@@ -489,9 +524,13 @@ export function apply(ctx: ClientContext): void {
             const list = Array.isArray(rep) ? rep : []
             if (!list.includes(sid)) list.push(sid)
             localStorage.setItem('hl-replication-sessions', JSON.stringify(list.slice(-50)))
-            localStorage.setItem('hl-console-mode', 'replication')
+            localStorage.setItem('hl-console-mode', 'agent')
             localStorage.setItem('hl-console-mode-at', String(Date.now()))
-            /* O175bm：同上，恢复复刻会话时声明 agent。 */
+            /* O175co：把识别到的模板写成待打开标记（ConsoleBody 挂载即消费），
+             * 这样切回会话时打开的是**它自己的**向导，而不是默认复刻。 */
+            if (restoredAgent !== null) {
+              try { sessionStorage.setItem('hl-pending-agent', restoredAgent) } catch { /* 忽略 */ }
+            }
           } catch { /* 非致命 */ }
           window.dispatchEvent(new CustomEvent('hl:open-console', { detail: { restore: true } }))
         })()
@@ -666,7 +705,7 @@ export function apply(ctx: ClientContext): void {
       disposeSeat()
       window.removeEventListener('hl:open-console', onOpenConsole)
       window.removeEventListener('hl:close-console', onCloseConsole)
-    window.removeEventListener('hl:collapse-console', onCollapseConsole)
+      window.removeEventListener('hl:collapse-console', onCollapseConsole)
       window.removeEventListener('hl:mode-change', onModeCleared)
       window.removeEventListener('hl:start-replication', onStartReplication)
       window.removeEventListener('hl:session-switched', onSessionSwitched)

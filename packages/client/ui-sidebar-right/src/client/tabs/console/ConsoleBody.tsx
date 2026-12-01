@@ -687,6 +687,22 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
           return ''
         })()
         if (pending2 !== '') requestedAgentRef.current = pending2
+        /* ⭐⭐O175cp（1202 全链审计，**D4 复制阻断项**）：
+         *
+         * `requestedAgentRef` 是「**开始页**点卡请求的 agent」，它跨会话不清。
+         * 原注释说「切到别的已有会话时会被上面的 effect 用快照覆盖」——
+         * 但那只在 `inferred !== ''`（该会话真有模板快照）时成立。
+         *
+         * 反例（复制成 6 个模板后必现）：
+         *   ① 开始页点「海报」→ requestedAgentRef='poster'
+         *   ② 再点开一个**没有任何 workflow/draft** 的历史会话
+         *   ③ inferred='' → 回落到 requested='poster'
+         *   → 这个纯对话的会话右侧画出了**海报向导**（用户没在这里做过海报）。
+         *
+         * 修法：进入具体会话时，requestedAgentRef 只允许由**本会话的 pending 标记**
+         * 提供（pending2 已处理）；既无快照归属又无 pending → 立刻清空，回落默认复刻。
+         * 这样「点卡请求」的生命周期被严格限制在「开始页 → 该次新建会话」之内。 */
+        if (inferred === '' && pending2 === '') requestedAgentRef.current = ''
         const requested = requestedAgentRef.current
         setAgentId(inferred !== '' ? inferred : (requested !== '' ? requested : 'replication'))
         if (state.draft !== null && state.draft !== undefined) restoreDraft(state.draft)

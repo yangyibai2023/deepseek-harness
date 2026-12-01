@@ -1055,21 +1055,41 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
        * 完成 + 引擎空闲 ≥4s（同一 v8 缓冲，让最后一拍 workflow_stage 先到）
        * = 无需依赖模型汇报也能如实翻页。清单未全完成/引擎仍在跑则清零。 */
       const list = todosRef.current ?? []
-      if (list.length > 0 && list.every(t => t.status === 'completed')) {
+      /* ⭐⭐O175cq（1202 全链审计，**P1 假成功链**）：
+       *
+       * `useProjection('todos')` 是**会话级**投影：`turn/end` 保留清单，
+       * 只有 `turn/start` 才清空。而这里原来只要「非空 + 全 completed」就翻页：
+       *   ① 用户在同一会话先用普通对话跑完一个 todo 清单（清单留着）
+       *   ② 再打开复刻向导点「下一步」（发起拆解）
+       *   ③ 新回合的 turn/start 还没清清单 → 4 秒后右侧自己跳「拆解完成」
+       *   ④ 生成阶段同理，直接跳结果页
+       * 全程没有任何拆解或生成，用户看到的却是「完成了」= **假成功**。
+       *
+       * 两道守卫：
+       *   · `dispatchedRef.current !== null` —— 必须**本轮**派发过任务；
+       *   · 生成阶段翻结果页前 `deliverable` 必须真的存在 —— 无产物不假报
+       *     （与 I10eu 海报侧同一条铁律）。 */
+      const dispatchedThisTurn = dispatchedRef.current !== null
+      if (dispatchedThisTurn && list.length > 0 && list.every(t => t.status === 'completed')) {
         const running = document.querySelector('[data-chat-running]') !== null
         if (!running) {
           if (allDoneSince === 0) allDoneSince = Date.now()
           else if (Date.now() - allDoneSince > 4000) {
-            window.clearInterval(tick)
-            window.clearInterval(poll)
-            setProg(p => ({ ...p, pct: 100 }))
-            if (screen === 'analyzing') {
-              setResultNote('任务清单已全部完成（左侧对话可查看明细）。')
-              goNext('analyzeResult')
+            /* 生成阶段：没有成片就不许翻结果页（翻过去只会看到空播放器 + 「完成了」）。 */
+            if (screen !== 'analyzing' && (deliverable === null || deliverable === '')) {
+              allDoneSince = 0
             } else {
-              goNext('result')
+              window.clearInterval(tick)
+              window.clearInterval(poll)
+              setProg(p => ({ ...p, pct: 100 }))
+              if (screen === 'analyzing') {
+                setResultNote('任务清单已全部完成（左侧对话可查看明细）。')
+                goNext('analyzeResult')
+              } else {
+                goNext('result')
+              }
+              return
             }
-            return
           }
         } else {
           allDoneSince = 0
