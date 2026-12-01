@@ -403,17 +403,40 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       try {
         const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
         const j = (await res.json()) as {
-          workflow?: { template?: string; stage?: string; status?: string; detail?: string }
+          workflow?: { template?: string; stage?: string; status?: string; detail?: string; deliverable?: unknown }
           template?: string
           stage?: string
           status?: string
           detail?: string
+          deliverable?: unknown
         }
         const w = j.workflow ?? j
         if (!alive) return
         if (typeof w.stage === 'string') setWfStage(w.stage)
         if (typeof w.status === 'string') setWfStatus(w.status)
         if (typeof w.detail === 'string') setWfDetail(w.detail)
+        /* ⭐⭐⭐O175ci（1202 全链审计，**P0**）：**必须把 deliverable 取出来**。
+         *
+         * 原来 done 就 `goNext('result')`，但**从不读 deliverable** → `posterPaths`
+         * 永远是空数组（只有「快照恢复」那条路径才会填）→ 结果页标题写
+         * 「海报已生成」却一张图都不显示，正文还说「成品在左侧对话里」。
+         * 这是**正常成功路径**上的真 bug，不是边角场景。
+         *
+         * `workflow_stage` 工具会把 `deliverable` 写进状态文件（tools/workflowStage.ts
+         * 第 495 行），`/hl/workflow-state` 原样返回整个文件 → 这里能直接取到。
+         * 兼容三种形态（agent 可能传单个路径 / 数组 / 逗号分隔）：
+         *   · string  → 按分隔符切开（多画幅时 agent 常用 "a.png, b.png"）
+         *   · array   → 直接用
+         * 取不到就保持空数组，由结果页如实说「还没拿到成品」（I10eu 已保证不假报）。 */
+        const rawDeliverable = (w as { deliverable?: unknown }).deliverable
+        if (rawDeliverable !== undefined && rawDeliverable !== null) {
+          const paths: string[] = Array.isArray(rawDeliverable)
+            ? rawDeliverable.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map(x => x.trim())
+            : typeof rawDeliverable === 'string'
+              ? rawDeliverable.split(/[,，\n]/).map(x => x.trim()).filter(x => x !== '')
+              : []
+          if (paths.length > 0) setPosterPaths(paths)
+        }
         if (w.status === 'done' && alive) {
           window.clearInterval(poll)
           goNext('result')
@@ -1133,12 +1156,21 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   }
 
   /* ── 结果 ── */
+  /* ⭐O175cg（1202 全链审计）：**没有产物时不能说「已生成」**。
+   *
+   * 走到这一屏有三条路径：正常 done、卡死兜底后用户点「重试」仍未回、
+   * 以及 workflow 上报 done 但 deliverable 为空。后两种情况下标题写
+   * 「海报已生成」+ 正文「成品在左侧对话里」= 假报成功（用户会去左边找一张
+   * 根本不存在的图）。判据：**有 posterPaths 才叫已生成**，否则如实说没拿到。 */
+  const hasPosters = posterPaths.length > 0
   return shell(<>
-    <div className={css.wizTitle}>海报已生成</div>
+    <div className={css.wizTitle}>{hasPosters ? '海报已生成' : '还没拿到成品'}</div>
     <div className={css.wizSub}>
-      {posterPaths.length > 0 ? `共 ${String(posterPaths.length)} 张，可保存到本地。` : '生成完成，成品在左侧对话里。'}
+      {hasPosters
+        ? `共 ${String(posterPaths.length)} 张，可保存到本地。`
+        : '这次没有收到成品文件。可以回去改一下参数重试，或到左侧对话里看看执行到了哪一步。'}
     </div>
-    {posterPaths.length > 0 ? (
+    {hasPosters ? (
       <div className={css.wizImgGrid}>
         {posterPaths.map(p => (
           <div key={p} className={css.wizImgCell}>
@@ -1148,8 +1180,8 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       </div>
     ) : null}
     <div className={css.wizActions}>
-      {ghostBtn('再做一张', () => goLook('style'))}
-      {primaryBtn('完成', false, finish)}
+      {hasPosters ? ghostBtn('再做一张', () => goLook('style')) : ghostBtn('回去改参数', () => goLook('specs'))}
+      {hasPosters ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
     </div>
   </>)
 }
