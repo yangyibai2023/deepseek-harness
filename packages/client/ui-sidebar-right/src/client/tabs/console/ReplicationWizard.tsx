@@ -44,6 +44,33 @@ interface VoiceAssetRow {
   path?: string
 }
 
+/** ⭐O176e（1202 用户实测提问）：从「资产空间 → 形象与声音 → 人物」里选一个
+ * 现成的人物资产来换人。
+ *
+ * 为什么需要它（用户原话的完整还原）：
+ *   「我们在创建人物形象资产时，在 H3 里其实是有声音和人物的，对不对？但声音资产
+ *    其实是单独的，这两者不一定绑定。比如说我要做东西，选用的人物既能用我的声音，
+ *    又能用我的形象。因为 H3 是支持靠视频去做的，我的视频可能是一个 15 秒左右
+ *    说话的我，用这个视频去创建人物，就可以实现这个效果。」
+ *
+ * 数据来源 `/hl/characters`（`character_meta`）：一段 2~15s 人物视频 →
+ *   · `frame_urls`  关键帧（形象参考，走 `image_urls`）
+ *   · `audio_url`   从该视频抽出的音轨（音色参考，走 `audio_urls`）
+ *   · `video_url`   整段视频（动作/口型参考，走 `video_urls`）
+ * 三者都是**公网 URL**，`heightlab_video_generate` 原生支持（`image_urls` ≤9 /
+ * `video_urls` ≤3 / `audio_urls` ≤3），所以不需要先下载到本地。
+ *
+ * ⛔ 与 `voiceAsset`（`/hl/assets` 里 kind=声音 的克隆音色）是**两套**：
+ *   前者是「这段视频里的嗓子」，后者是「单独克隆的音色」。可以同时存在——
+ *   人物给形象、声音来自别处，正是用户强调的「这两者不一定绑定」。 */
+interface CharacterAssetRow {
+  ref: string
+  name: string
+  frameUrls: string[]
+  audioUrl: string | null
+  videoUrl: string | null
+}
+
 /** O175 v22：向导快照 schema 版本（结构变更时 +1，老快照会被忽略而非错位渲染）。
  * v1→v2：**只持久化「完整跑完且成功」的会话**（用户明示：填了一半退出不该恢复）。 */
 const WIZ_SNAPSHOT_VERSION = 3
@@ -67,6 +94,8 @@ interface WizardSnapshot {
   productName: string
   productImgs: PickedFile[]
   characterImgs: PickedFile[]
+  /** O176e：从资产空间选中的整装人物（形象+声音）。null/缺省 = 用户自己传图。 */
+  characterAsset?: CharacterAssetRow | null
   sceneImgs: PickedFile[]
   copyMode: 'keep' | 'rewrite'
   voiceMode: 'keep' | 'ai' | 'asset'
@@ -257,6 +286,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [voiceMode, setVoiceMode] = useState<'keep' | 'ai' | 'asset'>('keep')
   const [voiceAsset, setVoiceAsset] = useState<VoiceAssetRow | null>(null)
   const [assetList, setAssetList] = useState<VoiceAssetRow[]>([])
+  /* ⭐O176e：选中的人物资产（可空 = 用户自己传图，保持旧路径）。 */
+  const [characterAsset, setCharacterAsset] = useState<CharacterAssetRow | null>(null)
+  /** 人物资产清单（进「换人物」屏时按需加载一次）。 */
+  const [characterList, setCharacterList] = useState<CharacterAssetRow[]>([])
   const [ratio, setRatio] = useState<'9:16' | '16:9' | '1:1'>('9:16')
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
@@ -466,6 +499,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (snap.copyMode === 'keep' || snap.copyMode === 'rewrite') setCopyMode(snap.copyMode)
         if (snap.voiceMode === 'keep' || snap.voiceMode === 'ai' || snap.voiceMode === 'asset') setVoiceMode(snap.voiceMode)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset as VoiceAssetRow)
+        if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset as CharacterAssetRow)
         if (snap.ratio === '9:16' || snap.ratio === '16:9' || snap.ratio === '1:1') setRatio(snap.ratio)
         if (snap.resolution === '768P' || snap.resolution === '2K') setResolution(snap.resolution)
         if (typeof snap.copyDraft === 'string') setCopyDraft(snap.copyDraft)
@@ -564,6 +598,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       productName,
       productImgs,
       characterImgs,
+      characterAsset,
       sceneImgs,
       copyMode,
       voiceMode,
@@ -605,7 +640,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     }, 800)
     return () => { if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current) }
   }, [hydrated, sessionId, stepDone, completedAt, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
-    characterImgs, sceneImgs, copyMode, voiceMode, voiceAsset, ratio, resolution, copyDraft,
+    characterImgs, characterAsset, sceneImgs, copyMode, voiceMode, voiceAsset, ratio, resolution, copyDraft,
     deliverable, sourceVideo, posterSets, resultNote, failureNote, source, visited, prog, generating])
 
   /* ══ O175 v21：到达过的屏记入 visited（回退导航的历史）═══ */
@@ -696,6 +731,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     for (const f of characterImgs) {
       if (f.path !== undefined) markers.push(`[用户上传了一张**人物**图片，本地路径：${f.path}]`)
     }
+    /* ⭐O176e：选中的资产人物 —— 用**公网 URL** 交给生成工具
+     * （`image_urls` / `video_urls` / `audio_urls`），不需要先下载到本地。
+     * 选中资产时**忽略**上传的人物照片（UI 也已提示），避免两套参考互相打架。 */
+    if (characterAsset !== null) {
+      markers.push(`[用户从资产库选择了一个**人物资产**「${characterAsset.name}」——换人物用]`)
+      if (characterAsset.videoUrl !== null) markers.push(`  · 人物参考视频（形象+动作+口型）：${characterAsset.videoUrl}`)
+      if (characterAsset.audioUrl !== null) markers.push(`  · 人物参考声音（同一段视频里的音色）：${characterAsset.audioUrl}`)
+      for (const f of characterAsset.frameUrls) markers.push(`  · 人物关键帧：${f}`)
+    }
     for (const f of sceneImgs) {
       if (f.path !== undefined) markers.push(`[用户上传了一张**场景**图片，本地路径：${f.path}]`)
     }
@@ -754,6 +798,19 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         ? '- 复刻方式：像素复刻——先用 ffmpeg 按分镜切点把原片分段（落盘工作区），逐段调 heightlab_video_generate 时必须传 video_paths=[该段原片分段]（视频参考生视频），prompt 只描述「保持该段原片画面构图节奏 + 替换控制台指定元素」，上一段末帧作为下一段 image_paths 首图压跳变'
         : '- 复刻方式：分镜驱动（原版）——按分镜方案逐段生成新画面，携带产品/人物/场景参考图（image_paths），以分镜提示词驱动，不要求也不得伪造原片分段视频参考',
       '- 执行方式：一次生成——无需中途确认，但每个阶段完成时必须调用 workflow_stage 输出进度',
+      /* ⭐O176e：资产人物的传参硬令。模型最容易犯的错是把公网 URL 当成
+       * 「本地路径」塞进 image_paths（工具会读文件失败后静默跳过 → 参考图全丢，
+       * 成片里还是原片人物，而界面一切正常）。所以这里**逐参数点名**。 */
+      ...(characterAsset !== null
+        ? [
+          '- ⭐换人物（用户已选资产人物，**必须**按下面三行传参）：',
+          ...(characterAsset.videoUrl !== null ? [`  · video_urls=["${characterAsset.videoUrl}"]（人物参考视频，形象+动作+口型）`] : []),
+          ...(characterAsset.audioUrl !== null ? [`  · audio_urls=["${characterAsset.audioUrl}"]（人物参考声音，音色一致性）`] : []),
+          ...(characterAsset.frameUrls.length > 0 ? [`  · image_urls=[${characterAsset.frameUrls.map(u => `"${u}"`).join(', ')}]（人物关键帧，形象一致性）`] : []),
+          '  ⛔ 这些是**公网 URL**，传 `*_urls` 参数，⛔ 不要放进 `image_paths` / `video_paths`（那是本地路径参数，会读文件失败被跳过）。',
+          ...(characterImgs.length > 0 ? ['  ⛔ 用户同时上传了人物照片，但已选资产人物 → 以资产为准，不要再用那些照片。'] : []),
+        ]
+        : []),
       /* O175 v16（1130 真机实测：模型先调生成被闸门连拦 2 次才补 confirmed）：
        * 第一个动作就把确认落盘，避免无谓往返。 */
       '- ⭐**第一个动作**必须先调 workflow_stage（template=视频复刻，action=update，stage=生成，status=start，confirmed=true，execution=once）——把「用户已在向导确认」落盘，否则生成闸门会拦住你的第一次 heightlab_video_generate（实测会连拦两次、白烧往返）',
@@ -1272,6 +1329,36 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       } catch { /* 静默 */ }
     })()
   }, [voiceMode, assetList.length])
+
+  /* ⭐O176e：进「换人物」屏时加载一次人物资产清单（按需，不在挂载时浪费请求）。
+   * 只取形状正确的条目——`frame_urls` 与 `video_url` 都缺的条目对生成没用，
+   * 列出来只会让用户选到一个「选了等于没选」的项。 */
+  useEffect(() => {
+    if (screen !== 'character' || characterList.length > 0) return
+    void (async () => {
+      try {
+        const res = await fetch('/hl/characters')
+        if (!res.ok) return
+        const j = (await res.json()) as { items?: Array<Record<string, unknown>> }
+        const rows: CharacterAssetRow[] = []
+        for (const it of j.items ?? []) {
+          const frames = Array.isArray(it.frame_urls)
+            ? (it.frame_urls as unknown[]).filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u))
+            : []
+          const videoUrl = typeof it.video_url === 'string' && /^https?:\/\//.test(it.video_url) ? it.video_url : null
+          if (frames.length === 0 && videoUrl === null) continue
+          rows.push({
+            ref: String(it.character_reference ?? ''),
+            name: String(it.name ?? '') || '未命名人物',
+            frameUrls: frames.slice(0, 6),
+            audioUrl: typeof it.audio_url === 'string' && /^https?:\/\//.test(it.audio_url) ? it.audio_url : null,
+            videoUrl,
+          })
+        }
+        setCharacterList(rows)
+      } catch { /* 静默：清单拿不到不影响「自己传图」这条主路径 */ }
+    })()
+  }, [screen, characterList.length])
 
   /* —— 文件选择与上传 —— */
   const pickVideo = async (file: File): Promise<void> => {
@@ -1860,8 +1947,38 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     return shell(
       <>
         <div className={css.wizTitle}>换上你的人物</div>
-        <div className={css.wizSub}>传 1~3 张人物参考照片；不传 = 保持原片人物。</div>
+        <div className={css.wizSub}>
+          从「我的资产」里选一个现成人物，或自己传 1~3 张照片；都不选 = 保持原片人物。
+        </div>
+        {/* ⭐O176e：现成人物资产（一段视频 = 形象+声音）。选中后优先于上传的照片。 */}
+        {characterList.length > 0 ? (
+          <div className={css.wizChoices}>
+            {characterList.map(a => {
+              const on = characterAsset?.ref === a.ref
+              return (
+                <button
+                  key={a.ref}
+                  type="button"
+                  className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
+                  onClick={() => setCharacterAsset(on ? null : a)}
+                >
+                  <span className={css.wizChoiceTitle}>{a.name}</span>
+                  <span className={css.wizChoiceDesc}>
+                    {a.audioUrl !== null ? '形象 + 声音' : '只有形象（另配声音资产）'}
+                    {on ? ' · 已选，点一下取消' : ''}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+        {characterList.length > 0 ? (
+          <div className={css.wizSub} style={{ marginTop: 2 }}>或者自己传照片：</div>
+        ) : null}
         {imagePicker('character', characterImgs, 3, i => setCharacterImgs(characterImgs.filter((_, idx) => idx !== i)))}
+        {characterAsset !== null && characterImgs.length > 0 ? (
+          <div className={css.wizSub}>已选资产人物时，上传的照片不会被使用。</div>
+        ) : null}
         <div className={css.wizActions}>
           {ghostBtn('跳过', () => goNext(nextAfter('character')))}
           {primaryBtn('下一步', false, () => goNext(nextAfter('character')))}

@@ -36,7 +36,7 @@ interface VoiceItem {
   preview_url?: string | null
 }
 
-type View = 'menu' | 'faces' | 'voices'
+type View = 'menu' | 'characters' | 'faces' | 'voices'
 
 /* O168（2026-11-29 用户实测「溢出页面了，太丑」）：左右内距必须与
  * HubPage 的 hubPageStyle 同款 clamp(24px,4vw,48px)——此前写的 '8px 0'
@@ -453,12 +453,189 @@ function VoicesManager({ onBack }: { onBack: () => void }) {
   )
 }
 
+// ── 人物（视频创建：形象 + 声音一体）────────────────────────────────────
+
+/* ⭐⭐⭐O176e（1202 用户实测提问 + 查记录后确认）：
+ *
+ * 用户原话：「我们在创建人物形象资产时，在 H3 里其实是有声音和人物的，对不对？
+ *   但声音资产其实是单独的，这两者不一定绑定。比如说我要做东西，选用的人物
+ *   既能用我的声音，又能用我的形象。因为 H3 是支持靠视频去做的，我的视频可能是
+ *   一个 15 秒左右说话的我，用这个视频去创建人物，就可以实现这个效果。」
+ *
+ * ## 查文档得到的两个事实（不要凭印象）
+ * 1. **后端早就有两套资产，语义不同**（`videoAssets.ts`）：
+ *    · `character_meta` —— **人物资产**：一段 2~15s 人物短视频
+ *      （`video_path` + 抽出的 `audio_path` + 关键帧 `frame-N.png`）
+ *      ⇒ 形象与声音**一次拿到**，正是用户说的「用视频创建人物」
+ *    · `face_meta` —— **形象资产**：单张照片，只有外观、没有声音
+ *    · `voice_meta` —— **声音资产**：克隆音色，与上面两者都不绑定
+ *    ⇒ 所以「人物自带声音」和「声音可单独选」两者可以并存，不冲突。
+ * 2. **能力齐全但用户到不了**：`characters` 只有设置页 `HeightLabCharacters`
+ *    在用，而设置区被 `HEIGHTLAB_RETIRE_DIGITAL_HUMAN = true` 整块摘除；
+ *    输入框里的 `VideoToolbar`（含「人物资产」上传）**全仓没有任何消费者**
+ *    —— 一个从未挂载的死组件。⇒ 用户完全无法创建/管理人物资产。
+ *
+ * ## 本组件的职责
+ * 把「人物资产」放进**用户真的会去的地方**（资产空间 → 形象与声音），
+ * 与「形象」「声音」并列。创建入口 = 上传一段 2~15s 人物视频。
+ * 文案里必须说清「这一段视频同时给出形象与声音」，否则用户会以为只创建了形象。 */
+
+interface CharacterItem {
+  character_reference: string
+  name?: string | null
+  video_url?: string | null
+  audio_url?: string | null
+  frame_urls?: string[] | null
+  photo_urls?: string[] | null
+}
+
+function CharactersManager({ onBack }: { onBack: () => void }) {
+  const [items, setItems] = useState<CharacterItem[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [charName, setCharName] = useState('')
+  const [picked, setPicked] = useState<File | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      const response = await fetch('/hl/characters')
+      if (!response.ok) { setNotice('人物资产服务暂时不可用，请稍后重试。'); return }
+      const data = (await response.json().catch(() => ({}))) as { items?: CharacterItem[] }
+      if (Array.isArray(data.items)) setItems(data.items)
+    } catch { /* 静默 */ }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  const upload = async (): Promise<void> => {
+    if (picked === null) { setNotice('请先选择一段人物视频。'); return }
+    setBusy(true)
+    setNotice(null)
+    try {
+      const base64 = await readAsBase64(picked)
+      const response = await fetch('/hl/characters', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          video_base64: base64,
+          filename: picked.name,
+          ...(charName.trim() !== '' ? { name: charName.trim() } : {}),
+        }),
+      })
+      if (!response.ok) { setNotice(await errorText(response)); return }
+      const data = (await response.json().catch(() => ({}))) as { character_reference?: string }
+      if (typeof data.character_reference !== 'string') { setNotice('人物保存失败，请稍后重试。'); return }
+      setCharName('')
+      setPicked(null)
+      setNotice('人物已保存（形象与声音都已从这段视频里取到）。')
+      await load()
+    } catch {
+      setNotice('网络异常，请稍后重试。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (reference: string): Promise<void> => {
+    setBusy(true)
+    try {
+      const response = await fetch(`/hl/characters/${encodeURIComponent(reference)}`, { method: 'DELETE' })
+      if (!response.ok) { setNotice(await errorText(response)); return }
+      await load()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const rename = async (reference: string, name: string): Promise<boolean> => {
+    const response = await fetch(`/hl/characters/${encodeURIComponent(reference)}/rename`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+    if (!response.ok) { setNotice(await errorText(response)); return false }
+    await load()
+    return true
+  }
+
+  return (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Button variant="ghost" size="sm" onClick={onBack}>← 返回</Button>
+        <span style={nameStyle}>我的人物（{items.length}）</span>
+      </div>
+      <p style={hintText}>
+        上传一段 2~15 秒、正脸看镜头、自然说话的短视频——形象与声音会一起取到，
+        做视频时可整套复用；也可以只借用它的形象，另配单独的声音资产。
+      </p>
+      <div style={rowStyle}>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+          style={{ display: 'none' }}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file !== undefined) setPicked(file)
+            event.target.value = ''
+          }}
+        />
+        <Button variant="outline" size="md" disabled={busy} onClick={() => fileInputRef.current?.click()}>
+          选择视频
+        </Button>
+        <input
+          style={{ ...textInputStyle, width: 180 }}
+          value={charName}
+          placeholder="给这个人物起个名字（可留空）"
+          onChange={event => setCharName(event.target.value)}
+          disabled={busy}
+        />
+        {picked !== null && <span style={hintText}>已选：{picked.name}</span>}
+        <Button variant="primary" size="md" disabled={busy || picked === null} onClick={() => void upload()}>
+          {busy ? '保存中…' : '保存人物'}
+        </Button>
+      </div>
+      {notice !== null && <p style={hintText}>{notice}</p>}
+      <div style={listStyle}>
+        {items.map(item => {
+          const poster = (item.frame_urls ?? [])[0]
+          return (
+            <div key={item.character_reference} style={rowStyle}>
+              {typeof poster === 'string' && poster !== '' && (
+                <img
+                  src={poster}
+                  alt=""
+                  style={{ width: 44, height: 44, borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover', flexShrink: 0 }}
+                />
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
+                <span style={{ ...nameStyle, fontSize: 13 }}>{item.name ?? '未命名人物'}</span>
+                <span style={hintText}>
+                  {item.audio_url != null ? '形象 + 声音 · 做视频时可整套复用' : '形象 · 未取到声音（可另配声音资产）'}
+                </span>
+              </div>
+              {item.audio_url != null && (
+                <audio src={item.audio_url} controls style={{ height: 30 }} />
+              )}
+              <RenameInline currentName={item.name ?? ''} disabled={busy} onSave={name => rename(item.character_reference, name)} />
+              <DeleteButton disabled={busy} onDelete={() => void remove(item.character_reference)} />
+            </div>
+          )
+        })}
+        {items.length === 0 && <p style={hintText}>还没有人物。上传一段 15 秒左右说话的自己的视频就能创建。</p>}
+      </div>
+    </>
+  )
+}
+
 // ── 分栏入口（两张卡 + 两个菜单视图）──────────────────────────────────
 
 /** Render the 形象与声音 section of the asset library page. */
 export function HeightLabAssetLibraryPage() {
   const [view, setView] = useState<View>('menu')
 
+  if (view === 'characters') return <div style={pageStyle}><CharactersManager onBack={() => setView('menu')} /></div>
   if (view === 'faces') return <div style={pageStyle}><FacesManager onBack={() => setView('menu')} /></div>
   if (view === 'voices') return <div style={pageStyle}><VoicesManager onBack={() => setView('menu')} /></div>
 
@@ -500,6 +677,27 @@ export function HeightLabAssetLibraryPage() {
           <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
             <span style={nameStyle}>形象</span>
             <span style={descStyle}>已保存的形象照片——预览、改名、删除</span>
+          </span>
+        </button>
+        {/* ⭐O176e：人物资产（上传一段说话视频，形象+声音一次取到）。
+            放在「形象」之后：先有单张照片的轻量选项，再有整套人物。 */}
+        <button
+          type="button"
+          className={css.studioCard}
+          style={cardStyle}
+          onClick={() => setView('characters')}
+        >
+          <span style={iconWrapStyle} aria-hidden="true">
+            {/* 相机+人（青→蓝），与「更多能力」页人物视频卡同族 */}
+            <svg width={26} height={26} viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <rect x="5" y="11" width="26" height="18" rx="4" stroke="#54ECE7" strokeWidth="2.6" />
+              <path d="M13 11l2.5-3.5h5L23 11" stroke="#4B8CF7" strokeWidth="2.6" strokeLinejoin="round" />
+              <circle cx="18" cy="20" r="4.6" stroke="#4B8CF7" strokeWidth="2.6" />
+            </svg>
+          </span>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
+            <span style={nameStyle}>人物</span>
+            <span style={descStyle}>一段说话视频，形象与声音一次取到——改名、删除</span>
           </span>
         </button>
       </div>
