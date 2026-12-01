@@ -818,7 +818,21 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具',
         `- ${rewrite ? '请按原片结构重写一版' : '请输出本片原口播文案'}：同节奏、同句数、同钩子位置；一句一行，不加解释、不加序号`,
         ...swapRules,
-        '- ⭐输出格式（必须严格）：先一行 `[文案草案]`，然后逐行给出最终要用的口播文案原文，最后一行 `[/文案草案]`',
+        /* ⭐⭐⭐O175cl（1202 全链审计，**P1·链路断开**）：
+         *
+         * 原来只要求模型在**对话正文**里输出 `[文案草案]…[/文案草案]`，
+         * 但前端只轮询 `workflow-state` 的 `copy_draft` 字段，
+         * **全仓没有任何代码解析对话里的这对标记** → 模型照做也不会有 copy_draft
+         * → 45s 后 loading 解除但草案为空 →「确认，开始生成」永久 disabled
+         * （draftRequestedRef 还阻止自动重试）= 用户卡死在预览屏。
+         *
+         * 修法：让模型**同时**用 `workflow_stage` 回传（工具第 433 行就支持
+         * `copy_draft` 参数）—— 这是前端真正在听的那条通道。
+         * 保留对话里的可读输出（用户要看得到文案），但**权威来源是工具回传**。 */
+        '- ⭐⭐**必须同时调 `workflow_stage` 回传草案**（这是右侧读取的唯一通道）：'
+          + '`workflow_stage(action=update, template=视频复刻, stage=方案确认, status=done, copy_draft="<逐行文案原文>")`'
+          + '——不调这一步，右侧预览框永远是空的，用户点不了「确认，开始生成」',
+        '- ⭐对话正文里也照常输出一份给人看：先一行 `[文案草案]`，逐行给文案，最后一行 `[/文案草案]`',
         '- 该文案将作为本次复刻的唯一口播稿；用户确认后会随生成任务下发',
       ].join('\n'), rewrite ? '复刻 · 重写文案' : '复刻 · 读取原片文案')
     } finally {
@@ -1702,12 +1716,28 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           {failedAtGenerate ? (
             <>
               {ghostBtn('回上一步改参数', () => goLook('specs'))}
-              {primaryBtn('重试生成', false, () => { dispatchedRef.current = null; setGenerating(true); dispatchGenerate(); goNext('generating') })}
+              {primaryBtn('重试生成', false, () => {
+                /* ⭐O175cm（1202 全链审计）：**重试必须刷新派发时刻**。
+                 * 原来只清 dispatchedRef，不更新 dispatchTimeRef → 轮询的时间窗
+                 * （updated_at ≥ dispatchTime-5s）仍放行**上一次的 blocked 文件**
+                 * → 重试后 2.5s 内又跳回失败屏，用户以为重试没反应。 */
+                dispatchedRef.current = null
+                dispatchTimeRef.current = Date.now() - 5000
+                setGenerating(true)
+                dispatchGenerate()
+                goNext('generating')
+              })}
             </>
           ) : (
             <>
               {ghostBtn('改为上传视频文件', () => { setSourceMode('upload'); setScreen('upload') })}
-              {primaryBtn('重试', false, () => { dispatchedRef.current = null; dispatchAnalyze(); goNext('analyzing') })}
+              {primaryBtn('重试', false, () => {
+                /* 同上：不刷新派发时刻会被上一次的 blocked 立刻弹回失败屏。 */
+                dispatchedRef.current = null
+                dispatchTimeRef.current = Date.now() - 5000
+                dispatchAnalyze()
+                goNext('analyzing')
+              })}
             </>
           )}
         </div>
@@ -1941,7 +1971,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           ))}
         </div>
         <div className={css.wizActions}>
-          {primaryBtn('开始生成', false, () => { setGenerating(true); dispatchGenerate(); goNext('generating') })}
+          {primaryBtn('开始生成', false, () => {
+          /* ⭐O175cm：二次生成也要刷新派发时刻 + 归零进度（否则首屏显示上一次的 100%）。 */
+            dispatchTimeRef.current = Date.now() - 5000
+            setProg({ pct: 0, text: '' })
+            setGenerating(true)
+            dispatchGenerate()
+            goNext('generating')
+          })}
         </div>
       </>,
     )

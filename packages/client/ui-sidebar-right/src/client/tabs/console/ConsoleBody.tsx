@@ -172,6 +172,25 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * 放进 detail/sessionStorage，本包不依赖模板目录。 */
   const [moduleConsole, setModuleConsole] = useState<ModuleConsoleState | null>(null)
   useEffect(() => {
+    /* ⭐⭐O175ck（1202 全链审计）：**挂载时也要消费 pending**。
+     *
+     * 事故：入口点卡写 `sessionStorage['hl-pending-agent']` 后立刻派发事件。
+     * 而右侧 tab 是**异步打开**的，ConsoleBody 常常在事件派发**之后**才挂载 →
+     * 事件丢失（监听器还没注册）；此时若仍在开始页（sessionId === ''），
+     * 会话 effect 也直接 return（它只处理有会话的情况）→ **pending 永远没人读** →
+     * 右栏停在初始的 'replication'。用户点「海报」却看到复刻向导。
+     *
+     * 这正是 O175bt/O175bs 两次想解决但只治了「已挂载」场景的剩余缺口。
+     * 修法：挂载即读一次并消费掉（这是**最后一个**消费点——事件监听器在本 effect
+     * 之后才注册，所以挂载时读到的就是「事件已丢失」的那份，删掉不会误伤）。 */
+    try {
+      const bootPending = sessionStorage.getItem('hl-pending-agent')
+      if (bootPending !== null && bootPending !== '') {
+        requestedAgentRef.current = bootPending
+        setAgentId(bootPending)
+        sessionStorage.removeItem('hl-pending-agent')
+      }
+    } catch { /* 非致命 */ }
     try {
       const saved = sessionStorage.getItem('hl-template-console')
       if (saved !== null) {
@@ -375,6 +394,24 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       try {
         const pending = sessionStorage.getItem('hl-pending-agent')
         if (pending === null || pending === '') return
+        /* ⭐⭐O175cj（1202 全链审计，**归属门禁旁路**）：
+         *
+         * onAgent 有「本会话已归属别的模板 → 拒绝切换」的门禁，但**这里没有**。
+         * 而入口点卡正是「先写 sessionStorage['hl-pending-agent']，再**同时**派发
+         * `hl:open-agent-console` 和 `hl:open-console`」（HeroCategoryDock）。
+         * 于是：用户在**已归属复刻**的会话里点「海报」卡 →
+         *   ① onAgent 检查 owned='replication' ≠ 'poster' → 正确拒绝；
+         *   ② onOpenConsume 读到 pending='poster' → **无条件 setAgentId('poster')**
+         *   → 已归属复刻的会话被切成海报向导。用户实测过的「串台」正是这条。
+         *
+         * 修法：与 onAgent 用**同一套归属判据**——已归属且不同 → 丢弃 pending 并拒绝。
+         * 开始页（无归属）不受影响，点卡照常生效。 */
+        const owned = snapshotAgentRef.current
+        if (owned !== '' && owned !== pending) {
+          sessionStorage.removeItem('hl-pending-agent')
+          console.warn(`[ConsoleBody] 本会话属于「${owned}」，忽略待打开标记「${pending}」（请开新会话）`)
+          return
+        }
         sessionStorage.removeItem('hl-pending-agent')
         requestedAgentRef.current = pending
         setAgentId(pending)
