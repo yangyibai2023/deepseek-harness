@@ -347,7 +347,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         const restored = TRANSIENT.includes(snap.screen) ? (snap.visited?.at(-1) ?? 'upload') : snap.screen
         setScreen(restored)
         setProgressScreen(restored)
-      } catch { /* 宿主未就绪/无快照 → 从第 1 步开始 */ }
+      } catch { /* ignore: 宿主未就绪/无快照 → 从第 1 步开始（预期路径，无需告警） */ }
       if (alive) setHydrated(true)
     })()
     return () => { alive = false }
@@ -375,7 +375,10 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
         const j = (await res.json()) as {
           workflow?: { template?: string; stage?: string; status?: string; detail?: string }
-          template?: string; stage?: string; status?: string; detail?: string
+          template?: string
+          stage?: string
+          status?: string
+          detail?: string
         }
         const w = j.workflow ?? j
         if (!alive) return
@@ -392,7 +395,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
           setFailureNote(userFacingFailureMessage('generate'))
           goNext('failed')
         }
-      } catch { /* 宿主未就绪：下一拍再试 */ }
+      } catch { /* ignore: 宿主未就绪，下一拍再试（预期路径，无需告警） */ }
     }
     void tick()
     const poll = window.setInterval(() => { void tick() }, 5000)
@@ -463,7 +466,9 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     setFailureNote('')
     goNext('generating')
     const styleName = style !== null ? (STYLES.find(s => s.id === style)?.name ?? style) : null
-    const targets = (trioMode ? TRIO : sizes).map(id => SIZES.find(z => z.id === id)).filter((x): x is typeof SIZES[number] => x !== undefined)
+    const targets = (trioMode ? TRIO : sizes)
+      .map(id => SIZES.find(z => z.id === id))
+      .filter((x): x is typeof SIZES[number] => x !== undefined)
     /* ⭐⭐O175ba（1201 真机实测，这是本节最重要的一条）：
      *
      * **海报必须先用干净的产品图，否则一定翻车。**
@@ -491,12 +496,12 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       `原始参考图（用户上传，可能含促销文字/水印/手/拼图）：${productImgs.map(p => p.path).filter(Boolean).join('、') || '（未上传）'}`,
       styleName !== null
         ? `风格：${styleName}${styleRefs.length > 0 ? ' + 风格参考图（照它的视觉语言做）' : ''}`
-        : `风格：**未选预设，完全按风格参考图的视觉语言来做**`,
+        : '风格：**未选预设，完全按风格参考图的视觉语言来做**',
       styleRefs.length > 0
         ? `风格参考图（只借版式/配色/字体气质，⛔不要照抄里面的文字、品牌、产品）：${styleRefs.map(x => x.path).filter(Boolean).join('、')}`
         : '',
-      targets.length === 1
-        ? `尺寸：${targets[0]!.name}（比例 ${targets[0]!.id}，**像素 ${targets[0]!.size}**）`
+      targets.length === 1 && targets[0] !== undefined
+        ? `尺寸：${targets[0].name}（比例 ${targets[0].id}，**像素 ${targets[0].size}**）`
         : `尺寸：**${String(targets.length)} 个画幅各出一张** —— ${targets.map(t => `${t.id}（${t.size}）`).join(' / ')}`,
       `每个尺寸 ${String(count)} 张（共 ${String(targets.length * count)} 张）`,
       headline !== '' ? `主标题：${headline}` : '',
@@ -506,11 +511,22 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
         : '品牌 LOGO：**不加**（不要自己编造品牌名或 logo）',
       '',
       '执行要求（按顺序，不要跳步）：',
-      '1. ⛔**第一步必须调 `heightlab_product_normalize`**，把上面那些原始参考图'
-        + '归一化成**纯白底产品图**（它会用视觉模型剥离促销文字/水印/手/拼图，'
-        + '并重绘出干净的正面图）。**直接拿原始参考图去生图一定会把手和促销字画进海报**'
-        + '（1201 实测实锤：连续两次，一次画进了手）。',
-      '2. 用归一化返回的**白底图**作为生图的 `image_source`，不要再用用户原图。',
+      /* ⭐O175cd（1202 真机代码复核发现）：归一化这一步**必须按有没有产品图条件化**。
+       * 原实现无条件硬令「第一步必须调 product_normalize」，但用户可以选「不需要产品图」
+       * （品牌宣言/活动通知/节日祝福这类海报根本不放产品）——此时任务文本里
+       * 「原始参考图：（未上传）」与「第一步必须归一化上面那些图」直接自相矛盾，
+       * 模型要么卡住、要么去归一化不存在的文件、要么凭空编一个产品出来。
+       * 这正是原则 14「可选 = 不出现」在**任务文本层**的同一个错。 */
+      productImgs.length > 0
+        ? '1. ⛔**第一步必须调 `heightlab_product_normalize`**，把上面那些原始参考图'
+          + '归一化成**纯白底产品图**（它会用视觉模型剥离促销文字/水印/手/拼图，'
+          + '并重绘出干净的正面图）。**直接拿原始参考图去生图一定会把手和促销字画进海报**'
+          + '（1201 实测实锤：连续两次，一次画进了手）。\n'
+          + '2. 用归一化返回的**白底图**作为生图的 `image_source`，不要再用用户原图。'
+        : '1. 本次**不放产品**（纯文案/品牌型海报）——⛔不要调 `heightlab_product_normalize`，'
+          + '⛔不要凭空编造任何产品、商品、包装，也不要从风格参考图里搬一个产品过来。'
+          + '画面主体靠**版式、大字标题、主视觉符号/质感**撑起来。\n'
+          + '2. 没有产品图，因此不要传 `image_source`（或只在有风格参考图时传风格参考图）。',
       '3. 按上面风格与尺寸调 `heightlab_image_generate`。'
         + (targets.length > 1
           ? '**每个画幅一次独立调用**（不要用 n 出变体来凑画幅），并并发提交；'
@@ -542,13 +558,16 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
           + '⛔不要照抄参考图里的文字、品牌、产品、logo——那些不是我们的内容。'
         : '',
       '5. ⭐**每张生成完必须调 `heightlab_poster_check` 自检**'
-        + `（expected_title 填主标题、original_prompt 填你刚才用的 prompt）。`
+        + '（expected_title 填主标题、original_prompt 填你刚才用的 prompt）。'
         + '它会把「标题错字 / 多余文字（价格/促销语/二维码/水印）/ 出现人物 / 截图残留 / 产品走形 / 主体不突出」逐项判出来。',
       '5.1 有 FAIL 项时：**用返回的 repair_prompt 重生成一次**（最多一次），再调一次质检确认；'
         + '⛔不要跳过质检直接交付——用户会看到错字和多余文字。',
       '6. 全部通过后用 workflow_stage 上报（stage=交付, status=done），deliverable 填成品路径。',
-      '6. 若归一化失败（视觉服务报错/返回非 JSON），如实上报 blocked，'
-        + '让用户补一张白底图；**不要跳过归一化硬着头皮生成**。',
+      /* 同上：只有真的传了产品图，才存在「归一化失败」这条路径。 */
+      productImgs.length > 0
+        ? '7. 若归一化失败（视觉服务报错/返回非 JSON），如实上报 blocked，'
+          + '让用户补一张白底图；**不要跳过归一化硬着头皮生成**。'
+        : '',
     ].filter(Boolean).join('\n')
     try {
       await fetch('/hl/wizard-task', {
@@ -674,7 +693,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
           <label style={{ display: 'block', cursor: 'pointer', textAlign: 'center', padding: '24px 0' }}>
             <input
               type="file" accept="image/*" multiple hidden
-              onChange={e => { if (e.target.files !== null) void pickImages(e.target.files) }}
+              onChange={(e) => { if (e.target.files !== null) void pickImages(e.target.files) }}
             />
             <div style={{ fontSize: 15, fontWeight: 600 }}>点击选择产品图</div>
             <div style={{ fontSize: 12, opacity: 0.55, marginTop: 6 }}>JPG / PNG，最多 9 张</div>
@@ -697,7 +716,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
               <label className={css.wizImgCell} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', background: 'transparent', border: '1px dashed currentColor', opacity: 0.5 }}>
                 <input
                   type="file" accept="image/*" multiple hidden
-                  onChange={e => { if (e.target.files !== null) void pickImages(e.target.files) }}
+                  onChange={(e) => { if (e.target.files !== null) void pickImages(e.target.files) }}
                 />
                 +
               </label>
@@ -775,7 +794,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
           >
             <input
               type="file" accept="image/*" multiple hidden
-              onChange={e => {
+              onChange={(e) => {
                 if (e.target.files !== null) void pickStyleRefs(e.target.files)
                 e.target.value = ''
               }}
@@ -804,7 +823,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
               >
                 <input
                   type="file" accept="image/*" multiple hidden
-                  onChange={e => {
+                  onChange={(e) => {
                     if (e.target.files !== null) void pickStyleRefs(e.target.files)
                     e.target.value = ''
                   }}
@@ -864,7 +883,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
             >
               <input
                 type="file" accept="image/*" hidden
-                onChange={e => { if (e.target.files !== null) void pickLogo(e.target.files); e.target.value = '' }}
+                onChange={(e) => { if (e.target.files !== null) void pickLogo(e.target.files); e.target.value = '' }}
               />
               <div style={{ fontSize: 13, fontWeight: 600 }}>加 LOGO</div>
               <div style={{ fontSize: 11, opacity: 0.55, marginTop: 4 }}>PNG 透明底最佳</div>
@@ -984,7 +1003,9 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   /* ── 第 5 步：确认方案 ── */
   if (screen === 'specs') {
     const styleName = style !== null ? (STYLES.find(s => s.id === style)?.name ?? style) : null
-    const confirmedSizes = (trioMode ? TRIO : sizes).map(id => SIZES.find(z => z.id === id)).filter((x): x is typeof SIZES[number] => x !== undefined)
+    const confirmedSizes = (trioMode ? TRIO : sizes)
+      .map(id => SIZES.find(z => z.id === id))
+      .filter((x): x is typeof SIZES[number] => x !== undefined)
     /* O175bf：风格来源三态在确认页要一眼看清（选了预设 / 只传图 / 两者都有）。 */
     const styleSummary = styleName !== null
       ? (styleRefs.length > 0 ? `${styleName} + ${String(styleRefs.length)} 张参考图` : styleName)
