@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { VoiceClonePanel, FaceClonePanel } from './HeightLabAssetPanels.tsx'
+import { VoiceClonePanel, FaceClonePanel, CharacterClonePanel } from './HeightLabAssetPanels.tsx'
 import { TEMPLATE_CARDS, TEMPLATE_ORDER, loadTemplateCatalog, templateThumb, type Recommendation, type TemplateCategory } from './HeightLabTemplates.ts'
 import { VIDEO_CATALOG } from './HeightLabVideoCatalog.ts'
 import { TemplatePreview } from './TemplatePreview.tsx'
@@ -477,6 +477,26 @@ const LabIconFace = (): ReactNode => {
   )
 }
 
+/* O176f：人物（视频创建，形象+声音一体）。与「形象定制」（单张照片）区分：
+ * 相机 + 人像，青→蓝渐变，与资产空间「人物」卡同视觉语言。 */
+const LabIconPerson = (): ReactNode => {
+  const uid = useArtworkId()
+  return (
+    <svg {...artSvg} width={36} height={36} aria-hidden="true">
+      <rect x="6" y="10" width="24" height="18" rx="4" stroke={`url(#${uid}a)`} strokeWidth="2.8" />
+      <path d="M13 10l2.4-3.4h5.2L23 10" stroke={`url(#${uid}a)`} strokeWidth="2.8" strokeLinejoin="round" />
+      <circle cx="18" cy="19" r="4.4" stroke="#41B9A6" strokeWidth="2.6" />
+      <defs>
+        <linearGradient id={`${uid}a`} x1="8" y1="8" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#54ECE7" />
+          <stop offset="0.55" stopColor="#4B8CF7" />
+          <stop offset="1" stopColor="#324DE2" />
+        </linearGradient>
+      </defs>
+    </svg>
+  )
+}
+
 const LabIconAutomation = (): ReactNode => {
   const uid = useArtworkId()
   return (
@@ -497,7 +517,7 @@ const LabIconAutomation = (): ReactNode => {
 /* 实验室条目两型：hub=嵌套打开另一 hub 页（剪辑台）/ panel=原生面板（自动化）。 */
 const LAB_SECTIONS: ReadonlyArray<{
   title: string
-  items: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; target: { kind: 'hub'; page: string } | { kind: 'panel'; panelId: string } | { kind: 'asset'; moduleId: 'voice-clone' | 'face-clone' } }>
+  items: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; target: { kind: 'hub'; page: string } | { kind: 'panel'; panelId: string } | { kind: 'asset'; moduleId: 'voice-clone' | 'face-clone' | 'character-clone' } }>
 }> = [
   {
     title: '生产工具',
@@ -531,6 +551,22 @@ const LAB_SECTIONS: ReadonlyArray<{
         desc: '上传一张正面照保存为你的形象，之后做视频可反复使用',
         svg: <LabIconFace />,
         target: { kind: 'asset', moduleId: 'face-clone' },
+      },
+      /* ⭐O176f（1202 用户实测）：「更多能力里面创建人物、形象或声音，都必须能
+       * 真实创建并保存」。此前这里**只有声音和形象两张卡**，人物资产（上传一段
+       * 2~15s 说话视频 → 形象+声音一次取到）在「更多能力」里根本没有入口，
+       * 只能在资产空间里建。
+       *
+       * 三者的真实语义（不要混）：
+       *   · 声音克隆 = 一段录音 → 音色（只有声音）
+       *   · 形象定制 = 一张照片 → 外观（只有形象）
+       *   · 人物     = 一段视频 → 形象 + 声音（两者都有，也可只借用形象） */
+      {
+        key: 'character-clone',
+        name: '人物',
+        desc: '上传一段 2~15 秒说话的短视频，形象与声音一次取到；超过 15 秒会自动截取',
+        svg: <LabIconPerson />,
+        target: { kind: 'asset', moduleId: 'character-clone' },
       },
     ],
   },
@@ -717,7 +753,7 @@ const creationTabsStyle: CSSProperties = {
 try {
   ;(globalThis as {
     __hlAssetPanels?: Record<string, () => JSX.Element>
-  }).__hlAssetPanels = { 'voice-clone': VoiceClonePanel, 'face-clone': FaceClonePanel }
+  }).__hlAssetPanels = { 'voice-clone': VoiceClonePanel, 'face-clone': FaceClonePanel, 'character-clone': CharacterClonePanel }
 } catch { /* 非致命：右栏会显示「面板正在加载」占位 */ }
 
 /* 仅在有明确说明价值时给一行副标题（原生页多数没有；用户已指出「一句话

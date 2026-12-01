@@ -127,6 +127,20 @@ export function ConversationRoot(props: ConversationRootProps) {
         // 事件已直达 → 清掉可能残留的 pending（同 onClose 的理由）
         ;(window as unknown as { __hlPendingHub?: HubPage | null }).__hlPendingHub = null
         try { document.body.dataset.hlHub = '1' } catch { /* 非致命 */ }
+        /* ⭐⭐⭐O176f（1202 用户实测）：「点更多能力，右侧自动打开了创作工作台」。
+         *
+         * 根因：hub 是**整页覆盖层**（`css.hubOverlay` 盖在会话视图之上），
+         * 它只负责"盖住中间"，**从来不管右栏**。而右栏里的创作控制台 tab 是
+         * 上一个会话留下的——用户切到 hub 时它仍然挂着，于是看起来像
+         * 「点更多能力打开了工作台」。
+         *
+         * 判据：hub 页是**纯导航层**（浏览工具/资产/技能），
+         * 上面不该有任何「正在这个会话里干活」的工作台。
+         * 所以进入 hub 就关控制台（`hl:close-console` 是既有显式关闭通道，
+         * ui-sidebar-right 侧会 closeIn tab 并在无活动 tab 时收起栏体）。
+         * ⛔ 不要在这里改 localStorage 的 hl-console-mode —— 那会让用户
+         *    从 hub 回来后丢失本来正在做的会话上下文。 */
+        window.dispatchEvent(new CustomEvent('hl:close-console'))
         setHub(detail.page)
       }
     }
@@ -137,6 +151,9 @@ export function ConversationRoot(props: ConversationRootProps) {
     if (pending) {
       ;(window as unknown as { __hlPendingHub?: HubPage | null }).__hlPendingHub = null
       try { document.body.dataset.hlHub = '1' } catch { /* 非致命 */ }
+      /* O176f：挂载路径也要关控制台（侧栏点击时本组件尚未挂载，事件会丢，
+       * 所以 SidebarRoot 走 __hlPendingHub 这条路——两条入口必须同语义）。 */
+      window.dispatchEvent(new CustomEvent('hl:close-console'))
       setHub(pending)
     }
     const onClose = (): void => {

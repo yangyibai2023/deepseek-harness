@@ -105,6 +105,73 @@ async function errorText(response: Response): Promise<string> {
 }
 
 /**
+ * ⭐O176f（1202 用户实测「原有的人物/声音/形象必须能真实改名，目前不管用」）
+ *
+ * 行内改名：点「改名」原位变输入框 + 保存/取消。不用 Modal（DSH 没有原生
+ * 中文 Modal，自绘一个反而破坏原生感），也不用 window.prompt（英文且阻塞）。
+ *
+ * ⛔ 关键：**失败必须显示原因**。用户说「改名不管用」的现场就是
+ *    `POST /faces/:ref/rename` 在网关上返回 404（端点未部署），
+ *    而旧 UI 只有资产空间那一处有改名，且失败时的提示被吞掉。
+ *    这里把失败原因如实回显（errorText 已折成人话）。
+ */
+function RenameRow({
+  currentName,
+  disabled,
+  onRename,
+}: {
+  currentName: string
+  disabled: boolean
+  onRename: (name: string) => Promise<boolean>
+}) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(currentName)
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  if (!editing) {
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={disabled}
+        onClick={() => { setValue(currentName); setErr(null); setEditing(true) }}
+      >
+        改名
+      </Button>
+    )
+  }
+  const submit = async (): Promise<void> => {
+    const next = value.trim()
+    if (next === '' || next === currentName) { setEditing(false); return }
+    setSaving(true)
+    setErr(null)
+    const ok = await onRename(next)
+    setSaving(false)
+    if (ok) setEditing(false)
+    else setErr('改名没成功，请稍后再试。')
+  }
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <input
+        style={{ ...singleLineStyle(), width: '140px' }}
+        value={value}
+        onChange={e => setValue(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') void submit(); if (e.key === 'Escape') setEditing(false) }}
+        disabled={saving}
+        autoFocus
+      />
+      <Button variant="primary" size="sm" disabled={saving} onClick={() => void submit()}>
+        {saving ? '保存中…' : '保存'}
+      </Button>
+      <Button variant="ghost" size="sm" disabled={saving} onClick={() => setEditing(false)}>
+        取消
+      </Button>
+      {err !== null && <span style={{ ...hintStyle, width: '100%' }}>{err}</span>}
+    </div>
+  )
+}
+
+/**
  * 隐藏的文件选择器 + 中文触发按钮。
  *
  * 为什么必须这样：浏览器原生 `<input type="file">` 的按钮文案是**浏览器内置**
@@ -214,6 +281,21 @@ export function VoiceClonePanel() {
     } finally {
       setCloning(false)
     }
+  }
+
+  /* O176f：改名 → /hl/voices/:ref/rename（桥已转发 talking-head/voices/:ref/rename） */
+  const renameVoice = async (reference: string, next: string): Promise<boolean> => {
+    try {
+      const response = await fetch(`/hl/voices/${encodeURIComponent(reference)}/rename`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: next }),
+      })
+      if (!response.ok) { setNotice(await errorText(response)); return false }
+      await loadVoices()
+      setNotice('已改名。')
+      return true
+    } catch { setNotice('网络异常，请稍后重试。'); return false }
   }
 
   const removeVoice = async (reference: string): Promise<void> => {
@@ -351,6 +433,11 @@ export function VoiceClonePanel() {
                 {typeof item.preview_url === 'string' && item.preview_url !== '' && (
                   <audio src={item.preview_url} controls style={{ height: '28px' }} />
                 )}
+                <RenameRow
+                  currentName={item.name ?? ''}
+                  disabled={busy}
+                  onRename={next => renameVoice(item.voice_reference, next)}
+                />
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => void removeVoice(item.voice_reference)}>
                   删除
                 </Button>
@@ -425,6 +512,21 @@ export function FaceClonePanel() {
     }
   }
 
+  /* O176f：改名 → /hl/faces/:ref/rename */
+  const renameFace = async (reference: string, next: string): Promise<boolean> => {
+    try {
+      const response = await fetch(`/hl/faces/${encodeURIComponent(reference)}/rename`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: next }),
+      })
+      if (!response.ok) { setNotice(await errorText(response)); return false }
+      await loadFaces()
+      setNotice('已改名。')
+      return true
+    } catch { setNotice('网络异常，请稍后重试。'); return false }
+  }
+
   const removeFace = async (reference: string): Promise<void> => {
     setBusy(true)
     try {
@@ -489,15 +591,292 @@ export function FaceClonePanel() {
                   {item.name ?? '未命名形象'}
                 </span>
               </div>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void removeFace(item.face_reference)}>
-                删除
-              </Button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <RenameRow
+                  currentName={item.name ?? ''}
+                  disabled={busy}
+                  onRename={next => renameFace(item.face_reference, next)}
+                />
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => void removeFace(item.face_reference)}>
+                  删除
+                </Button>
+              </div>
             </div>
           ))}
         </div>
       )}
 
       {notice !== null && <p style={hintStyle}>{notice}</p>}
+    </div>
+  )
+}
+
+// ── 人物（视频创建：形象 + 声音一体）──────────────────────────────────
+
+/* ⭐⭐⭐O176f（1202 用户实测三条要求）
+ *
+ * 用户原话：
+ *   ①「在'更多能力'里面创建人物、形象或声音，都必须能真实创建并保存；
+ *     同时，原来已存在的人物、声音或形象，也必须能真实改名（我刚才发现
+ *     目前不管用）。」
+ *   ②「当我上传视频来创建人物时，如果上传的视频超过 15 秒，系统需要能够
+ *     自动截取 15 秒。」
+ *   ③「视频上传后，系统需要调用后台去生成人物资产。这个过程是否需要增加
+ *     一个进度条，来显示'正在保存'、'正在生成'、'成功'等状态？」
+ *
+ * ## 三个设计判断（都要能被用户看出来）
+ * 1. **进度必须分阶段且真实**：上传大视频的 base64 传输、服务端 ffmpeg
+ *    截取/抽音/抽帧都要时间（几十秒级别的视频可能就是 20~40s）。
+ *    一个假转圈会让用户以为卡死 → 必须给「正在上传 → 正在处理 → 已完成」
+ *    这种**有语义**的阶段，且阶段推进要基于真实完成的事件，不是定时器。
+ * 2. **截取必须告知**：服务端会自动截前 15 秒（用户要求②），
+ *    但**不能静默**——完成后必须显示「已自动截取前 15 秒」，
+ *    否则用户会以为自己存的是完整视频。
+ * 3. **改名必须真的写进去**：走 `/hl/characters/:ref/rename`。
+ *    ⚠️ 该端点必须已部署到网关；404 时给出明确提示而不是静默失败
+ *    （见下方 rename 的错误分流）——这正是用户「改名不管用」的现场。
+ */
+interface CharacterPanelItem {
+  character_reference: string
+  name?: string | null
+  video_url?: string | null
+  audio_url?: string | null
+  frame_urls?: string[] | null
+}
+
+/** 进度阶段：只用于展示，推进由真实事件驱动。 */
+type CharPhase = 'idle' | 'reading' | 'uploading' | 'processing' | 'done' | 'error'
+
+const CHAR_PHASE_TEXT: Record<CharPhase, string> = {
+  idle: '',
+  reading: '正在读取视频…',
+  uploading: '正在上传…',
+  processing: '正在生成人物（截取、提取声音、抓取画面）…',
+  done: '已完成',
+  error: '未完成',
+}
+
+export function CharacterClonePanel() {
+  const [items, setItems] = useState<CharacterPanelItem[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [phase, setPhase] = useState<CharPhase>('idle')
+  /** 本次是否发生过自动截取（服务端回报的 truncated）。 */
+  const [truncatedNote, setTruncatedNote] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement | null>(null)
+
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      const response = await fetch('/hl/characters')
+      if (!response.ok) {
+        setNotice('人物资产服务暂时不可用，请稍后重试。')
+        return
+      }
+      const data = (await response.json().catch(() => ({}))) as { items?: CharacterPanelItem[] }
+      if (Array.isArray(data.items)) setItems(data.items)
+    } catch { /* 列表失败不打扰用户 */ }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  const upload = async (file: File): Promise<void> => {
+    setNotice(null)
+    setTruncatedNote(null)
+    setPhase('reading')
+    try {
+      /* ① 读文件 → base64（大文件这一步就要几秒，必须给反馈） */
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result ?? ''))
+        reader.onerror = () => reject(new Error('read failed'))
+        reader.readAsDataURL(file)
+      })
+      setPhase('uploading')
+      /* ② 上传 + 服务端处理（截取/抽音/抽帧都在服务端，可能 20~60s） */
+      const response = await fetch('/hl/characters', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          video_base64: base64,
+          filename: file.name,
+          ...(name.trim() !== '' ? { name: name.trim() } : {}),
+        }),
+      })
+      setPhase('processing')
+      if (!response.ok) {
+        setNotice(await errorText(response))
+        setPhase('error')
+        return
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        character_reference?: string
+        truncated?: boolean
+        duration_seconds?: number
+      }
+      if (typeof data.character_reference !== 'string') {
+        setNotice('人物保存失败，请稍后重试。')
+        setPhase('error')
+        return
+      }
+      setPhase('done')
+      setNotice('人物已保存，做视频时可以整套复用（形象 + 声音）。')
+      if (data.truncated === true) {
+        setTruncatedNote(
+          `原视频超过 15 秒，已自动截取前 15 秒${typeof data.duration_seconds === 'number' ? `（${data.duration_seconds} 秒）` : ''}。`,
+        )
+      }
+      setName('')
+      await load()
+      /* 完成态保留 3 秒再归位，让用户看清「已完成」；不用定时器推进阶段，
+       * 只用于收尾视觉。 */
+      window.setTimeout(() => { setPhase('idle') }, 3000)
+    } catch {
+      setNotice('网络异常，请稍后重试。')
+      setPhase('error')
+    } finally {
+      if (fileRef.current !== null) fileRef.current.value = ''
+    }
+  }
+
+  /* O176f：改名 → /hl/characters/:ref/rename */
+  const rename = async (reference: string, next: string): Promise<boolean> => {
+    try {
+      const response = await fetch(`/hl/characters/${encodeURIComponent(reference)}/rename`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: next }),
+      })
+      if (!response.ok) { setNotice(await errorText(response)); return false }
+      await load()
+      setNotice('已改名。')
+      return true
+    } catch { setNotice('网络异常，请稍后重试。'); return false }
+  }
+
+  const remove = async (reference: string): Promise<void> => {
+    try {
+      const response = await fetch(`/hl/characters/${encodeURIComponent(reference)}`, { method: 'DELETE' })
+      if (!response.ok) { setNotice(await errorText(response)); return }
+      await load()
+    } catch { setNotice('网络异常，请稍后重试。') }
+  }
+
+  const busy = phase === 'reading' || phase === 'uploading' || phase === 'processing'
+
+  return (
+    <div style={panelStyle}>
+      <div style={cardStyle}>
+        <div style={labelStyle}>创建人物</div>
+        <p style={hintStyle}>
+          上传一段正脸看镜头、自然说话的短视频（2~15 秒）。形象与声音会一起取到；
+          超过 15 秒会自动截取前 15 秒。
+        </p>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+          style={{ display: 'none' }}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file !== undefined) void upload(file)
+          }}
+        />
+        <div style={rowStyle}>
+          <input
+            style={{ ...singleLineStyle(), flex: '1 1 160px' }}
+            value={name}
+            placeholder="给这个人物起个名字（可留空）"
+            onChange={event => setName(event.target.value)}
+            disabled={busy}
+          />
+          <Button
+            variant="primary"
+            size="md"
+            disabled={busy}
+            onClick={() => fileRef.current?.click()}
+          >
+            {busy ? '处理中…' : '选择视频'}
+          </Button>
+        </div>
+        {/* ⭐进度条：阶段文字由真实事件驱动（reading→uploading→processing→done） */}
+        {phase !== 'idle' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div
+              style={{
+                height: 4,
+                borderRadius: 999,
+                background: 'var(--dsw-alias-border-l2, rgba(127,127,127,0.22))',
+                overflow: 'hidden',
+              }}
+              role="progressbar"
+              aria-valuetext={CHAR_PHASE_TEXT[phase]}
+            >
+              <div
+                style={{
+                  height: '100%',
+                  width: phase === 'done' ? '100%' : phase === 'error' ? '100%' : phase === 'processing' ? '78%' : phase === 'uploading' ? '45%' : '12%',
+                  background: phase === 'error'
+                    ? 'var(--dsw-alias-label-tertiary, #999)'
+                    : 'var(--dsw-alias-brand-primary, #1f6feb)',
+                  transition: 'width 400ms ease',
+                  borderRadius: 999,
+                }}
+              />
+            </div>
+            <span style={{ ...hintStyle, color: phase === 'error' ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-secondary)' }}>
+              {CHAR_PHASE_TEXT[phase]}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {truncatedNote !== null && (
+        <p style={{ ...hintStyle, color: 'var(--dsw-alias-label-secondary)' }}>{truncatedNote}</p>
+      )}
+      {notice !== null && <p style={hintStyle}>{notice}</p>}
+
+      {items.length > 0 && (
+        <div style={cardStyle}>
+          <div style={labelStyle}>
+            我的人物
+            <span style={{ ...hintStyle, marginLeft: '8px' }}>已用 {items.length} 个</span>
+          </div>
+          {items.map(item => {
+            const poster = (item.frame_urls ?? [])[0]
+            return (
+              <div key={item.character_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
+                <div style={rowStyle}>
+                  {typeof poster === 'string' && poster !== '' && (
+                    <img
+                      src={poster}
+                      alt=""
+                      style={{ width: '40px', height: '40px', borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover' }}
+                    />
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }}>
+                      {item.name ?? '未命名人物'}
+                    </span>
+                    <span style={hintStyle}>
+                      {item.audio_url != null ? '形象 + 声音' : '只有形象'}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <RenameRow
+                    currentName={item.name ?? ''}
+                    disabled={busy}
+                    onRename={next => rename(item.character_reference, next)}
+                  />
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => void remove(item.character_reference)}>
+                    删除
+                  </Button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

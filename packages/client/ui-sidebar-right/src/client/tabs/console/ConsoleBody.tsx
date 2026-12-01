@@ -1269,7 +1269,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    *   'face-clone'  → 形象定制面板
    * 单独短路在模板分支之前，避免落到「模板整理中」的空态。
    * 面板本体在 ui-conversation 里（那里有 fetch 约定），通过全局注册点取用。 */
-  if (moduleConsole !== null && (moduleConsole.moduleId === 'voice-clone' || moduleConsole.moduleId === 'face-clone')) {
+  /* O176f：增加 'character-clone'（人物：上传一段说话视频，形象+声音一次取到）。 */
+  if (moduleConsole !== null && (moduleConsole.moduleId === 'voice-clone' || moduleConsole.moduleId === 'face-clone' || moduleConsole.moduleId === 'character-clone')) {
     const panels = (globalThis as { __hlAssetPanels?: Record<string, () => JSX.Element> }).__hlAssetPanels
     const AssetPanel = panels?.[moduleConsole.moduleId]
     return (
