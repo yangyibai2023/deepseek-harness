@@ -34,6 +34,7 @@ import { DaohuoWizard } from './DaohuoWizard.tsx'
 import { KouboWizard } from './KouboWizard.tsx'
 import { VlogWizard } from './VlogWizard.tsx'
 import { DianshangWizard } from './DianshangWizard.tsx'
+import { XiaohongshuWizard } from './XiaohongshuWizard.tsx'
 
 const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
   replication: ReplicationWizard,
@@ -59,6 +60,10 @@ const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
    * 与海报的差异：**商品图几乎必需**（商品是主角）、**七种模式**、
    * 常是**多张成套**、且核心风险是**合规**（不许编造价格/认证/销量/功效）。 */
   dianshang: DianshangWizard,
+  /* O175cu（第 7 个模板，图片类收口）：小红书图文。
+   * 与电商图/海报的差异：**文案是主角**、内容平台不是货架、首图决定 80% 点击。
+   * 确定性下沉：xiaohongshu_copy / xiaohongshu_content / xiaohongshu_extract 三个现成工具。 */
+  xiaohongshu: XiaohongshuWizard,
 }
 import css from './console.module.css'
 
@@ -370,6 +375,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     hlKouboWizard: 'koubo',
     hlVlogWizard: 'vlog',
     hlDianshangWizard: 'dianshang',
+    hlXhsWizard: 'xiaohongshu',
   }
   /** ⭐O175bp：`workflow_stage` 上报的 template 名 → agentId。
    *  这是**最权威**的归属来源（agent 主动上报、与后续聊天无关）。
@@ -382,6 +388,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     口播视频: 'koubo',
     Vlog视频: 'vlog',
     电商图片: 'dianshang',
+    小红书图文: 'xiaohongshu',
   }
   /** 当前会话快照推断出的 agent（'' = 该会话还没有可识别的快照）。 */
   const snapshotAgentRef = useRef<string>('')

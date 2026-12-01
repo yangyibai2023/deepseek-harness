@@ -273,6 +273,8 @@ export function HeroCategoryCards({ category, compact = false }: {
       Vlog视频制作: 'vlog',
       /* O175ct：电商图片（七种模式）。 */
       电商图片制作: 'dianshang',
+      /* O175cu：小红书图文（文案是主角）。 */
+      小红书图文生成: 'xiaohongshu',
     }
     const agentKey = item.displayName ?? item.name ?? ''
     const agentId = AGENT_READY[agentKey]
