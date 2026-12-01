@@ -101,6 +101,7 @@ const SNAPSHOT_AGENTS: ReadonlyArray<{ key: string; agent: string }> = [
   { key: 'hlWizard', agent: 'replication' },
   { key: 'hlPosterWizard', agent: 'poster' },
   { key: 'hlDaohuoWizard', agent: 'daohuo' },
+  { key: 'hlKouboWizard', agent: 'koubo' },
 ]
 
 /** 从 draft 里认出「这是哪个模板的会话」。返回 null = 不是模板会话。 */

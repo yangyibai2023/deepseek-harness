@@ -267,6 +267,8 @@ export function HeroCategoryCards({ category, compact = false }: {
        * key 必须是 HERO_ALL_ITEMS 里的 name **原文**——displayName 是唯一稳定锚点，
        * ⛔ 不用 item.id（它来自 VIDEO_CATALOG 解析结果，实测与 refId 不一致）。 */
       带货视频制作: 'daohuo',
+      /* O175cr：口播视频（第 4 个模板）。 */
+      口播视频制作: 'koubo',
     }
     const agentKey = item.displayName ?? item.name ?? ''
     const agentId = AGENT_READY[agentKey]

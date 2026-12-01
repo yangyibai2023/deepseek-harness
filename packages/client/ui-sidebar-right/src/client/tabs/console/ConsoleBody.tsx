@@ -31,6 +31,7 @@ import { ReplicationWizard } from './ReplicationWizard.tsx'
  * ⛔ 禁止在 ConsoleBody 里写 `if (agentId === 'xxx')` 分支——一律走表。 */
 import { PosterWizard } from './PosterWizard.tsx'
 import { DaohuoWizard } from './DaohuoWizard.tsx'
+import { KouboWizard } from './KouboWizard.tsx'
 
 const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
   replication: ReplicationWizard,
@@ -44,6 +45,10 @@ const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
    * 与复刻的结构性差异：**没有「拆解原片」阶段**（带货是从产品+卖点创作，
    * 不是复刻别人的片子），第一阶段是「理解产品与卖点 → 规划叙事节拍」。 */
   daohuo: DaohuoWizard,
+  /* O175cr（第 4 个模板，视频类第 3 个）：口播视频。
+   * 与带货的差异：口播是**一个人一个镜头讲话**，核心是口型同步 + 人物/声音一致；
+   * ⛔ 不要做成多镜头蒙太奇（那是带货），切镜就破口型连续性。 */
+  koubo: KouboWizard,
 }
 import css from './console.module.css'
 
@@ -352,6 +357,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     hlWizard: 'replication',
     hlPosterWizard: 'poster',
     hlDaohuoWizard: 'daohuo',
+    hlKouboWizard: 'koubo',
   }
   /** ⭐O175bp：`workflow_stage` 上报的 template 名 → agentId。
    *  这是**最权威**的归属来源（agent 主动上报、与后续聊天无关）。
@@ -361,6 +367,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     视频复刻: 'replication',
     海报图片: 'poster',
     带货视频: 'daohuo',
+    口播视频: 'koubo',
   }
   /** 当前会话快照推断出的 agent（'' = 该会话还没有可识别的快照）。 */
   const snapshotAgentRef = useRef<string>('')
