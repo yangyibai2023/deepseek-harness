@@ -32,6 +32,7 @@ import { ReplicationWizard } from './ReplicationWizard.tsx'
 import { PosterWizard } from './PosterWizard.tsx'
 import { DaohuoWizard } from './DaohuoWizard.tsx'
 import { KouboWizard } from './KouboWizard.tsx'
+import { VlogWizard } from './VlogWizard.tsx'
 
 const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
   replication: ReplicationWizard,
@@ -49,6 +50,10 @@ const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
    * 与带货的差异：口播是**一个人一个镜头讲话**，核心是口型同步 + 人物/声音一致；
    * ⛔ 不要做成多镜头蒙太奇（那是带货），切镜就破口型连续性。 */
   koubo: KouboWizard,
+  /* O175cs（第 5 个模板，视频类第 4 个 = 视频类收口）：Vlog（Vox 风格信息解说）。
+   * ⚠️ 这里的 Vlog 是**信息图式解说视频**，不是「生活记录随手拍」；
+   * 纯提示词驱动、不需要任何上传素材、固定 16:9。 */
+  vlog: VlogWizard,
 }
 import css from './console.module.css'
 
@@ -358,6 +363,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     hlPosterWizard: 'poster',
     hlDaohuoWizard: 'daohuo',
     hlKouboWizard: 'koubo',
+    hlVlogWizard: 'vlog',
   }
   /** ⭐O175bp：`workflow_stage` 上报的 template 名 → agentId。
    *  这是**最权威**的归属来源（agent 主动上报、与后续聊天无关）。
@@ -368,6 +374,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     海报图片: 'poster',
     带货视频: 'daohuo',
     口播视频: 'koubo',
+    Vlog视频: 'vlog',
   }
   /** 当前会话快照推断出的 agent（'' = 该会话还没有可识别的快照）。 */
   const snapshotAgentRef = useRef<string>('')

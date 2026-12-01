@@ -269,6 +269,8 @@ export function HeroCategoryCards({ category, compact = false }: {
       带货视频制作: 'daohuo',
       /* O175cr：口播视频（第 4 个模板）。 */
       口播视频制作: 'koubo',
+      /* O175cs：Vlog（Vox 风格信息解说）。 */
+      Vlog视频制作: 'vlog',
     }
     const agentKey = item.displayName ?? item.name ?? ''
     const agentId = AGENT_READY[agentKey]
