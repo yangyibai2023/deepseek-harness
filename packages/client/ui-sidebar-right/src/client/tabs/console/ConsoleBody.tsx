@@ -30,6 +30,7 @@ import { ReplicationWizard } from './ReplicationWizard.tsx'
  *
  * ⛔ 禁止在 ConsoleBody 里写 `if (agentId === 'xxx')` 分支——一律走表。 */
 import { PosterWizard } from './PosterWizard.tsx'
+import { DaohuoWizard } from './DaohuoWizard.tsx'
 
 const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
   replication: ReplicationWizard,
@@ -39,6 +40,10 @@ const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
    *   hl:open-agent-console { agent: 'poster' } + hl-console-mode='agent'
    * 单独一行改动即可，等向导真机验证通过后再开。 */
   poster: PosterWizard,
+  /* O175cn（第 3 个模板 Agent，视频类第 2 个）：带货视频。
+   * 与复刻的结构性差异：**没有「拆解原片」阶段**（带货是从产品+卖点创作，
+   * 不是复刻别人的片子），第一阶段是「理解产品与卖点 → 规划叙事节拍」。 */
+  daohuo: DaohuoWizard,
 }
 import css from './console.module.css'
 
@@ -346,6 +351,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   const AGENT_BY_SNAPSHOT: Record<string, string> = {
     hlWizard: 'replication',
     hlPosterWizard: 'poster',
+    hlDaohuoWizard: 'daohuo',
   }
   /** ⭐O175bp：`workflow_stage` 上报的 template 名 → agentId。
    *  这是**最权威**的归属来源（agent 主动上报、与后续聊天无关）。
@@ -354,6 +360,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   const AGENT_BY_TEMPLATE: Record<string, string> = {
     视频复刻: 'replication',
     海报图片: 'poster',
+    带货视频: 'daohuo',
   }
   /** 当前会话快照推断出的 agent（'' = 该会话还没有可识别的快照）。 */
   const snapshotAgentRef = useRef<string>('')

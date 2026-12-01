@@ -263,6 +263,10 @@ export function HeroCategoryCards({ category, compact = false }: {
      * displayName 是 resolveHeroItem 直接赋的 `entry.name`，是唯一稳定锚点。 */
     const AGENT_READY: Record<string, string> = {
       海报图片制作: 'poster',   // O175az 打样
+      /* O175cn：带货视频（第 3 个模板 Agent，视频类第 2 个）。
+       * key 必须是 HERO_ALL_ITEMS 里的 name **原文**——displayName 是唯一稳定锚点，
+       * ⛔ 不用 item.id（它来自 VIDEO_CATALOG 解析结果，实测与 refId 不一致）。 */
+      带货视频制作: 'daohuo',
     }
     const agentKey = item.displayName ?? item.name ?? ''
     const agentId = AGENT_READY[agentKey]
