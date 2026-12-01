@@ -267,7 +267,22 @@ export function HeroCategoryCards({ category, compact = false }: {
     const agentKey = item.displayName ?? item.name ?? ''
     const agentId = AGENT_READY[agentKey]
     if (agentId !== undefined) {
-      try { localStorage.setItem('hl-console-mode', 'agent') } catch { /* 非致命 */ }
+      /* ⭐⭐⭐O175bt（1202 真机确诊）：**只靠事件不可靠**。
+       *
+       * 实测：点海报卡后 ConsoleBody 的 agentId 仍是 'none'，说明
+       * `hl:open-agent-console` 事件在 ConsoleBody 挂载前就派发了 → 丢失。
+       * （右侧 tab 是异步打开的，事件比组件先到。）
+       *
+       * 改成**确定性双通道**：
+       *   ① sessionStorage 写「待打开 agent」（sessionStorage 跨组件可读、同标签页共享）
+       *   ② 仍派发事件（若组件已挂载则即时生效）
+       * ConsoleBody 在「挂载」和「会话变化」两个时机都会读这个标记，
+       * 读到就消费掉（删除），因此**不会串到别的会话**。
+       * ⛔ 不要用 localStorage —— 那是跨会话/跨窗口的，必然串台。 */
+      try {
+        sessionStorage.setItem('hl-pending-agent', agentId)
+        localStorage.setItem('hl-console-mode', 'agent')
+      } catch { /* 非致命 */ }
       window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
       window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: agentId } }))
       window.dispatchEvent(new CustomEvent('hl:open-console'))

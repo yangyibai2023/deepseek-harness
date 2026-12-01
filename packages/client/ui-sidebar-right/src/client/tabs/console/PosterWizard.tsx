@@ -264,10 +264,48 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       try {
         if (sessionId === '') { setHydrated(true); return }
         const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sessionId)}`)
-        const j = (await res.json()) as { draft?: Record<string, unknown> | null }
+        const j = (await res.json()) as {
+          draft?: Record<string, unknown> | null
+          workflow?: { template?: string; stage?: string; status?: string; detail?: string; deliverable?: string } | null
+        }
         const snap = ((j.draft ?? {}) as { hlPosterWizard?: PosterSnapshot }).hlPosterWizard
         if (!alive) return
-        if (snap === undefined || snap.v !== SNAP_VERSION) { setHydrated(true); return }
+        /* ⭐⭐⭐O175bq（1202 用户实测：「他那做海报的对话，应该也是海报它原来的进度才对」）：
+         *
+         * **只有 draft 不够**。真实场景：用户通过模板做了海报，然后**又在对话里继续聊**——
+         * 这时 draft（向导 UI 快照）可能已经空了/被覆盖，但 `workflow-state` 里
+         * 仍然保留着 agent 上报的真实进度：
+         *   `{ template: "海报图片", stage: "交付", status: "done",
+         *      detail: "9:16 海报已出（1008x1792）", deliverable: "<成品路径>" }`
+         *
+         * 所以恢复必须**两级**：
+         *   ① draft 有快照 → 用它（能精确恢复到第几步、填了什么）
+         *   ② draft 没有但对得上 workflow-state → **按 stage 恢复到对应屏**
+         *      （交付/完成 → 结果页；生成 → 生成中/等结果；其余 → 方案确认）
+         *
+         * ⛔ 不要只靠 draft —— 那会把「做完又聊过」的会话当成全新会话（用户实测）。 */
+        const wf = j.workflow ?? null
+        const wfIsPoster = typeof wf?.template === 'string' && /海报/.test(wf.template)
+        if (snap === undefined || snap.v !== SNAP_VERSION) {
+          /* 无 draft：尝试从 workflow-state 恢复真实进度。 */
+          if (wfIsPoster) {
+            const stage = typeof wf?.stage === 'string' ? wf.stage : ''
+            const status = typeof wf?.status === 'string' ? wf.status : ''
+            const deliverable = typeof wf?.deliverable === 'string' ? wf.deliverable : ''
+            if (deliverable !== '') setPosterPaths([deliverable])
+            if (typeof wf?.detail === 'string') setWfDetail(wf.detail)
+            setWfStage(stage)
+            setWfStatus(status)
+            /* 交付/完成/已出图 → 结果页；否则回到方案确认（用户能看到自己停在哪）。 */
+            const done = status === 'done' || stage === '交付' || stage === '完成'
+            const target: Screen = done ? 'result' : 'specs'
+            setScreen(target)
+            setProgressScreen(target)
+            setVisited(v => (v.includes(target) ? v : [...v, target]))
+          }
+          setHydrated(true)
+          return
+        }
         restoredRef.current = true
         if (snap.useProduct === 'yes' || snap.useProduct === 'no' || snap.useProduct === 'unset') setUseProduct(snap.useProduct)
         if (typeof snap.productName === 'string') setProductName(snap.productName)

@@ -328,9 +328,26 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     hlWizard: 'replication',
     hlPosterWizard: 'poster',
   }
+  /** ⭐O175bp：`workflow_stage` 上报的 template 名 → agentId。
+   *  这是**最权威**的归属来源（agent 主动上报、与后续聊天无关）。
+   *  名字必须与 `services/mcp-tools/src/tools/workflowStage.ts` 的
+   *  `TEMPLATE_STAGES` 键一致。⛔ 新增模板时两处都要登记。 */
+  const AGENT_BY_TEMPLATE: Record<string, string> = {
+    视频复刻: 'replication',
+    海报图片: 'poster',
+  }
   /** 当前会话快照推断出的 agent（'' = 该会话还没有可识别的快照）。 */
   const snapshotAgentRef = useRef<string>('')
+  /** 诊断用：让 onAgent 闭包能读到当前 sessionId（effect 只注册一次）。 */
+  const sessionIdRef = useRef<string>('')
+  /** ⭐O175bs：本次入口点卡请求的 agent（用于对抗「会话 effect 后到覆盖 'none'」的竞态）。 */
+  const requestedAgentRef = useRef<string>('')
 
+  /* ⭐O175bu（1202 回到文档原设计）：
+   * 文档 §六.2 明确：「ConsoleBody 向导分支（wizardOn 且无模块/模板态时接管）」——
+   * **默认接管者就是复刻向导**，没有 agentId 概念。开始页点任何非模板卡，
+   * 右侧弹的就是复刻向导的**全新状态**（这是 O172 已验收的原有行为）。
+   * agentId 只是在这之上加的「多模板分流」：默认 replication，绝不默认 none。 */
   const [agentId, setAgentId] = useState<string>('replication')
   useEffect(() => {
     const onAgent = (e: Event): void => {
@@ -340,17 +357,37 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
        * 这正是「点复刻卡却把海报会话切成复刻」的拦截点。
        * 要换模板请开新会话（产品语义：一个会话 = 一件事）。 */
       const owned = snapshotAgentRef.current
+      console.info(`[hl/agent] 收到 agent=${id}，本会话归属=${owned || '(无)'}，sessionId=${sessionIdRef.current || '(开始页)'}`)
       if (owned !== '' && owned !== id) {
         console.warn(`[ConsoleBody] 本会话属于「${owned}」，忽略切换到「${id}」（请开新会话）`)
         return
       }
+      requestedAgentRef.current = id
       setAgentId(id)
       /* 切 agent 时收掉模块/模板态（否则会残留在新 agent 的面板上）。 */
       setModuleConsole(null)
       setTemplateSchema(null)
     }
+    /* ⭐O175bt：`hl:open-console` 也要消费待打开标记——
+     * 覆盖「ConsoleBody 已挂载、sessionId 没变（仍在开始页）」的场景：
+     * 此时会话 effect 不会重跑，只能在这里消费。 */
+    const onOpenConsume = (): void => {
+      try {
+        const pending = sessionStorage.getItem('hl-pending-agent')
+        if (pending === null || pending === '') return
+        sessionStorage.removeItem('hl-pending-agent')
+        requestedAgentRef.current = pending
+        setAgentId(pending)
+        setModuleConsole(null)
+        setTemplateSchema(null)
+      } catch { /* 非致命 */ }
+    }
     window.addEventListener('hl:open-agent-console', onAgent)
-    return () => { window.removeEventListener('hl:open-agent-console', onAgent) }
+    window.addEventListener('hl:open-console', onOpenConsume)
+    return () => {
+      window.removeEventListener('hl:open-agent-console', onAgent)
+      window.removeEventListener('hl:open-console', onOpenConsume)
+    }
   }, [])
   /* O172（2026-11-29）：向导模式开关——复刻模式下默认渲染傻瓜式向导
    * （ReplicationWizard）；localStorage hl-replication-wizard='0' 或用户点
@@ -392,6 +429,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   // 会话即变化），语义（2026-09-19 拍板）：老会话有复刻状态/草稿 → 恢复；
   // 新会话/无关会话 → 全部清空（进度归零）。
   const sessionId = typeof runtimeSessionId === 'string' ? runtimeSessionId : ''
+  /* 诊断用：onAgent 是只注册一次的 effect，靠 ref 读最新会话 id。 */
+  sessionIdRef.current = sessionId
   // 脏标记：只有用户真实交互过的表单才允许落盘草稿——会话切换时的
   // 重置/恢复动作不算交互，防止上个会话的残留被固化成新会话的草稿。
   const dirtyRef = useRef(false)
@@ -414,6 +453,28 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     setError('')
     setPicker(null)
   }
+
+  /* ⭐⭐⭐O175bo：**开始页（无会话）的行为**。
+   *
+   * 用户原话：「在开始页面，我点哪个模板就是哪个模板，而且右侧的创作工作台
+   *   是全新的一个状态，对吧？」
+   *
+   * 开始页 `sessionId === ''` → 不读任何会话快照 → agentId 由**点卡派发**决定
+   * （`hl:open-agent-console` 的 onAgent 处理器里已经 setAgentId）。
+   * 只要保证「离开会话时把向导态清干净」，就自然是全新状态：
+   *   · stopAgent 不清 → 回开始页还是上一个会话的进度（假状态）
+   *
+   * 这里把「无会话」当成显式状态处理：清掉归属与模块/模板残留。
+   * ⛔ 不要在这里 setAgentId('replication') —— 那会让开始页永远先闪一下复刻，
+   *    再被点卡的事件覆盖（用户能看到闪跳）。 */
+  useEffect(() => {
+    if (sessionId !== '') return
+    snapshotAgentRef.current = ''
+    /* ⛔ 不要清 requestedAgentRef —— 开始页点卡正是靠它。
+     * 它会在「切到别的已有会话」时被上面的 effect 用快照覆盖。 */
+    setModuleConsole(null)
+    setTemplateSchema(null)
+  }, [sessionId])
 
   // 会话切换驱动（V27 修正）：sessionId 变化（含首挂）即拉取该会话的
   // 工作流与草稿——有则恢复、无则全清。同步清 dirtyRef 防止「A 的内容经
@@ -441,23 +502,90 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
           // 新会话/无关会话：进度归零——绝不显示上一个会话的完成态。
           setProgress(null)
         }
-        /* ⭐O175bn：**从该会话的快照推断 agentId**（一对一的结构性保证）。
-         * 有 `hlWizard` → 复刻；有 `hlPosterWizard` → 海报；都没有 → 全新会话。 */
+        /* ⭐⭐⭐O175bo（1202 用户实测后澄清的完整模型）：
+         *
+         * 用户原话：「在开始页面点哪个模板就是哪个模板，右侧是全新状态。
+         *   点击已有对话时，它应该显示那个对话对应的创作工作台，完成到哪一步就是哪一步；
+         *   **如果没完成，也不会有对话**。切到某一个对话，右侧就变成那个对话
+         *   对应的创作工作台，以及它进行到哪一步的状态。」
+         *
+         * 据此把 `agentId` 收敛成**三态**（之前只有两态，缺了「无」这一态）：
+         *   · 有 hlWizard 快照        → 'replication'（恢复该会话自己的进度）
+         *   · 有 hlPosterWizard 快照  → 'poster'（恢复该会话自己的进度）
+         *   · **都没有（'' / 'none'）** → 这个会话不是走向导做的 → **右侧不显示任何向导**
+         *
+         * 之前缺「无」这一态的直接后果（用户实测）：
+         * 切到一个用纯对话做出来的海报会话 → draft 为空 → 保留了上一个会话的
+         * 'replication' → 右侧画出复刻向导「上传要复刻的视频」，
+         * 中间却是海报结果 —— 完全对不上。
+         *
+         * 「开始页点卡」由另一个 effect 负责（sessionId === '' 时按派发的 agent 显示），
+         * 两者互不干扰：进对话后被会话快照接管，离开对话回开始页按点卡决定。 */
+        /* ⭐⭐⭐O175bp（1202 用户第三次纠正，这次是正确答案）：
+         *
+         * 用户原话：「这个海报是什么呢？是我曾经通过模板去做的，
+         *   然后我又在对话里继续聊了。哪怕是这种情况，
+         *   它也应该保持它原来的创作工作台的进度状态才对。」
+         *
+         * ## 我漏掉的权威来源：workflow-state 的 `template` 字段
+         * 上面那段 `state` 里本来就有：
+         *   `{ template: "海报图片", stage: "交付", status: "done",
+         *      detail: "9:16 海报已出（1008x1792），LOGO 原样合成，质检通过" }`
+         * 这才是「这个会话做过哪个模板、做到哪一步」的**第一权威**——
+         * 由 agent 通过 `workflow_stage` 主动上报，且**与后续聊天无关**
+         * （用户做完海报又在对话里继续聊，这个状态文件仍然在）。
+         *
+         * 我却只看了 `draft`（向导 UI 快照）→ 那个会话 draft 恰好是空的 →
+         * 被判成「没有向导」→ 显示出别的向导/空面板。完全错了。
+         *
+         * ## 现在的判据（按权威度排序）
+         *   ① `state.workflow.template` → 直接给出模板名（**最权威**）
+         *   ② 否则看 draft 里哪个向导快照（有些会话 UI 快照还在但 state 被清）
+         *   ③ 都没有 → 'none'
+         * 「template 名 → agentId」的映射见 `AGENT_BY_TEMPLATE`（新增模板要登记）。 */
         const draft = (state.draft ?? {}) as Record<string, unknown>
         let inferred = ''
-        for (const [key, agent] of Object.entries(AGENT_BY_SNAPSHOT)) {
-          const v = draft[key]
-          if (v !== undefined && v !== null) { inferred = agent; break }
+        const wfTemplate = typeof state.workflow?.template === 'string' ? state.workflow.template : ''
+        if (wfTemplate !== '') inferred = AGENT_BY_TEMPLATE[wfTemplate] ?? ''
+        if (inferred === '') {
+          for (const [key, agent] of Object.entries(AGENT_BY_SNAPSHOT)) {
+            const v = draft[key]
+            if (v !== undefined && v !== null) { inferred = agent; break }
+          }
         }
         snapshotAgentRef.current = inferred
-        if (inferred !== '') {
-          /* 本会话有归属了 → agentId 以它为准（无视用户后来点过什么卡）。 */
-          setAgentId(inferred)
-        } else {
-          /* 全新会话（无任何向导快照）→ 不预设，等入口派发；
-           * 若入口也没派发则用默认（replication）。这里不重置 agentId，
-           * 因为「刚点卡进来 → 事件先到 → 本 effect 后到」的顺序会让刚设的值被冲掉。 */
-        }
+        /* ⭐ 关键：**无论有无快照都要落地 agentId**。
+         * 有 → 用会话归属（恢复它自己的进度）；
+         * 无 → 'none'（这个会话没有向导，右侧不画向导）。
+         * ⛔ 绝不能「无快照时保留旧值」——那正是串台的来源。 */
+        /* ⭐⭐⭐O175bs（1202 真机实测确诊的竞态）：
+         *
+         * 现象（诊断行实锤）：点海报卡后 `agentId=none` —— 点卡事件明明派发了 'poster'。
+         *
+         * 时序：
+         *   ① 用户点卡 → 派发 hl:open-agent-console{agent:'poster'} → setAgentId('poster')
+         *   ② 本 effect 的 fetch 返回（该会话 draft 为空）→ **setAgentId('none')** 覆盖
+         *
+         * 这个会话是「开始页点卡进来的新会话」——它没有历史快照，
+         * 但有**本次点的卡**。'none' 只该用于「切到别人的已有会话」，
+         * 不该用于「刚从这里点了卡」。
+         *
+         * 判据：`snapshotAgentRef` 已被 onAgent 写过（记下 requested）就尊重它。
+         * 用 requestedAgentRef 记住「本次入口请求的 agent」，只有它为空时才用 'none'。 */
+        /* O175bu：无快照 → 用本次点卡请求的 agent；都没有 → **replication**
+         * （回到 O172 原设计：向导分支默认接管者就是复刻）。
+         * ⛔ 不要用 'none' —— 那会让「开始页点卡/普通会话」右侧空掉，
+         *    破坏 O172 已验收的「点卡即出创作工作台」。 */
+        const pending2 = (() => {
+          try {
+            const p = sessionStorage.getItem('hl-pending-agent')
+            if (p !== null && p !== '') { sessionStorage.removeItem('hl-pending-agent'); return p }
+          } catch { /* 非致命 */ }
+          return ''
+        })()
+        if (pending2 !== '') requestedAgentRef.current = pending2
+        const requested = requestedAgentRef.current
+        setAgentId(inferred !== '' ? inferred : (requested !== '' ? requested : 'replication'))
         if (state.draft !== null && state.draft !== undefined) restoreDraft(state.draft)
         else resetAll()
       } catch { /* 静默：宿主未就绪 */ }
@@ -1106,6 +1234,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * 表里没有该 agentId 时**回落到复刻向导**（保护老会话的 hl-agent-console 脏值），
    * 但会打一条 console.warn 便于排查「为什么打开的是复刻」。 */
   if (wizardOn && moduleConsole === null && templateSchema === null) {
+    /* O175bu：回到 O172 原设计——未知 agentId 一律回落**复刻**，
+     * 绝不显示「没有创作任务」（那会破坏已验收的「点卡即出工作台」）。 */
     const PickedWizard = AGENT_WIZARDS[agentId] ?? AGENT_WIZARDS.replication
     if (PickedWizard === undefined) return null
     if (AGENT_WIZARDS[agentId] === undefined && agentId !== 'replication') {
