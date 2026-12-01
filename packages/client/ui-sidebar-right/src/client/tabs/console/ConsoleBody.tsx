@@ -394,7 +394,28 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * 向导里的「经典控制台」时回落经典单页表单（下方原实现零删改=可回滚）。
    * 模块/模板控制台不受向导影响。 */
   const [wizardOn, setWizardOn] = useState(() => {
-    try { return localStorage.getItem('hl-replication-wizard') !== '0' } catch { return true }
+    try {
+      const v = localStorage.getItem('hl-replication-wizard')
+      /* ⭐⭐⭐O175cb（1202）：**修复被 bug 污染的复刻开关**。
+       *
+       * 事故链：海报「完成」误用 `onExit` → `enterWizard(false)` →
+       * 把 `hl-replication-wizard` 写成 **'0'**（那是复刻的回滚开关，
+       * 见 O172 文档 §六.4）。这个值**持久存在**，导致：
+       *   · 之后打开任何复刻会话都显示经典表单（用户实测「变成老版本」）
+       *   · 后续所有会话的 wizardOn 都是 false
+       *
+       * 判据：**只有用户主动点过「经典控制台」/「→ 向导模式」才该有偏好**。
+       * 但被 bug 写入的值与用户主动设置**无法区分**（都是 '0'）。
+       * 折中：加一次性迁移标记 —— 如果发现 '0' 且没有「用户主动选择」标记
+       * （`hl-replication-wizard-user-set`），视为污染，清掉回向导。
+       * 用户此后主动点「经典控制台」会同时写 user-set，不再被误清。 */
+      if (v === '0' && localStorage.getItem('hl-replication-wizard-user-set') !== '1') {
+        /* 污染值：清掉，恢复向导（用户没主动选过经典表单） */
+        localStorage.removeItem('hl-replication-wizard')
+        return true
+      }
+      return v !== '0'
+    } catch { return true }
   })
   useEffect(() => {
     const onWiz = (e: Event): void => {
@@ -406,8 +427,46 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   }, [])
   const enterWizard = (on: boolean): void => {
     setWizardOn(on)
-    try { localStorage.setItem('hl-replication-wizard', on ? '1' : '0') } catch { /* 忽略 */ }
+    try {
+      localStorage.setItem('hl-replication-wizard', on ? '1' : '0')
+      /* O175cb：标记「这是用户主动选的」，避免被上面的污染清理误删。 */
+      localStorage.setItem('hl-replication-wizard-user-set', '1')
+    } catch { /* 忽略 */ }
     window.dispatchEvent(new CustomEvent('hl:wizard-mode', { detail: { on } }))
+  }
+  /* ⭐⭐⭐O175bw（1202 用户实测「点完成之后变成老版本视频复刻创作控制台」）：
+   *
+   * **`onExit` ≠ `enterWizard(false)`，两者语义完全不同，不能混用！**
+   *
+   * 查记录（`docs/70-PLANS/2026-11-29-O172爆款复刻向导式重做拆解.md` §六.4）：
+   *   `hl-replication-wizard` 是**复刻的回滚开关**
+   *   （'1'=向导，'0'=**经典单页表单**）
+   * 所以 `enterWizard(false)` = 「把复刻切到经典表单」，**不是「关闭面板」**。
+   *
+   * 事故：海报向导的「完成」按钮传的是 `onExit`（= `enterWizard(false)`）→
+   *   ① 右侧变成**复刻经典控制台**（用户看到「老版本视频复刻」）
+   *   ② 更糟：把 `hl-replication-wizard` 写成 '0'，**以后复刻也变经典表单**（二次伤害）
+   *
+   * 现在拆成两个语义：
+   *   · `onExit`      → 仅复刻自己用（回滚到经典表单）
+   *   · `onClose`     → **关闭整个创作控制台**（所有模板的「完成」走这个）
+   *
+   * 关闭走官方通道 `hl:close-console`（`ui-sidebar-right/index.ts:553` 的
+   * onCloseConsole），不碰任何 localStorage 开关。 */
+  const closeConsole = (): void => {
+    /* 双通道（O175by，1202 实测「点完成面板没关」）：
+     * `hl:close-console` 的 handler 依赖 `controller.mounted.getSnapshot()`，
+     * 实测在某些时序下返回 undefined → 关不掉。
+     * 因此同时派发 `hl:mode-change{mode:''}`：
+     * `ui-sidebar-right/index.ts` 的 `onModeCleared` 里 `mode === ''` 会 `onCloseConsole()`，
+     * 且 `ui-conversation/useConsoleOpenState` 的 onMode 在 mode==='' 时 setOpen(false)
+     * → **两条独立路径**，任一条生效即可关闭。 */
+    /* ⭐O175bz（1202，查 README.zh:97）：**正确的关闭 = 收起整列**（toggleExpanded），
+     * 由同包的 index.ts 执行（那里才能拿到 controller）。
+     * 前面两条保留作兼容（老路径可能对某些会话有效）。 */
+    window.dispatchEvent(new CustomEvent('hl:collapse-console'))
+    window.dispatchEvent(new CustomEvent('hl:close-console'))
+    window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: '' } }))
   }
   const [execution, setExecution] = useState<'step' | 'once'>('step')
   const [count, setCount] = useState(1)
@@ -1233,7 +1292,26 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * ⭐O175ay：按 `agentId` 查表选向导——不再固定渲染 ReplicationWizard。
    * 表里没有该 agentId 时**回落到复刻向导**（保护老会话的 hl-agent-console 脏值），
    * 但会打一条 console.warn 便于排查「为什么打开的是复刻」。 */
-  if (wizardOn && moduleConsole === null && templateSchema === null) {
+  /* ⭐⭐⭐O175bx（1202 用户第二次实测：「点完成之后它变成了老版本的视频复刻
+   * 创作控制台」，而且**打开海报会话也变成复刻经典表单**）：
+   *
+   * ## 两层叠加的锅
+   * ① 上一轮 bug：海报「完成」误用 `onExit` → `enterWizard(false)` →
+   *    把 **`hl-replication-wizard` 写成 '0'**（那是复刻的回滚开关）。
+   *    这个污染是**持久的**——之后所有会话的 `wizardOn` 都变成 false。
+   * ② `wizardOn === false` 的分支是**硬编码的复刻经典控制台**，
+   *    完全不看 agentId → 海报会话也画成复刻表单。
+   *
+   * ## 修法（两处都要）
+   * A. 「向导开关」只该对 **replication** 有意义。非复刻模板不看这个开关
+   *    （海报没有「经典表单」这种东西，它的替代品是「没有面板」）。
+   * B. `wizardOn === false` 且当前不是 replication → 不渲染复刻经典表单。
+   *
+   * ⛔ 不要只改 A：用户已经被写成 '0' 了，A 改完复刻那侧还是经典表单
+   *    （那是复刻**正常**的回滚行为，不该擅自改回向导）；
+   *    但**海报绝对不能被复刻的开关影响**。 */
+  const wizardEnabledForCurrent = agentId === 'replication' ? wizardOn : true
+  if (wizardEnabledForCurrent && moduleConsole === null && templateSchema === null) {
     /* O175bu：回到 O172 原设计——未知 agentId 一律回落**复刻**，
      * 绝不显示「没有创作任务」（那会破坏已验收的「点卡即出工作台」）。 */
     const PickedWizard = AGENT_WIZARDS[agentId] ?? AGENT_WIZARDS.replication
@@ -1245,9 +1323,17 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       <PickedWizard
         sessionId={sessionId}
         onExit={() => enterWizard(false)}
+        onClose={closeConsole}
         todos={wizTodos}
       />
     )
+  }
+  /* ⭐O175bx B：走到这里 = 复刻经典表单分支（wizardOn=false 且无模块/模板态）。
+   * 但**非复刻 agent 绝不能落到这里**——那会把海报会话画成复刻表单
+   * （用户实测「打开海报会话变成老版本视频复刻」）。
+   * 非复刻 agent 且向导关闭时，正确行为是**不渲染控制台内容**（让右栏空着/收起）。 */
+  if (agentId !== 'replication' && moduleConsole === null && templateSchema === null) {
+    return null
   }
   return (
     <div

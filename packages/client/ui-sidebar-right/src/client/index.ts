@@ -551,6 +551,25 @@ export function apply(ctx: ClientContext): void {
     window.addEventListener('hl:open-template-console', onOpenTemplateConsole)
     window.addEventListener('hl:open-module-console', onOpenModuleConsole)
     window.addEventListener('hl:close-console', onCloseConsole)
+    /* ⭐⭐⭐O175bz（1202，查 README.zh:97 后定案）：
+     *
+     * 文档明确：关闭/隐藏右栏的正确 API 是 **`controller.toggleExpanded()`**
+     * （`isExpanded()` 读、`toggleExpanded()` 驱动该列展开），
+     * 而**不是**只关 tab。用户预期「点完成 = 收起创作工作台」。
+     *
+     * 为什么不复用 onCloseConsole：它先 `closeIn(sid, CONSOLE_ID)`，
+     * 只有当 `canCloseTab` 允许时才关得掉；关不掉时也不会收起整列
+     * （它的 `toggleExpanded` 分支要求 `controller.active() === undefined`）。
+     * 实测「点完成面板没关」就是这个原因。
+     *
+     * 新增专用事件 `hl:collapse-console`：**直接收起整列**，不看 tab 状态。
+     * 派发方在 ConsoleBody（同包，拿不到 controller），执行方在这里（能拿到）。 */
+    const onCollapseConsole = (): void => {
+      try {
+        if (controller.isExpanded()) controller.toggleExpanded()
+      } catch { /* 右栏未挂载时静默 */ }
+    }
+    window.addEventListener('hl:collapse-console', onCollapseConsole)
     window.addEventListener('hl:mode-change', onModeCleared)
     window.addEventListener('hl:start-replication', onStartReplication)
     window.addEventListener('hl:session-switched', onSessionSwitched)
@@ -647,6 +666,7 @@ export function apply(ctx: ClientContext): void {
       disposeSeat()
       window.removeEventListener('hl:open-console', onOpenConsole)
       window.removeEventListener('hl:close-console', onCloseConsole)
+    window.removeEventListener('hl:collapse-console', onCollapseConsole)
       window.removeEventListener('hl:mode-change', onModeCleared)
       window.removeEventListener('hl:start-replication', onStartReplication)
       window.removeEventListener('hl:session-switched', onSessionSwitched)

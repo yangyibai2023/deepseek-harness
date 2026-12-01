@@ -197,6 +197,16 @@ export function WizardShell<S extends string>(props: {
   stepLabel: string
   /** 点箭头/圆点时跳到某步（回看，不改真实进度） */
   onLook: (s: S) => void
+  /**
+   * ⭐O175ca：**已到达的步骤集合**（可选）。
+   * 传了它 → 未到达的圆点渲染为禁用（浅灰、不可点）。
+   * 不传 → 全部可点（老行为，向后兼容）。
+   *
+   * 为什么需要：圆点条现在渲染**完整步序**（用户要求「能回退到每一步」），
+   * 但「前进到还没填过的步骤」会让用户看到空表单 + 校验失败。
+   * 所以：**可以往回看任何已走过的步，但不能跳到还没走到的步**。
+   */
+  reached?: readonly S[] | undefined
   /** 样式类名（不同模板的 CSS module 不同，由调用方传入）。
    *  ⚠️ 必须是 `string | undefined`：CSS module 类型是
    *  `Record<string, string | undefined>`（key 不存在时 undefined）。 */
@@ -214,7 +224,7 @@ export function WizardShell<S extends string>(props: {
   }
   children: ReactNode
 }): ReactNode {
-  const { tutorial, navSeq, navIdx, labels, stepLabel, onLook, classNames: c, children } = props
+  const { tutorial, navSeq, navIdx, labels, stepLabel, onLook, reached, classNames: c, children } = props
   const canGoBack = navIdx > 0
   const canGoForward = navIdx >= 0 && navIdx < navSeq.length - 1
   /* ⚠️ 用下标而不是 lastIndexOf——后者在多步回退后会落到「最后一个同名项」，
@@ -263,11 +273,14 @@ export function WizardShell<S extends string>(props: {
           const done = i < navIdx
           const active = i === navIdx
           const name = labels[s] ?? '其他步骤'
+          /* O175ca：传了 reached 就禁用「还没走到」的点（防跳到空表单）。 */
+          const unreached = reached !== undefined && !reached.includes(s)
           return (
             <button
               key={`${String(s)}-${String(i)}`}
               type="button"
-              className={`${c.stepDot} ${done ? c.stepDotDone : ''} ${active ? c.stepDotOn : ''}`}
+              className={`${c.stepDot} ${done ? c.stepDotDone : ''} ${active ? c.stepDotOn : ''} ${unreached ? c.navArrowOff : ''}`}
+              disabled={unreached}
               onClick={() => onLook(s)}
               title={name}
               aria-label={`${name}${active ? '（当前）' : ''}`}

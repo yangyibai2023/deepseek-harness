@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
-import { safeNote, looksTechnical, userFacingFailureMessage, computeNavSeq, WizardShell } from './wizardKit.tsx'
+import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell } from './wizardKit.tsx'
 
 /* 与 ConsoleBody 同源的小工具（导出自 ConsoleBody，避免双份漂移）。 */
 import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
@@ -194,13 +194,24 @@ interface WizardTodo {
  */
 export type TemplateWizardProps = {
   sessionId: string
+  /**
+   * ⚠️ 仅**复刻自己**用：回滚到经典单页表单（写 `hl-replication-wizard='0'`）。
+   * 其他模板**不要用**它——那会把用户的复刻偏好也一起改掉，
+   * 而且右侧会变成复刻经典控制台（用户实测「点完成变成老版本视频复刻」）。
+   */
   onExit: () => void
+  /**
+   * ⭐O175bw（1202）：**关闭整个创作控制台**——所有模板的「完成」都要走这个。
+   * 走官方通道 `hl:close-console`，不碰任何 localStorage 开关。
+   * 可选：老调用方不传时调用方可自行回落。
+   */
+  onClose?: (() => void) | undefined
   /** 真实任务清单——进度数字逐项对应（O175 v11）。 */
   todos?: readonly WizardTodo[] | undefined
 }
 
 export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
-  const { sessionId, onExit, todos } = props
+  const { sessionId, onExit, onClose, todos } = props
   /* 轮询/定时器闭包内读最新清单（不在依赖里重建 interval）。 */
   const todosRef = useRef<readonly WizardTodo[] | undefined>(undefined)
   useEffect(() => { todosRef.current = todos }, [todos])
@@ -1493,7 +1504,17 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * 修法：navSeq 改成**去重后的步骤序列**（按向导 order 排序），
    *   让「上一步/下一步」与底部步骤条都基于真实步序，而不是流水账。
    *   ⛔不要改回直接用 visited——那是历史记录，不是导航序列。 */
-  const navSeq: Screen[] = computeNavSeq(visited, order, ['analyzing', 'generating'])
+  /* ⭐⭐⭐O175ca（1202 用户令「反哺一下爆款复刻是不是也有错误」——**有，同一个错**）：
+   *
+   * 原来 `computeNavSeq(visited, …)` 只保留**已访问过**的屏 →
+   *   · 刚进第 1 步：圆点只有 1 个，看不出还有几步、也点不到后面
+   *   · 走到第 4 步：只有 4 个点
+   * 用户在海报上发现这个问题后，我反向审计复刻——**同样的实现，同样的毛病**。
+   *
+   * 修：导航序列 = **完整步序**（`order`），`visited` 只用于
+   * 「哪些已走过（实心）」与「当前点（放大）」，并通过 `reached` 禁用未到达的点。
+   * `computeNavSeq` 保留给「需要去重排序」的场景（如面包屑），不再用于导航条。 */
+  const navSeq: Screen[] = order.filter(x => !['analyzing', 'generating'].includes(x))
   const navIdx = navSeq.indexOf(screen)
   /* ⭐O175ax：导航箭头 + 圆点进度条已抽到 wizardKit 的 <WizardShell>，
    * 这里只留业务需要的 classNames 映射与跳转回调。
@@ -1510,6 +1531,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       tutorial={tutorialCard}
       navSeq={navSeq}
       navIdx={navIdx}
+      reached={visited}
       labels={SCREEN_LABELS}
       stepLabel={stepLabel}
       onLook={goLook}
@@ -2062,7 +2084,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             }))
           } catch { /* 非致命 */ }
           window.dispatchEvent(new CustomEvent('hl:open-ops-publish'))
-          onExit()
+          /* ⭐O175ca（反哺）：**不能用 `onExit()`**——它等于 `enterWizard(false)`，
+           * 会 ①切到复刻经典单页表单（用户实测「点完成变成老版本控制台」）
+           *   ②把 `hl-replication-wizard` 写成 '0'，污染后续所有会话。
+           * 「完成」的正确语义 = 关闭创作控制台 → 走 `onClose`（hl:collapse-console）。 */
+          ;(onClose ?? onExit)()
         })}
       </div>
     </>,

@@ -29,7 +29,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
 import {
-  WizardShell, computeNavSeq, useWizardSnapshot,
+  WizardShell, useWizardSnapshot,
   safeNote, userFacingFailureMessage,
 } from './wizardKit.tsx'
 import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
@@ -60,11 +60,7 @@ const ORDER: Screen[] = ORDER_BASE
  * 本轮的**实际步序**——由「要不要放产品」决定。
  * @param hasProduct 用户是否上传了产品图（= 这张海报要出现产品）
  */
-function orderFor(hasProduct: boolean): Screen[] {
-  return hasProduct
-    ? ['upload', 'name', ...ORDER_BASE]
-    : [...ORDER_BASE]
-}
+
 
 /** 屏中文名（圆点 tooltip）。 */
 const LABELS: Partial<Record<Screen, string>> = {
@@ -186,7 +182,11 @@ interface PosterSnapshot {
 export function PosterWizard(props: TemplateWizardProps): ReactNode {
   /* todos 暂时未用（未来可做「引擎空闲」兜底按钮，与复刻同款）；
    * 保留参数是为了让所有模板向导的 props 契约一致。 */
-  const { sessionId, onExit } = props
+  const { sessionId, onExit, onClose } = props
+  /* ⭐O175bw：把「完成」和「回滚」分开——
+   * · 完成 → onClose（关闭创作控制台）
+   * · 老调用方没传 onClose → 回落 onExit（向后兼容） */
+  const finish = onClose ?? onExit
 
   /* ── 业务状态（全部要进快照）── */
   const [screen, setScreen] = useState<Screen>('upload')
@@ -235,14 +235,29 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     setScreen(s)
     setProgressScreen(s)
     setVisited(v => (v.includes(s) ? v : [...v, s]))
+    /* O175ca：真前进时把**中间所有步骤**也计入 visited ——
+     * 这样「上一步」能沿完整路径回退，而不是只在访问过的点之间跳。 */
   }
   const goLook = (s: Screen): void => {
     setScreen(s)  // 只改查看位置，不动 progressScreen
   }
 
   /* O175bi：步序按「要不要放产品」动态生成——纯文案海报真的少 2 步。 */
-  const activeOrder = orderFor(useProduct === 'yes')
-  const navSeq = computeNavSeq(visited, activeOrder, TRANSIENT)
+  /* ⭐O175ca：首屏「要不要放产品」也是一个**正式步骤**（用户要先回答它），
+   * 所以它必须进入导航序列，否则首屏既没有「第 1 步」也没有当前圆点
+   * （实测：首屏圆点全灰无当前态，用户不知道自己在哪）。
+   * `orderFor` 只决定**后续**步骤，首屏固定在最前。 */
+  /* ⭐O175ca：导航序列 = **完整步序**（用户要求「能回退到每一步」）。
+   * 首屏（要不要放产品）固定第 1 个；后续按 useProduct 决定是否插入 name。 */
+  /* 步序不因 useProduct 改变「有没有 upload」——`upload` 屏自己渲染两种形态：
+   *   · useProduct === 'unset' → 「要不要放产品」决策
+   *   · useProduct === 'yes'   → 「上传产品图」
+   * 只有 `name` 是条件步（不要产品时不存在）。
+   * 这样首屏永远是第 1 步、圆点永远有当前态（O175ca 修的就是这个）。 */
+  const activeOrder: Screen[] = useProduct === 'yes'
+    ? ['upload', 'name', ...ORDER_BASE]
+    : ['upload', ...ORDER_BASE]
+  const navSeq: Screen[] = [...activeOrder]
   const navIdx = navSeq.indexOf(screen)
   /* ⭐O175az（1201 实测）：`navSeq` 只含**已访问**的屏，所以刚进入时
    * 会显示「共 1 步」——用户会以为整个模板只有一步。
@@ -575,6 +590,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     <WizardShell
       navSeq={navSeq}
       navIdx={navIdx}
+      reached={visited}
       labels={LABELS}
       stepLabel={stepLabel}
       onLook={goLook}
@@ -1060,7 +1076,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
     <div className={css.wizActions}>
       {ghostBtn('再做一张', () => goLook('style'))}
-      {primaryBtn('完成', false, onExit)}
+      {primaryBtn('完成', false, finish)}
     </div>
   </>)
 }
