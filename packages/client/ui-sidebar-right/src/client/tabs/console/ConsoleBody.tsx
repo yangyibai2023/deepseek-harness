@@ -214,9 +214,21 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
        * 在这里再读一次 localStorage，把 agentId 补回来。localStorage 是
        * 入口侧的权威写入点，事件只是加速通知——两条路径都要能取到值。
        * ⛔ 不要改成「只在事件里读」——事件会丢，localStorage 不会。 */
+      /* ⚠️ O175bm（1202）：「补读 localStorage」只该用于**确实指定了 agent 的入口**。
+       * 但 `hl:open-console` 这个老事件**不带 agent 信息**——爆款卡、start-replication、
+       * 恢复逻辑都可能派发它。若这里无条件继承残留值，就会出现
+       * 「点爆款复刻却打开海报向导」（用户实测）。
+       *
+       * 现在的契约（**所有入口都必须遵守**）：
+       *   ① 先 `localStorage.setItem('hl-agent-console', <自己的 agent>)`
+       *   ② 再派发 `hl:open-agent-console`（加速通知）
+       *   ③ 最后派发 `hl:open-console`（触发打开）
+       * 这样无论 ConsoleBody 是「已挂载（收事件）」还是「刚挂载（读初始值）」
+       * 还是「事件丢失（此处补读）」，三条路都能拿到**正确的** agent。
+       * 目前所有入口已按此契约改造：复刻卡 → 'replication'，海报卡 → 'poster'。 */
       try {
         const saved = localStorage.getItem('hl-agent-console')
-        if (saved !== null && saved !== '') setAgentId(saved)
+        setAgentId(saved !== null && saved !== '' ? saved : 'replication')
       } catch { /* 非致命 */ }
       try {
         sessionStorage.removeItem('hl-template-console')

@@ -228,6 +228,8 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
   if (replicationMode) {
     const chipClick = (kind: string, value: string): void => {
       if (kind === 'console') {
+        /* O175bm：创作台属于复刻场景，显式声明 agent。 */
+        try { localStorage.setItem('hl-agent-console', 'replication') } catch { /* 非致命 */ }
         window.dispatchEvent(new CustomEvent('hl:open-console'))
         return
       }

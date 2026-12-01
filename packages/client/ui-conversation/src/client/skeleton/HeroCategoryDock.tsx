@@ -221,6 +221,23 @@ export function HeroCategoryCards({ category, compact = false }: {
      * ⭐判定用目录 id 含 baokuan——运行时 item.name 是目录名
      * 「爆款1比1对标复刻」，展示名匹配永不命中（实测踩过）。 */
     if (String(item.id ?? '').includes('baokuan') || item.name === '爆款视频复刻') {
+      /* ⭐⭐O175bm（1202 用户实测「点爆款视频复刻，右侧却是海报生成」）：
+       *
+       * **每条入口都必须显式声明自己的 agent。**
+       *
+       * 事故：复刻卡只派发 `hl:open-console`（不带 agent），而 ConsoleBody 的
+       * `onClear` 会「补读 localStorage 的 hl-agent-console」——那是**上一次**
+       * 用过的 agent（用户先试了海报 → localStorage 里是 'poster'）→
+       * 点复刻却打开了海报向导。
+       *
+       * 我上一轮加「onClear 补读 localStorage」是为了修「第一次点海报卡打开复刻」
+       * （agent 事件可能因 ConsoleBody 刚挂载而丢失）。但那个补读**必须只对
+       * 「确实指定了 agent 的入口」生效**——复刻这种老入口没有指定，就不该继承残留。
+       *
+       * 现在复刻卡也走同一条显式通道：写 'replication' + 派发 agent 事件。
+       * 这样 8 张卡的行为都由自己声明，不再互相污染。 */
+      try { localStorage.setItem('hl-agent-console', 'replication') } catch { /* 非致命 */ }
+      window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: 'replication' } }))
       window.dispatchEvent(new CustomEvent('hl:open-console'))
       return
     }

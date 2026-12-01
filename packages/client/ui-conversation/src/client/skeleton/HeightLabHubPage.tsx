@@ -690,6 +690,8 @@ const browseCreationCategory = (tab: 'image' | 'copy' | 'docs', card: { key: str
     }))
     sessionStorage.setItem('hl-module-console-browse', '1')
   } catch { /* 非致命 */ }
+  /* O175bm：模块浏览态不是 agent 向导，显式声明避免继承上次的 poster 残留。 */
+  try { localStorage.setItem('hl-agent-console', 'replication') } catch { /* 非致命 */ }
   window.dispatchEvent(new CustomEvent('hl:open-console'))
   window.dispatchEvent(new CustomEvent('hl:open-module-console', {
     detail: { moduleId: card.key, name: names[tab], desc: card.desc, icon: '', templates },
@@ -1013,7 +1015,9 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
                             }))
                           /* O44 交互重构：模块卡点击=浏览态（右栏换网格，
                            * 不切会话不关创作中心）；点右栏模板才开创作会话。 */
-                          window.dispatchEvent(new CustomEvent('hl:open-console'))
+                          /* O175bm：模块浏览态不是 agent 向导，显式声明避免继承上次的 poster 残留。 */
+  try { localStorage.setItem('hl-agent-console', 'replication') } catch { /* 非致命 */ }
+  window.dispatchEvent(new CustomEvent('hl:open-console'))
                           window.dispatchEvent(new CustomEvent('hl:open-module-console', {
                             detail: { moduleId: card.moduleId, name: card.name, desc: card.desc, icon: '', templates },
                           }))
