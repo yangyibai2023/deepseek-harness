@@ -71,15 +71,64 @@ export function ConversationContent(props: ConversationContentProps) {
     () => localStorage.getItem('hl-console-mode') === 'module',
   )
   /* O134 十五轮（用户拍板「创作台打开→中间 UI 自动压缩」）：右栏可见性——
-   * 订阅 ui-sidebar-right 派发的 hl:rightbar-open（open/close 包层派发，
-   * 覆盖全部转换）。初值探一次（面板先于本组件打开的时序）。 */
+   * 订阅 ui-sidebar-right 派发的 hl:rightbar-open（open/close 包层派发）。
+   *
+   * ⭐⭐⭐O176q（1202 用户实测「所有 UI 都变成很老的版本」的真根因之一）：
+   * 上面那条注释原本写着「初值探一次（面板先于本组件打开的时序）」，
+   * 但**代码里从来没有那次探测**——只有事件监听。
+   *
+   * 后果（真机复现）：右栏从持久化状态（`dsh.sidebar-right.v1.session-*`
+   * 里的 `layout.expanded`）**在挂载前就已展开**时，本组件一条事件都收不到
+   * → rightbarOpen 恒为 false → compact 恒为 false → 卡片按 **4 列**渲染，
+   * 被右栏挤到每张 55px，标题被 ellipsis 切成一个字（实测「爆」「口」「带」
+   * 「V.」「小」「电」「海」「P.」），分类胶囊也被挤到换行 —— 用户看到
+   * 「UI 全退回老版本」，实际代码一行没变。
+   *
+   * 为什么时好时坏（竞态）：`SidebarRight` 的 syncPresentation 派发时机
+   * 与本组件的监听器注册谁先谁后，取决于会话恢复耗时/host 响应速度。
+   *
+   * 修法（不改任何 UI 形态，只把现成通道补通）：
+   *   ① 挂载时**按 DOM 实测**rightbarCol 宽度，补初值
+   *   ② ResizeObserver 跟住不派发事件的宽度变化（恢复、拖拽、窗口缩放、
+   *      自动全屏切换）
+   *   ③ 事件监听保留（它是廉价的主通道）
+   * 判据用 ui-layout 的稳定属性 `[data-rightbar-col]`——⛔ 不要用 CSS module
+   * 类名子串（那是构建哈希，改名就静默失效）。 */
   const [rightbarOpen, setRightbarOpen] = useState(false)
   useEffect(() => {
     const sync = (event: Event): void => {
       setRightbarOpen((event as CustomEvent<{ open?: boolean }>).detail?.open === true)
     }
     window.addEventListener('hl:rightbar-open', sync)
-    return () => { window.removeEventListener('hl:rightbar-open', sync) }
+    /* 初值 + 宽度跟随：真实状态以「右栏列有没有占位」为准。 */
+    let ro: ResizeObserver | null = null
+    let raf = 0
+    let observerTarget: HTMLElement | null = null
+    const probe = (): number => {
+      const el = document.querySelector<HTMLElement>('[data-rightbar-col]')
+      if (el === null) return -1
+      if (el !== observerTarget && typeof ResizeObserver !== 'undefined') {
+        ro?.disconnect()
+        ro = new ResizeObserver(() => {
+          setRightbarOpen((el.getBoundingClientRect().width) > 0)
+        })
+        ro.observe(el)
+        observerTarget = el
+      }
+      return el.getBoundingClientRect().width
+    }
+    /* 最多重试 30 帧（右栏列由 ui-layout 渲染，可能晚于本组件一两个提交）。 */
+    const tick = (tries: number): void => {
+      const w = probe()
+      if (w >= 0) { setRightbarOpen(w > 0); return }
+      if (tries > 0) raf = window.requestAnimationFrame(() => { tick(tries - 1) })
+    }
+    tick(30)
+    return () => {
+      window.removeEventListener('hl:rightbar-open', sync)
+      if (raf !== 0) window.cancelAnimationFrame(raf)
+      ro?.disconnect()
+    }
   }, [])
   useEffect(() => {
     const sync = (): void => {
