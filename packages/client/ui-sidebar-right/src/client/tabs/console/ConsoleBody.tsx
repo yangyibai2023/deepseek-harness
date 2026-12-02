@@ -426,6 +426,21 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * 右侧弹的就是复刻向导的**全新状态**（这是 O172 已验收的原有行为）。
    * agentId 只是在这之上加的「多模板分流」：默认 replication，绝不默认 none。 */
   const [agentId, setAgentId] = useState<string>('replication')
+  /* ⭐O206（2026-12-03 用户令「右栏标题按模板显示」）：
+   * 把当前 agentId 广播给 ConsoleTitle。标题是**兄弟组件**（都注册在
+   * `sidebar.right.pane.tab` slot 上），拿不到 ConsoleBody 的 state，
+   * 所以用事件同步。纯加法：不改任何既有开台/切换逻辑。
+   *
+   * 同时写入 sessionStorage：Title 组件可能在 Body 之后挂载
+   * （或 Body 卸载后 tab 标题仍在），首帧就要有正确名字，不能等事件。 */
+  useEffect(() => {
+    if (agentId === '') return
+    try { sessionStorage.setItem('hl-console-agent', agentId) } catch { /* 非致命 */ }
+    try {
+      window.dispatchEvent(new CustomEvent('hl:console-agent-changed', { detail: { agentId } }))
+    } catch { /* 非致命 */ }
+  }, [agentId])
+
   useEffect(() => {
     const onAgent = (e: Event): void => {
       const id = (e as CustomEvent<{ agent?: unknown }>).detail?.agent

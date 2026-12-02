@@ -103,3 +103,37 @@ export function inferSessionAgent(state: SessionStateLike | null | undefined): I
   if (byDraft !== null) return { agent: byDraft, from: 'draft' }
   return { agent: null, from: null }
 }
+
+/* ⭐O206（2026-12-03 用户令）：右栏标题按模板显示，不再一律「创作控制台」。
+ *
+ * 用户原话：「打开右侧边栏之后，显示的都叫『创作控制台』……我希望它能根据每个
+ * 模板显示不同的名字。比如说，『爆款视频复刻』就叫『爆款视频复刻』，
+ * 『口播视频制作』就叫『口播视频制作』」。
+ *
+ * 名称必须与聊天框下方模板卡的**用户可见文字逐字符一致**
+ * （来源：ui-conversation 的 `AGENT_READY` 表，其 key 就是卡片 displayName）：
+ *   海报图片制作 / 带货视频制作 / 口播视频制作 / Vlog 视频制作 /
+ *   电商图片制作 / 小红书图文生成 / PPT 一键生成 / 爆款视频复刻
+ *
+ * ⛔ 这是 agentId → 显示名的唯一权威表。要改文案只改这里。
+ * ⛔ 兜底文案「创作控制台」保留：agentId 未知时（老数据/未来新模板未登记）
+ *    宁可显示通用名，也不要显示空白或 agentId 原文。 */
+export const TITLE_BY_AGENT: Readonly<Record<string, string>> = {
+  replication: '爆款视频复刻',
+  koubo: '口播视频制作',
+  daohuo: '带货视频制作',
+  vlog: 'Vlog 视频制作',
+  xiaohongshu: '小红书图文生成',
+  dianshang: '电商图片制作',
+  poster: '海报图片制作',
+  ppt: 'PPT 一键生成',
+}
+
+/** 右栏标题兜底（agentId 未知时）。 */
+export const CONSOLE_TITLE_FALLBACK = '创作控制台'
+
+/** agentId → 右栏标题。未知 agentId 返回兜底名。 */
+export function consoleTitleOf(agentId: string | null | undefined): string {
+  if (typeof agentId !== 'string' || agentId === '') return CONSOLE_TITLE_FALLBACK
+  return TITLE_BY_AGENT[agentId] ?? CONSOLE_TITLE_FALLBACK
+}

@@ -17,7 +17,7 @@
  * 点击卡片=打开模板工作台（与场景创作整卡同款 hl:open-template-console）。
  */
 import type { CSSProperties, ReactNode } from 'react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { VIDEO_CATALOG } from './HeightLabVideoCatalog.ts'
 
 export type HeroCategory = 'all' | 'copy' | 'image' | 'video' | 'ops' | 'marketing'
@@ -117,6 +117,37 @@ function mixedSelection(): Array<ReturnType<typeof resolveHeroItem>> {
 
 type HeroCardItem = typeof VIDEO_CATALOG[number] & { displayName?: string; shortName?: string; displayTagline?: string; chatOnly?: boolean }
 
+/* ⭐O207（2026-12-03）：卡片 displayName → agentId 的**模块级唯一表**。
+ *
+ * 原先这张表在 `openTemplatePanel` 里内联定义；O207 加选中态时又要用一次，
+ * 若各写一份就会出现「点了是海报、高亮在别处」的不一致。提到模块级后：
+ *   · 点卡路径（openTemplatePanel）与选中态判定（isCardActive）共用同一口径
+ *   · 新增模板只改这里一处
+ *
+ * key 必须是 `HERO_ALL_ITEMS[].name` / resolveHeroItem 赋的 displayName **原文**
+ * （⛔ 不用 item.id —— 它来自 VIDEO_CATALOG 解析结果，实测与 refId 不一致；
+ *  Vlog 那条连空格都不能少，见下方注释）。爆款卡不在此表：它由 id 含 baokuan
+ * 单独判定，同样见下。 */
+const AGENT_READY_BY_CARD: Readonly<Record<string, string>> = {
+  海报图片制作: 'poster',
+  /* O175cn：带货视频（第 3 个模板 Agent，视频类第 2 个）。 */
+  带货视频制作: 'daohuo',
+  /* O175cr：口播视频（第 4 个模板）。 */
+  口播视频制作: 'koubo',
+  /* O175cs：Vlog（Vox 风格信息解说）。
+   * ⚠️O176d（1202 真机实测）：key 必须与 `HERO_ALL_ITEMS[].name` **逐字符**
+   * 相同——原来写的 `Vlog视频制作`（无空格），而卡片 name 是 `Vlog 视频制作`
+   * （**带空格**）→ 查表落空 → 落到「旧模板工作台」分支 → 点 Vlog 卡打开的是
+   * 「生活微剧场」经典表单，不是 VlogWizard。 */
+  'Vlog 视频制作': 'vlog',
+  /* O175ct：电商图片（七种模式）。 */
+  电商图片制作: 'dianshang',
+  /* O175cu：小红书图文（文案是主角）。 */
+  小红书图文生成: 'xiaohongshu',
+  /* O175cv：PPT 一键生成（大纲先行确认）。 */
+  'PPT 一键生成': 'ppt',
+}
+
 function itemsFor(category: HeroCategory): HeroCardItem[] {
   if (category === 'all') return mixedSelection()
   if (category === 'ops') return []
@@ -205,6 +236,54 @@ export function HeroCategoryCards({ category, compact = false }: {
   compact?: boolean
 }) {
   const items = useMemo(() => itemsFor(category), [category])
+
+  /* ⭐O207（2026-12-03 用户令）：模板卡选中态。
+   *
+   * 用户原话：「当我点击某一个模板时，会打开右侧的创作工作台。我希望在聊天框
+   * 下方的模板区域，点击时应该有一个选中态，这样才能知道我选中了哪个。……
+   * 不希望这个设计太复杂……我希望它是悬浮起来的效果。不用太突出，但一定要
+   * 能看出来是选中了它。」
+   *
+   * ⭐用户补充（同日）：「只有当前我选中的时候是这样重启。比如说你关掉再重启，
+   * 不需要看选中啊。」→ **不跨重启持久化**，纯当前页面生命周期状态。
+   * 因此初始值固定为空串，**不读 sessionStorage**；组件重挂载自然清空。
+   *
+   * ## 为什么用 agentId 而不是卡自己的 id
+   * 「选中」的语义是「右侧工作台此刻在用这个模板」。权威信号是 ConsoleBody
+   * 广播的 agentId（O206 建立），它已包含「打开/切换/关闭」全部状态。
+   * 若用卡片 id，则点完再关掉右栏，卡片仍是选中态 —— 与实际不符。
+   *
+   * ## 悬浮效果的克制参数（用户要求「不用太突出」）
+   * 底色保持卡片原色（不动）、仅加：上移 1px + 阴影 + 1px 描边。
+   * 不放大、不变色 —— 与 hover（底色加深 + scale 1.02）能区分但同级强度。 */
+  const [activeAgent, setActiveAgent] = useState<string>('')
+  useEffect(() => {
+    const onChanged = (e: Event): void => {
+      const id = (e as CustomEvent<{ agentId?: unknown }>).detail?.agentId
+      setActiveAgent(typeof id === 'string' ? id : '')
+    }
+    const onClosed = (): void => { setActiveAgent('') }
+    window.addEventListener('hl:console-agent-changed', onChanged)
+    /* 右栏关闭/收起时清掉选中态 —— 否则「工作台已关」与「卡还高亮」自相矛盾。 */
+    window.addEventListener('hl:close-console', onClosed)
+    window.addEventListener('hl:collapse-console', onClosed)
+    return () => {
+      window.removeEventListener('hl:console-agent-changed', onChanged)
+      window.removeEventListener('hl:close-console', onClosed)
+      window.removeEventListener('hl:collapse-console', onClosed)
+    }
+  }, [])
+
+  /** 该卡片是否对应 activeAgent（与 openTemplatePanel 的匹配口径一致）。 */
+  const isCardActive = (item: HeroCardItem): boolean => {
+    if (activeAgent === '') return false
+    if (String(item.id ?? '').includes('baokuan') || item.name === '爆款视频复刻') {
+      return activeAgent === 'replication'
+    }
+    const key = item.displayName ?? item.name ?? ''
+    return AGENT_READY_BY_CARD[key] === activeAgent
+  }
+
   const openTemplatePanel = (item: HeroCardItem): void => {
     /* ⭐O175cv（1202 修正）：**chatOnly 的判定必须放在 AGENT_READY 之后**。
      *
@@ -277,27 +356,7 @@ export function HeroCategoryCards({ category, compact = false }: {
      * 不用 item.id——id 来自 VIDEO_CATALOG 的解析结果，实测与 refId 不一致
      * （点「海报图片制作」时拿到的是 yj-401-original-main-detail 的 schema）。
      * displayName 是 resolveHeroItem 直接赋的 `entry.name`，是唯一稳定锚点。 */
-    const AGENT_READY: Record<string, string> = {
-      海报图片制作: 'poster',   // O175az 打样
-      /* O175cn：带货视频（第 3 个模板 Agent，视频类第 2 个）。
-       * key 必须是 HERO_ALL_ITEMS 里的 name **原文**——displayName 是唯一稳定锚点，
-       * ⛔ 不用 item.id（它来自 VIDEO_CATALOG 解析结果，实测与 refId 不一致）。 */
-      带货视频制作: 'daohuo',
-      /* O175cr：口播视频（第 4 个模板）。 */
-      口播视频制作: 'koubo',
-      /* O175cs：Vlog（Vox 风格信息解说）。
-       * ⚠️O176d（1202 真机实测）：key 必须与 `HERO_ALL_ITEMS[].name` **逐字符**
-       * 相同——这里原来写的 `Vlog视频制作`（无空格），而卡片 name 是
-       * `Vlog 视频制作`（**带空格**）→ 查表落空 → 落到「旧模板工作台」分支
-       * → 点 Vlog 卡打开的是「生活微剧场」经典表单，不是 VlogWizard。 */
-      'Vlog 视频制作': 'vlog',
-      /* O175ct：电商图片（七种模式）。 */
-      电商图片制作: 'dianshang',
-      /* O175cu：小红书图文（文案是主角）。 */
-      小红书图文生成: 'xiaohongshu',
-      /* O175cv：PPT 一键生成（大纲先行确认）。 */
-      'PPT 一键生成': 'ppt',
-    }
+    const AGENT_READY = AGENT_READY_BY_CARD
     const agentKey = item.displayName ?? item.name ?? ''
     const agentId = AGENT_READY[agentKey]
     if (agentId !== undefined) {
@@ -394,27 +453,45 @@ export function HeroCategoryCards({ category, compact = false }: {
             key={item.id}
             type="button"
             onClick={() => { openTemplatePanel(item) }}
+            /* O207：选中态。语义=「右侧工作台此刻在用这个模板」，
+             * 由 ConsoleBody 广播的 agentId 驱动（不跨重启持久化）。 */
+            data-hl-template-active={isCardActive(item) ? '1' : undefined}
+            aria-pressed={isCardActive(item)}
             style={{
               /* O138：压缩态（2 列×4 排）卡高 76→64——4 排共省 48px，
                * 让第 4 排与下边缘留出边距；完整态保持 76。 */
-              height: compact ? 64 : 76, border: 'none', borderRadius: 14,
+              height: compact ? 64 : 76, borderRadius: 14,
               /* O134（2026-11-28 用户拍板）：模板卡底色与全页灰统一
                * （--dsw-specific-sidebar-fill，同胶囊/托盘/侧栏）。 */
               background: 'var(--dsw-specific-sidebar-fill, #f9fafb)', cursor: 'pointer',
               padding: '0 10px 0 14px', textAlign: 'left', color: 'inherit',
               display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden',
               /* O134 十二轮（用户拍板）：悬浮除底色加深外**轻微放大**
-               * （scale 1.02，动态交互感）；transform+底色同一过渡节拍。 */
-              transition: 'background 0.15s ease, transform 0.18s ease',
+               * （scale 1.02，动态交互感）；transform+底色同一过渡节拍。
+               * O207：box-shadow / border-color 一并纳入过渡，选中态才不跳。 */
+              transition: 'background 0.15s ease, transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease',
               willChange: 'transform',
+              /* ⭐O207 选中态（用户：「悬浮起来的效果，不用太突出，但一定要能
+               * 看出来」）：上移 1px + 柔和阴影 + 1px 描边。
+               * ⛔ 不放大、不改底色 —— 与 hover（底色加深 + scale 1.02）
+               *    强度同级但形态不同，两者叠加也不会糊成一片。 */
+              ...(isCardActive(item)
+                ? {
+                    border: '1px solid var(--dsw-alias-interactive-border, rgba(0, 0, 0, 0.12))',
+                    transform: 'translateY(-1px)',
+                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.10)',
+                  }
+                : { border: '1px solid transparent' }),
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06))'
-              e.currentTarget.style.transform = 'scale(1.02)'
+              e.currentTarget.style.transform = 'scale(1.02) translateY(-1px)'
             }}
             onMouseLeave={(e) => {
               e.currentTarget.style.background = 'var(--dsw-specific-sidebar-fill, #f9fafb)'
-              e.currentTarget.style.transform = 'scale(1)'
+              /* ⭐O207 关键：离开时恢复到「选中态」而不是「默认态」——
+               * 否则鼠标划过选中卡再移开，卡就掉回未选中的平板样子。 */
+              e.currentTarget.style.transform = isCardActive(item) ? 'translateY(-1px)' : 'scale(1)'
             }}
           >
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
