@@ -350,7 +350,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     let idleSince = 0
     const t0 = Date.now()
     const iv = window.setInterval(() => {
-      const running = document.querySelector('[data-chat-running]') !== null
+      /* O176g：DOM 标记会因消息重排（播放思考里的视频）短暂消失 →
+       * 加「任务清单仍有未完成项」作第二信号（数据层，不受重排影响）。 */
+      const hasOpenTodo = (todosRef.current ?? []).some(t => t.status !== 'completed')
+      const running = isTurnRunningByDom() || hasOpenTodo
       if (running) { seenRunning = true; idleSince = 0; setStalled(null); return }
       if (seenRunning) {
         if (idleSince === 0) { idleSince = Date.now(); return }
@@ -362,7 +365,29 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     return () => { window.clearInterval(iv) }
   }, [screen])
 
-  const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
+  /* ⭐⭐⭐O176g（1202 用户实测）：「我播放了一下思考过程中的视频，右侧面板的状态就
+ * 丢失了，不再显示『正在生成』或『正在分析』」。
+ *
+ * ## 真因
+ * 右侧靠 `[data-chat-running]` 判断「回合还在跑」。而这个标记只在
+ * **聊天流最后一行是 open 状态的 turn-process** 时才渲染（`ChatFlow.tsx`：
+ * `[...rows, ...running ? [<RunningStatus .../>] : []]`）。
+ * 用户点开/播放思考过程里的视频时，消息视图会重排（播放器展开、`<video>` 挂载
+ * 触发重新布局），最后一行的判定随之变化 → 标记**短暂消失**
+ * → 向导把这 4 秒当成「回合已结束」→ 冻结进度/提前翻页 → 看起来就是「状态丢了」。
+ *
+ * ## 判据升级：两个信号**任一**成立就算在跑
+ *   ① `[data-chat-running]` 存在（原判据）
+ *   ② 任务清单里**仍有未完成条目**（`todos` 里 status 不是 completed）
+ * ② 不受消息视图重排影响——它是数据层，比 DOM 层稳。
+ * ⛔ 只在「本轮派发过任务」（dispatchedThisTurn）时用 ②，
+ *   否则打开历史会话会被旧清单误判成「还在跑」。
+ * ⛔ 两者都没有才真的算结束——比只看 DOM 更保守（宁可多等，不误解锁）。 */
+function isTurnRunningByDom(): boolean {
+  return document.querySelector('[data-chat-running]') !== null
+}
+
+const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
   /* O175 v6 终修：派发时刻——轮询只认此之后的完成汇报（旧汇报不误触发）。 */
   const dispatchTimeRef = useRef(0)
 
@@ -778,7 +803,27 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
      * 并加**禁系统 TTS 硬令**——1130 真机实测中 TTS 失败后模型擅自用 macOS
      * `say -v Tingting` 冒充配音，成片是人造机器音却汇报「自检通过」。 */
     const voiceHardRule = '- ⛔声音红线：禁止用系统 TTS（macOS 的 say 命令 / 系统语音 / 本地朗读工具）合成配音冒充人声。人声只能来自①原片音轨，或②voice_studio 的 TTS（资产声音必须带 voice_reference）。若 TTS 调用失败：**立即停止并如实报 surfacing 错误**（workflow_stage blocked + 明确告知可在向导「声音」里改选「保留原片原声」），绝不许静默降级。'
-    const voiceLine = voiceMode === 'asset' && voiceAsset !== null
+    /* ⭐⭐⭐O176g（1202 用户实测）：**选了人物资产时，声音来自人物本身**。
+     *
+     * 用户原话：「他要根据我们保存的人物资产来生成……H3 是支持的。
+     *   既然他既能用我的声音，又能用我的形象，那我还要原片的音轨干什么？」
+     *
+     * 所以三条分支的顺序是：**先看有没有人物资产**（它自带形象+声音），
+     * 再看用户显式选的 voiceMode。否则会出现「选了我的人物，却用原片
+     * （竞品）的嗓子」这种自相矛盾。
+     *
+     * H3 的用法（用户实测过：能精确念稿）：把**台词的逐字原文**写进 prompt，
+     * 同时传 `video_urls`（人物视频，形象+口型参考）/ `audio_urls`（人物音色）。
+     * ⛔ 不要再让模型去调 voice_studio 合成一条独立音轨——那是「人物没声音」
+     *   的降级路径，会让口型和声音两条链分开、极易错位。 */
+    const voiceLine = characterAsset !== null
+      ? `- 语音：**用人物资产自带的声音**（「${characterAsset.name}」）——`
+        + '把台词的逐字原文写进每段 prompt（他对着镜头说：「<台词>」），'
+        + `H3 会按 ${characterAsset.videoUrl !== null ? 'video_urls 里的人物视频' : '人物参考帧'}生成对口型画面，`
+        + `${characterAsset.audioUrl !== null ? 'audio_urls 里的人物音色锁定嗓音' : '声音以 prompt 里的台词为准'}。`
+        + '⛔ 不要再用原片（source.mp4）的音轨——那是别人的声音；'
+        + '⛔ 也不要去调 voice_studio 单独合成音轨再拼接（会与口型脱节）。'
+    : voiceMode === 'asset' && voiceAsset !== null
       ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与两段画面拼接对齐原片时长。${voiceHardRule}`
       : voiceMode === 'ai'
         ? `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`
@@ -798,6 +843,25 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         ? '- 复刻方式：像素复刻——先用 ffmpeg 按分镜切点把原片分段（落盘工作区），逐段调 heightlab_video_generate 时必须传 video_paths=[该段原片分段]（视频参考生视频），prompt 只描述「保持该段原片画面构图节奏 + 替换控制台指定元素」，上一段末帧作为下一段 image_paths 首图压跳变'
         : '- 复刻方式：分镜驱动（原版）——按分镜方案逐段生成新画面，携带产品/人物/场景参考图（image_paths），以分镜提示词驱动，不要求也不得伪造原片分段视频参考',
       '- 执行方式：一次生成——无需中途确认，但每个阶段完成时必须调用 workflow_stage 输出进度',
+      /* ⭐⭐⭐O176g（1202 用户实测「拆了脚本却没用上」——本轮最贵的教训）
+       *
+       * 用户原话：「如果台词不管用的话，那我要台词干什么？我们拆出来的脚本没用的话，
+       *   我要脚本干什么？」「他生成的视频里有五六段，声音是对的，但内容完全错乱」
+       *
+       * ## 实测证据
+       * 拆解阶段每个 scene 都有 `subtitle`（台词原文，17/17 全有），
+       * 但上一轮 28 次 `heightlab_video_generate` 提交里，**含台词关键词的 0 次**
+       * → 模型只写了「他正面朝镜头开口说话」这种空内容 → H3 自由发挥
+       * → 每段说不相干的话（用户听到「大家好，今天我们聊聊这个有趣的话题」就是
+       *   H3 拿到空提示后的默认开场白）。
+       *
+       * ⛔ 不是 H3 念不了稿——用户明确试过，我们自己的口播章程也写着
+       *   「原生出声好的模型：台词直接写进 prompt，让模型生成对口型」。 */
+      '- ⭐⭐**每段 prompt 必须包含该段台词的逐字原文**（复刻的灵魂，不许省略）：',
+      '  · 生成第 N 段前先调 `heightlab_seg_plan`（action=status）——它会按段号列出「第 N 段台词：「…」」；',
+      '  · 把这段台词**逐字**写进该段生成 prompt，格式如：`他对着镜头说：「<台词原文>」。口型必须与这句话完全对齐。`',
+      '  · ⛔ 不许改写、不许缩写、不许用「讲述相关话题」这类概括替代——那是内容错乱的直接原因；',
+      '  · ⛔ 台词要是空的（清单里没有），先回看 scene_manifest 的 subtitle 或问用户，**绝不许自己编**。',
       /* ⭐O176e：资产人物的传参硬令。模型最容易犯的错是把公网 URL 当成
        * 「本地路径」塞进 image_paths（工具会读文件失败后静默跳过 → 参考图全丢，
        * 成片里还是原片人物，而界面一切正常）。所以这里**逐参数点名**。 */
@@ -1098,7 +1162,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         }))
         return
       }
-      const running = document.querySelector('[data-chat-running]') !== null
+      /* O176g：同 stalled 检测——DOM 标记消失不代表回合结束（播放思考里的视频会触发）。 */
+      const running = isTurnRunningByDom() || list.some(t => t.status !== 'completed')
       if (!running) return
       setProg((p) => {
         const next = p.pct < 6 ? 6 : p.pct + Math.max((cap() - p.pct) * 0.06, 0.15)
@@ -1128,7 +1193,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
        *     （与 I10eu 海报侧同一条铁律）。 */
       const dispatchedThisTurn = dispatchedRef.current !== null
       if (dispatchedThisTurn && list.length > 0 && list.every(t => t.status === 'completed')) {
-        const running = document.querySelector('[data-chat-running]') !== null
+        /* O176g：这里必须比原来更**保守**——只在「DOM 标记也没了 **且** 清单全完成」
+         * 时才翻页，避免消息重排导致提前跳页（用户实测「状态丢了」的同源问题）。 */
+        const running = isTurnRunningByDom()
         if (!running) {
           if (allDoneSince === 0) allDoneSince = Date.now()
           else if (Date.now() - allDoneSince > 4000) {
@@ -1960,7 +2027,27 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                   key={a.ref}
                   type="button"
                   className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
-                  onClick={() => setCharacterAsset(on ? null : a)}
+                  onClick={() => {
+                    /* ⭐⭐⭐O176g（1202 用户实测）：选了人物资产 → 声音必须自动跟着走。
+                     *
+                     * 用户原话：「他要根据我们保存的人物资产来生成。我给的是一个 15 秒
+                     *   的视频，已经在我们资产空间保存了资产，这里直接调用就行，H3 是支持的。
+                     *   既然他既能用我的声音，又能用我的形象，那我还要原片的音轨干什么？」
+                     *
+                     * 事故：选了人物资产，`voiceMode` 却仍是默认 'keep'（保留原片原声）
+                     * → 任务文本写「不要生成任何新人声，复用原片音轨」
+                     * → H3 拿不到人物声音的用途，还把原片（竞品）的音轨用了。
+                     * 这跟「用我的人物」这个选择**直接矛盾**。
+                     *
+                     * 所以取消选中时不动声音（用户可能本来就想 keep）；
+                     * 选中时若还是 keep → 自动切到 asset（用人物自带的声音）。
+                     * 用户之后仍可在「文案与声音」屏显式改回来（那是用户主动选择，尊重）。 */
+                    const next = on ? null : a
+                    setCharacterAsset(next)
+                    if (next !== null) {
+                      setVoiceMode(prev => (prev === 'keep' ? 'asset' : prev))
+                    }
+                  }}
                 >
                   <span className={css.wizChoiceTitle}>{a.name}</span>
                   <span className={css.wizChoiceDesc}>
