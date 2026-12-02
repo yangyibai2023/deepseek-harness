@@ -415,9 +415,14 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   const requestedAgentRef = useRef<string>(((): string => {
     try { return sessionStorage.getItem(REQUESTED_KEY) ?? '' } catch { return '' }
   })())
+  /** ⭐O176k：本次点卡意图的写入时刻。会话 effect 用它判断「是不是刚点过卡」——
+   * 刚点过就必须尊重用户意图；纯切会话（没有新意图）才用该会话自己的快照。 */
+  const askedAtRef = useRef<number>(0)
   /** 写入 requested（同时落 sessionStorage，防组件卸载丢意图）。 */
-  const setRequestedAgent = (v: string): void => {
+  const setRequestedAgent = (v: string, opts?: { markIntent?: boolean }): void => {
     requestedAgentRef.current = v
+    /* 只有「用户点卡」才打时间戳（清空时不算新意图）。 */
+    if (v !== '' && opts?.markIntent !== false) askedAtRef.current = Date.now()
     try {
       if (v === '') sessionStorage.removeItem(REQUESTED_KEY)
       else sessionStorage.setItem(REQUESTED_KEY, v)
@@ -437,12 +442,45 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       /* ⭐ 核心门禁：本会话**已有**快照且属于另一个 agent → 拒绝切换。
        * 这正是「点复刻卡却把海报会话切成复刻」的拦截点。
        * 要换模板请开新会话（产品语义：一个会话 = 一件事）。 */
+      /* ⭐⭐⭐O176k（1202 用户实测「点哪个模板都进视频复刻」，反复出现）：
+       *
+       * ## 死锁现场
+       * 归属锁定（`owned !== '' && owned !== id` → 拒绝）本意是防串台，
+       * 但它有一个致命前提没被守住：**`owned` 只在 sessionId 变化时才被重置**。
+       * 而 `snapshotAgentRef` 会被会话 effect 的**异步回调**写入——
+       * 如果这个回调在「用户已回到开始页」之后才返回（网络慢/切页快），
+       * 就给开始页留了一个非空归属。此后用户点任何模板卡：
+       *   · onAgent 判 `owned='replication' ≠ 'koubo'` → **拒绝**
+       *   · onOpenConsume 用同一判据 → **也拒绝**
+       *   → 右栏永远停在复刻向导 → **点什么都像复刻**。
+       * 而且开始页 effect 依赖 [sessionId]，不会再跑 → 这条脏归属永久残留。
+       *
+       * ## 修法：**开始页不允许有归属**
+       * sessionId 为空 = 没有会话 = 没有任何模板可以被「归属」。
+       * 此时一律清掉 owned 并放行点卡意图。归属锁定只在**真实会话内**生效。
+       * ⛔ 这不削弱串台防护：串台的前提是「已有一个会话」，
+       *    开始页没有会话，谈不上串台。 */
+      /* ⭐⭐⭐O176k（1202 用户第三次实测「点哪个模板都停在同一个面板」）：
+       *
+       * ## 真根因：**归属锁定把用户点击本身拦掉了**
+       * 上一版保留的 `if (owned !== '' && owned !== id) return` 本意防串台，
+       * 但它拦的是「用户主动点卡」——而点卡是**最强的用户意图**，
+       * 任何时候都不该被拦。真实现场（真机复现）：
+       *   ① 点第一张卡 → 建会话 → 该会话继承旧快照 → `snapshotAgentRef` 被写成某模板
+       *   ② 再点任何别的卡 → `owned !== id` → **直接 return**
+       *   ③ 面板永远停在第一个模板 → 用户看到「点什么都一样」
+       *
+       * ## 为什么这条判据本身是错的
+       * 它想防的是「切到别人的历史会话时继承上次点卡」——
+       * 但那个场景**根本不经过这里**（切会话走 session effect，不派发 agent 事件）。
+       * 把「防串台」写在「用户点击」这条路径上，等于用拒绝点击来防串台。
+       *
+       * ## 正确分工
+       *   · 用户点卡（本处理器）→ **永远接受**，这就是本次意图
+       *   · 切到历史会话（session effect）→ 没有新意图时用该会话自己的快照
+       * 串台防护在后者，不在前者。 */
       const owned = snapshotAgentRef.current
-      console.info(`[hl/agent] 收到 agent=${id}，本会话归属=${owned || '(无)'}，sessionId=${sessionIdRef.current || '(开始页)'}`)
-      if (owned !== '' && owned !== id) {
-        console.warn(`[ConsoleBody] 本会话属于「${owned}」，忽略切换到「${id}」（请开新会话）`)
-        return
-      }
+      console.info(`[hl/agent] 收到 agent=${id}，本会话归属=${owned || '(无)'}，sessionId=${sessionIdRef.current || '(开始页)'}（用户点卡 → 一律接受）`)
       setRequestedAgent(id)
       setAgentId(id)
       /* 切 agent 时收掉模块/模板态（否则会残留在新 agent 的面板上）。 */
@@ -468,12 +506,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
          *
          * 修法：与 onAgent 用**同一套归属判据**——已归属且不同 → 丢弃 pending 并拒绝。
          * 开始页（无归属）不受影响，点卡照常生效。 */
-        const owned = snapshotAgentRef.current
-        if (owned !== '' && owned !== pending) {
-          sessionStorage.removeItem('hl-pending-agent')
-          console.warn(`[ConsoleBody] 本会话属于「${owned}」，忽略待打开标记「${pending}」（请开新会话）`)
-          return
-        }
+        /* O176k：用户点卡永远生效（理由见 onAgent 的长注释）。
+         * pending 标记正是「用户刚点了某张卡」的凭据，不存在「串台」问题。 */
         sessionStorage.removeItem('hl-pending-agent')
         setRequestedAgent(pending)
         setAgentId(pending)
@@ -738,7 +772,10 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
             if (v !== undefined && v !== null) { inferred = agent; break }
           }
         }
-        snapshotAgentRef.current = inferred
+        /* ⭐O176k：本次刚点过卡（fresh intent）→ **不要**用该会话的陈旧 inferred
+         * 覆盖归属。否则点卡后归属又被写成旧模板，下一次判断又把它当「owned」。 */
+        const freshNow = askedAtRef.current !== 0 && Date.now() - askedAtRef.current < 8000
+        if (!freshNow) snapshotAgentRef.current = inferred
         /* ⭐ 关键：**无论有无快照都要落地 agentId**。
          * 有 → 用会话归属（恢复它自己的进度）；
          * 无 → 'none'（这个会话没有向导，右侧不画向导）。
@@ -791,9 +828,39 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
          * 回落成复刻向导（实测：点口播/小红书/电商图都画成「上传要复刻的视频」）。
          * 现在改为：只有**从一个已有会话切到另一个会话**（cameFromHome === false）
          * 才清空。从开始页点卡进来的那一次保留 requested —— 那是本次入口意图。 */
-        if (inferred === '' && pending2 === '' && !cameFromHome) setRequestedAgent('')
+        /* ⭐⭐⭐O176k（1202 用户实测「点哪个模板都停在同一个面板」）：
+         *
+         * ## 死锁现场（真机复现，连续点 8 个模板全停在 Vlog 面板）
+         * `cameFromHome` 只在**第一次**为真（prev 从 '' 变 sid）。
+         * 用户点第二张卡时 prev 已是上一个会话 → cameFromHome=false
+         * → 走到这条 `if (inferred==='' && pending2==='' && !cameFromHome)`
+         * → **requested 被清空**（pending2 也早被 onOpenConsume 消费）
+         * → 回落到 stale `inferred`（上一次那个模板）→ **面板不切换**。
+         *
+         * ## 为什么这条判据必须放宽
+         * 它原本要拦的场景是「切到一个**别人的历史会话**时不要继承上次点卡」。
+         * 但**用户在开始页主动点卡**和**切到历史会话**是两件不同的事：
+         *   · 点卡 = 明确表达「我要这个模板」→ 必须生效
+         *   · 切历史会话 = 没有新的意图 → 用该会话自己的快照
+         * 判据不能用「上一次是否有会话」，要用「**本次有没有新的点卡意图**」。
+         *
+         * ## 修法：`hasFreshIntent` = 本次 onAgent/onOpenConsume 刚写入过 requested
+         * 有 fresh intent → 保留 requested（用户刚点的就是这个模板）；
+         * 无 fresh intent（纯切会话）→ 才允许清空、用该会话自己的快照。 */
+        const hasFreshIntent = askedAtRef.current !== 0 && Date.now() - askedAtRef.current < 8000
+        if (inferred === '' && pending2 === '' && !cameFromHome && !hasFreshIntent) setRequestedAgent('')
         const requested = requestedAgentRef.current
-        setAgentId(inferred !== '' ? inferred : (requested !== '' ? requested : 'replication'))
+        /* ⭐O176k 第三重保险：`inferred` 来自本会话的 workflow/draft 快照。
+         * 若本会话**没有任何快照**（inferred='')，就用本次点卡意图；
+         * 两者都没有才回落 replication（默认接管者，O172 语义）。
+         * ⛔ 绝不能在「有 requested」时仍用 stale inferred 覆盖——
+         *    那就是「点口播却显示复刻」的另一种成因。 */
+        /* O176k：**fresh intent 优先级最高**——用户刚点了卡，就该显示那张卡的向导，
+         * 哪怕这个会话有别的历史快照（那是上一次的，不是本次意图）。
+         * 三档优先级：本次点卡(fresh intent) > 会话快照(inferred) > 默认 replication。 */
+        setAgentId(hasFreshIntent && requested !== ''
+          ? requested
+          : (inferred !== '' ? inferred : (requested !== '' ? requested : 'replication')))
         if (state.draft !== null && state.draft !== undefined) restoreDraft(state.draft)
         else resetAll()
       } catch { /* 静默：宿主未就绪 */ }

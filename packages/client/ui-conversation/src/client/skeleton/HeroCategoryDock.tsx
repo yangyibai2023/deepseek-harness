@@ -247,6 +247,20 @@ export function HeroCategoryCards({ category, compact = false }: {
        *
        * 现在复刻卡也走同一条显式通道：写 'replication' + 派发 agent 事件。
        * 这样 8 张卡的行为都由自己声明，不再互相污染。 */
+      /* ⭐⭐⭐O176k（1202 真机实测）：**复刻卡必须和其他卡一样写 sessionStorage**。
+       *
+       * 它原来只派发两个事件、**不写 `hl-pending-agent`**。
+       * 而右栏 tab 是**异步打开**的，事件常在 ConsoleBody 挂载前就派发完了 → 丢失。
+       * ConsoleBody 挂载时读 sessionStorage，读到的是**上一次点别的模板留下的残值**
+       * （实测：点复刻卡打开的是 Vlog 面板「脚本文案 / 共 5 步」）。
+       *
+       * 修法：与下面 AGENT_READY 分支完全同一条通道（写 pending + 切 mode + 派发）。
+       * ⛔ 不要再有「特殊入口少写一个凭据」的写法——8 张卡必须是同一套。 */
+      try {
+        sessionStorage.setItem('hl-pending-agent', 'replication')
+        localStorage.setItem('hl-console-mode', 'agent')
+      } catch { /* 非致命 */ }
+      window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
       window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: 'replication' } }))
       window.dispatchEvent(new CustomEvent('hl:open-console'))
       return
