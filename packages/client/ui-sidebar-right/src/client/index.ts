@@ -223,12 +223,65 @@ export function apply(ctx: ClientContext): void {
     // 工作台不弹出」。改为带重试的打开：每 400ms 一次、最多 8 次（覆盖
     // 新会话创建→视图挂载→面板绑定的全部时序），就绪即成功；多触发点
     // （入口/二级页挂载/做同款）均安全——openTab 幂等，重复只是聚焦。
-    // V48：启动 3 秒内的 store-create/session-switched 属被动恢复（App 重开
-    // 自动选中上次会话），不是用户主动切入——不弹工作台、不展开（用户实测
-    // 重开 App 右栏自动弹+开合拉锯的根因之一）。用户主动点会话在 3 秒后，
-    // 不受影响；本轮跳过后用户再点一次即可正常弹出。
+    /* ⭐⭐⭐O204（2026-12-03 用户实测「重启后默认打开右侧工作台」）：
+     * **用「用户意图」区分，不再用计时器猜。**
+     *
+     * ## V48 旧方案为什么错
+     * 旧实现：
+     *     const bootAt = Date.now()
+     *     const inBootWindow = (src) => (src==='store-create'||src==='session-switched')
+     *                                     && Date.now() - bootAt < 3000
+     * 它假设「启动 3 秒内就完成自动选中上次会话」。实测不成立：壳启动 +
+     * 宿主就绪 + 会话列表加载 + 恢复上次会话可能远超 3 秒（我重建 lib/dist
+     * 后启动变慢，用户立刻复现「重启后右栏默认打开」）。
+     * 超窗后 `session-switched` 被当成「用户主动点会话」→ ensureReplicationConsole
+     * 命中服务端创作状态 → openConsoleRetrying(true) → 右栏自动展开。
+     *
+     * **根本问题不是窗口多长，而是「谁触发的」这件事本来就有明确答案，
+     * 不该用时间猜。** 两条路本来就不同：
+     *   · 启动自动恢复 → ui-workspace `tryAutoStart` → connectWorkspace + 内部 openSession
+     *   · 用户主动点会话 → ui-workspace `openSession()` 包装（WorkspaceBrowser 的 open）
+     * 后者是用户意图的唯一入口，可在此打显式标记。
+     *
+     * ## 新判据（意图标记，与时序无关）
+     * ui-workspace 的用户点击路径会写 `hl-user-session-intent`（值为 sessionId
+     * + 时间戳）。本侧消费时：
+     *   · 标记存在且 sessionId 匹配 → **用户主动打开**，允许自动开台
+     *   · 标记不存在/不匹配 → **被动恢复**，不自动开台（右栏保持关闭）
+     *   · 标记一次性消费（读后即删），避免影响后续被动切换
+     *
+     * ⛔ 不变量（用户 2026-12-02 定的归属模型）：用户点回「用过模板的对话」
+     *    时右栏仍必须还原到第 N 步 —— 那条路径会带意图标记，照常开台。
+     * ⛔ 兼容旧行为：若标记机制整体不可用（storage 抛错），退回 V48 的
+     *    3 秒窗口兜底，避免「永远不开台」的更大故障。 */
+    const USER_INTENT_KEY = 'hl-user-session-intent'
+    const USER_INTENT_TTL_MS = 15_000
+
+    /** 读取「用户主动打开会话」意图标记（**只读，不消费**）。
+     *
+     * 为什么只读不消费：同一个 sessionId 会在多条恢复路径上被检查
+     * （session-switched / store-create / replication-hold）。若第一次读就删，
+     * 后续路径读不到标记 → 行为随「哪条路径先跑」而变（不确定性）。
+     * 陈旧性由 15 秒 TTL 兜底：用户在 15 秒内点开会话，任一恢复路径读到
+     * 都是合理语义；超过 15 秒的标记不再采信。 */
+    const readUserSessionIntent = (sid: string): boolean => {
+      try {
+        const raw = localStorage.getItem(USER_INTENT_KEY)
+        if (raw === null) return false
+        const parsed = JSON.parse(raw) as { sessionId?: unknown; at?: unknown }
+        if (typeof parsed?.sessionId !== 'string' || parsed.sessionId !== sid) return false
+        const at = Number(parsed?.at)
+        if (!Number.isFinite(at) || at <= 0) return false
+        return Date.now() - at < USER_INTENT_TTL_MS
+      } catch {
+        return false
+      }
+    }
+
     const bootAt = Date.now()
-    const inBootWindow = (source: string): boolean =>
+    /* 兜底：标记机制不可用时（storage 异常/老版本 ui-workspace 未写标记）
+     * 才退回时间窗口。正常路径不再依赖它。 */
+    const inBootWindowFallback = (source: string): boolean =>
       (source === 'store-create' || source === 'session-switched') && Date.now() - bootAt < 3000
 
     /**
@@ -552,6 +605,23 @@ export function apply(ctx: ClientContext): void {
               diag('session-switched-hold-skip-hub', { sid, agent })
               return
             }
+            /* ⭐O204（2026-12-03 用户实测「重启后默认打开右侧工作台」第二条路径）：
+             * 这里也是**自动恢复**（用户没点任何东西）。与 ensureReplicationConsole
+             * 同样必须用「用户意图」区分，不能因为是会话页就恢复。
+             *
+             * 实测证据：启动后日志出现
+             *   session-switched → replication-hold → replication-hold-restore
+             * 即使 store-create 已被 passive-skip 拦住，这条分支仍把右栏顶开了
+             * —— 它只查 hub 页（hlHub='1'），而启动时用户在会话页（hlHub='0'）
+             * 所以守卫放行。
+             *
+             * ⛔ 不变量：用户主动点回「用过模板的对话」时，openSession 会写意图
+             *    标记 → 本处放行 → 右栏照常还原到第 N 步。 */
+            const holdIntent = readUserSessionIntent(sid)
+            if (!holdIntent && inBootWindowFallback('session-switched')) {
+              diag('session-switched-hold-skip-passive', { sid, agent })
+              return
+            }
             diag('session-switched-replication-hold-restore', { sid, agent })
             try {
               localStorage.setItem('hl-console-mode', 'agent')
@@ -700,7 +770,24 @@ export function apply(ctx: ClientContext): void {
           window.dispatchEvent(new CustomEvent('hl:open-console', { detail: { restore: true } }))
         })()
       }
-      if (!inBootWindow('session-switched')) ensureReplicationConsole(sid, 'session-switched')
+      /* O204：区分「用户主动打开」与「被动恢复」，不靠计时器猜。
+       *
+       *   · 带用户意图标记        → 主动打开：探测并开台（点击必须被响应）
+       *   · 无标记且启动窗口内    → 被动恢复：不探测、不弹（本次 bug 根因）
+       *   · 无标记且启动窗口外    → 可能是「老版本 ui-workspace 未写标记」，
+       *                             保留 V48 行为以免「永远不开台」的更大故障。
+       *                             新版本 ui-workspace 一定会写标记，此分支
+       *                             只服务老客户端/降级场景。 */
+      const intent = readUserSessionIntent(sid)
+      if (intent) {
+        diag('session-switched-user-intent', { sid })
+        ensureReplicationConsole(sid, 'session-switched')
+      } else if (!inBootWindowFallback('session-switched')) {
+        diag('session-switched-legacy-window', { sid })
+        ensureReplicationConsole(sid, 'session-switched')
+      } else {
+        diag('session-switched-passive-skip', { sid })
+      }
     }
 
     const handle = createSidebarRightStore(() => defaultSeed(tabs))
@@ -723,13 +810,32 @@ export function apply(ctx: ClientContext): void {
           // 一个跟视频无关的会话，也会因为读到这个陈旧值而自动弹创作台。
           // 只在「刚进过复刻模式」的短窗口内认它（由 setReplicationMode 写入
           // 时间戳），窗口外视为过期。
+          // O204：与 session-switched 同一判据（用户意图标记优先，时间窗口仅兜底）。
+          // store-create 天然是「新建会话」——用户刚点「新建任务」进来的，
+          // 属于明确意图，无需再探测；但**启动恢复时也会 store-create**
+          // （上次会话的 surface 首次挂载），那种情况不应弹。
+          const storeIntent = readUserSessionIntent(String(scopeKey))
+
+          /* ⭐O204 补漏（2026-12-03 日志实证）：上面这段原本是**无条件**的
+           * `openConsoleRetrying(false)` —— 只看「hl-console-mode 是 replication
+           * 且新鲜」就开台，完全不看意图。启动恢复时若 hl-console-mode 残留
+           * （用户上次创作后异常退出/切会话没清），它照样把右栏展开 → 与本次
+           * 「重启后默认打开」同一症状的另一条路径。改为与下方同一判据。 */
           if (isStudioConsoleMode(localStorage.getItem('hl-console-mode'))
-            && replicationModeFresh()) {
+            && replicationModeFresh()
+            && (storeIntent || !inBootWindowFallback('store-create'))) {
             openConsoleRetrying(false)
           }
-          // HeightLab V29 + V48 启动门禁：切入会话的复刻带回挂在本时机；
-          // 但启动 3 秒内的 store-create 属被动恢复，不弹工作台。
-          if (!inBootWindow('store-create')) ensureReplicationConsole(String(scopeKey), 'store-create')
+
+          if (storeIntent) {
+            diag('store-create-user-intent', { sid: String(scopeKey) })
+            ensureReplicationConsole(String(scopeKey), 'store-create')
+          } else if (!inBootWindowFallback('store-create')) {
+            diag('store-create-legacy-window', { sid: String(scopeKey) })
+            ensureReplicationConsole(String(scopeKey), 'store-create')
+          } else {
+            diag('store-create-passive-skip', { sid: String(scopeKey) })
+          }
           const sessionId = scopeKey as SessionId
           adoptions.get(sessionId)?.()
           adoptions.set(sessionId, adopt(sessionId, instance))

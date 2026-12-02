@@ -770,6 +770,24 @@ export function apply(ctx: Context): void {
   }
   const pickerFlowSource = flowSource('conversation.hero.workspace.directoryFlow')
   const openSession: WorkspaceBrowserInjected['open'] = (sessionId) => {
+    /* ⭐⭐⭐O204（2026-12-03）：**用户主动打开会话的意图标记**。
+     *
+     * 为什么需要：ui-sidebar-right 之前用「启动后 3 秒内算被动恢复」的计时器
+     * 去猜「谁触发了 session-switched」—— 启动慢于 3 秒就猜错，导致用户实测
+     * 「重启后右栏默认打开右侧工作台」。计时器是错的：这个函数就是用户意图的
+     * 唯一入口（会话行点击 / 搜索结果 / 团队卡等全部经此），在这里打标记
+     * 才能让消费侧**明确知道**是用户点的，而不是靠时间推断。
+     *
+     * 覆盖范围：WorkspaceBrowser 的 `open`（会话行 + 搜索 + 项目树）、团队卡
+     * 点击等所有经 injected.open 的路径。启动自动恢复走的是
+     * `tryAutoStart → connectWorkspace + uiWorkspace.openSession`（不经过这里），
+     * 因此不会误打标记 —— 这正是能把两者区分开的关键。 */
+    try {
+      localStorage.setItem('hl-user-session-intent', JSON.stringify({
+        sessionId: String(sessionId),
+        at: Date.now(),
+      }))
+    } catch { /* 存储不可用则退化为旧行为（消费侧有时间窗口兜底） */ }
     uiWorkspace.openSession(sessionId)
   }
   // Registry-global sets as Sets, rebuilt only when the Workspace snapshot changes.
