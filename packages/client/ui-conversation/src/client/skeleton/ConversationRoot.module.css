@@ -1599,6 +1599,54 @@
 }
 
 /* tab 栏固定不滚 */
+/* ── O210（2026-12-03）运营面板内部元素规范类 ──────────────────────────
+ *
+ * 依据 `docs/70-PLANS/2026-11-29-HeightLab一级页设计规范.md`：
+ *   三原则①「无边框」——分割线、边框胶囊、描边卡全部禁止
+ *   三原则②「灰底圆角区分」——rgba(127,127,127,0.07) + radius-lg
+ *            ⚠️ 规范明确：不要用 --dsw-alias-bg-l2 当灰底（浅色主题≈纯白，实测不可见）
+ *   内容规范⑤「卡片可以有底色但不能有边框；行项 hover 用浅灰表达选中」
+ *
+ * 为什么做成 CSS 类而不是像总览页那样内联：
+ *   列表行需要 :hover —— 内联样式写不了伪类；而手改 inline style 会与 React
+ *   style 更新互相覆盖（O207 实证的残留事故）。CSS 类是这类效果的正确工具。
+ * ⛔ 抽成类之后，总览页的 cardBg 内联值也应逐步换成本类的 .opsCard，
+ *   避免「同一视觉两处定义、改一处忘另一处」。 */
+.opsCard {
+  background: rgba(127, 127, 127, 0.07);
+  border-radius: var(--dsw-radius-lg, 16px);
+  padding: 16px 18px;
+  box-sizing: border-box;
+}
+
+/* 卡内标题：规范要求「不突出」，因此比正文略重、比页标题轻 */
+.opsCardTitle {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 列表行：⛔ 无 border-top（规范禁止分割线）；hover 用浅灰表达 */
+.opsListRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  margin: 0 -8px;               /* 负 margin 让 hover 底色延伸到卡片内边距之外 */
+  border-radius: 8px;
+  font-size: 12.5px;
+  text-decoration: none;
+  color: var(--dsw-alias-label-primary);
+  transition: background 0.12s ease;
+}
+
+.opsListRow:hover {
+  background: rgba(127, 127, 127, 0.09);
+}
+
+/* tab 栏固定不滚 */
 /* ── O169（2026-11-29 用户拍板）运营面板 tab = WorkBuddy 风格 ────────────
  * 标题已全站去掉（见 HeightLabHubPage O169 注释）；tab 直接嵌页顶：
  * 「没有什么分割线，没有什么分页符之类的」——
@@ -1634,6 +1682,43 @@
 
 .opsTabsFixed {
   flex: 0 0 auto;
+}
+
+/* ── O210（2026-12-03）运营面板**二级**分页（账号详情内：数据概览/作品表现/
+ * 粉丝画像/发布监控）也套同一规范 ────────────────────────────────────────
+ *
+ * 为什么不复用 `.libraryTabs/.libraryTab`（资产空间同款下划线 tab）：
+ *   规范三原则①「无边框——分割线、边框胶囊、描边卡全部禁止」，
+ *   而 libraryTabs 有 border-bottom 容器线 + libraryTab::after 下划线指示器。
+ *   但 libraryTabs 是**跨包共享类**（资产空间/知识库等在用），
+ *   直接改它会污染其他页面 → 另起一套，只用于运营面板内部二级分页。
+ *   后续把规范铺到资产空间时，再统一迁移（那时可把 libraryTabs 一起换掉）。 */
+.opsSubTabs {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.opsSubTab {
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.opsSubTab:hover {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.opsSubTabActive {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
 }
 
 /* ── 运营面板打开时，放行外层滚动（2026-11-12 修复「内容超出后无法滚动」）──

@@ -197,13 +197,12 @@ const rowDescStyle = {
   overflow: 'hidden',
 } as const
 
-const sectionTitleStyle = {
-  fontSize: 14,
-  fontWeight: 500,
-  lineHeight: '22px',
-  color: 'var(--dsw-alias-label-primary)',
-  margin: '0 0 8px',
-} as const
+/* O210（2026-12-03）：`sectionTitleStyle` 已退役 —— 全部改成 CSS 类
+ * `.opsCardTitle`（ConversationRoot.module.css）。原因是规范要求「行项 hover
+ * 用浅灰」等效果需要伪类，内联常量写不了；而且手改 inline style 会与 React
+ * style 更新互相覆盖（O207 实证的残留事故）。
+ * 保留此注释供后人对照：原规格 = 14px / 500 / lineHeight 22 / label-primary。
+ * ⛔ 不要再加回内联标题常量 —— 新代码一律用 .opsCardTitle。 */
 
 /* ── Tauri 桥 ──────────────────────────────────────────────────────────── */
 
@@ -1476,7 +1475,7 @@ function PublishPanel({
         style={{ width: 560, maxWidth: '92vw', maxHeight: '80vh', overflowY: 'auto', background: 'var(--dsw-alias-bg-base)', borderRadius: 16, padding: 20, boxSizing: 'border-box', boxShadow: '0 18px 48px rgba(0,0,0,0.18)' }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-          <h3 style={{ ...sectionTitleStyle, margin: 0, flex: 1 }}>发布到{providerName}</h3>
+          <h3 className={css.opsCardTitle} style={{ margin: 0, flex: 1 }}>发布到{providerName}</h3>
           <button
             type="button"
             onClick={() => { setOpen(false) }}
@@ -1557,8 +1556,8 @@ function PublishPanel({
 function MonitorPanel({ records }: { records: PublishRecord[] }) {
   if (records.length === 0) {
     return (
-      <section style={{ marginTop: 32, paddingTop: 24, borderTop: '1px solid var(--dsw-alias-border-l2)' }}>
-        <h3 style={sectionTitleStyle}>发布监控</h3>
+      <section className={css.opsCard} style={{ marginTop: 20 }}>
+        <h3 className={css.opsCardTitle}>发布监控</h3>
         <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-tertiary)' }}>
           还没有发布记录。从上方发布内容后，这里会自动按 T+1h / 6h / 24h / 72h / 168h 记录表现。
         </div>
@@ -1566,8 +1565,8 @@ function MonitorPanel({ records }: { records: PublishRecord[] }) {
     )
   }
   return (
-    <section style={{ marginTop: 32, paddingTop: 24, borderTop: '1px solid var(--dsw-alias-border-l2)' }}>
-      <h3 style={sectionTitleStyle}>发布监控</h3>
+    <section className={css.opsCard} style={{ marginTop: 20 }}>
+      <h3 className={css.opsCardTitle}>发布监控</h3>
       <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: 12 }}>
         每条内容按 {SNAPSHOT_HOURS.map(h => `T+${h}h`).join(' / ')} 自动记录表现
       </div>
@@ -1584,7 +1583,8 @@ function MonitorPanel({ records }: { records: PublishRecord[] }) {
               key={r.id}
               style={{
                 padding: '12px 14px',
-                border: '1px solid var(--dsw-alias-border-l2)',
+                border: 'none',
+                background: 'rgba(127,127,127,0.07)',
                 borderRadius: 10,
               }}
             >
@@ -1664,9 +1664,10 @@ const fieldStyle = {
   padding: '8px 12px',
   fontSize: 13,
   lineHeight: '20px',
-  border: '1px solid var(--dsw-alias-border-l2)',
+  /* O210：去边框改灰底（规范三原则①无边框 / ②灰底区分） */
+  border: 'none',
   borderRadius: 10,
-  background: 'var(--dsw-alias-bg-base)',
+  background: 'rgba(127,127,127,0.10)',
   color: 'var(--dsw-alias-label-primary)',
   outline: 'none',
   boxSizing: 'border-box',
@@ -1689,9 +1690,10 @@ const secondaryBtnStyle = (busy: boolean) => ({
   padding: '8px 18px',
   fontSize: 13,
   lineHeight: '20px',
-  border: '1px solid var(--dsw-alias-border-l2)',
+  /* O210：去边框改灰底 */
+  border: 'none',
   borderRadius: 10,
-  background: 'transparent',
+  background: 'rgba(127,127,127,0.10)',
   color: 'var(--dsw-alias-label-secondary)',
   cursor: busy ? 'default' : 'pointer',
 } as const)
@@ -2167,7 +2169,7 @@ function OverviewSection(): React.JSX.Element {
 
       {/* ── 今日行动（沉底；行动项无边框、可有底色）── */}
       <section style={{ background: cardBg, borderRadius: 'var(--dsw-radius-lg, 16px)', padding: '16px 18px', marginBottom: 4 }}>
-        <h3 style={{ ...sectionTitleStyle, margin: '0 0 10px' }}>今日行动</h3>
+        <h3 className={css.opsCardTitle} style={{ margin: '0 0 10px' }}>今日行动</h3>
         {actionItems.length === 0 ? (
           <div style={rowDescStyle}>数据都在有效期内，暂无待办。</div>
         ) : (
@@ -2332,7 +2334,7 @@ function AccountRowMenu({ acct, projects, onMove, onRemove, onClose }: {
         top: 'calc(100% - 4px)',
         zIndex: 30,
         background: 'var(--dsw-alias-bg-base)',
-        border: '1px solid var(--dsw-alias-border-l2)',
+        border: 'none',
         borderRadius: 10,
         boxShadow: '0 10px 28px rgba(0,0,0,.14)',
         padding: 5,
@@ -2413,7 +2415,10 @@ function AccountRow({ acct, projects, onOpen, onChanged, onLogin, platformState,
     onChanged()
   }
 
-  const rowBorder = acct.kind === 'pending' ? '1px dashed var(--dsw-alias-border-l2)' : '1px solid var(--dsw-alias-border-l2)'
+  /* ⭐O210：账号卡去边框改灰底（规范三原则①无边框 / ②灰底圆角区分）。
+   * 待办态（pending）改用更低透明度灰底表达"虚线"语义，不再用 dashed border。 */
+  const rowBorder = 'none'
+  const rowBg = acct.kind === 'pending' ? 'rgba(127,127,127,0.04)' : 'rgba(127,127,127,0.07)'
   return (
     <div
       onClick={() => {
@@ -2435,7 +2440,7 @@ function AccountRow({ acct, projects, onOpen, onChanged, onLogin, platformState,
         padding: '9px 11px',
         marginBottom: 7,
         cursor: 'pointer',
-        background: hover ? 'var(--dsw-alias-interactive-bg-hover)' : 'var(--dsw-alias-bg-base)',
+        background: hover ? 'rgba(127,127,127,0.12)' : rowBg,
         opacity: acct.stale ? 0.72 : 1,
       }}
     >
@@ -2613,7 +2618,8 @@ function AccountColumn({ title, items, projects, onOpen, onChanged, onAdd, onLog
         alignItems: 'center',
         gap: 8,
         padding: '2px 2px 8px',
-        borderBottom: '1px solid var(--dsw-alias-border-l2)',
+        /* O210（1203）：原 1px borderBottom 分割线 → 规范 §三.1「无边框」禁止分割线。
+         * 用下方 9px 间距 + 加粗标题表达层级，不用线。 */
         marginBottom: 9,
       }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' }}>{title}</span>
@@ -2654,7 +2660,8 @@ function AccountColumn({ title, items, projects, onOpen, onChanged, onAdd, onLog
       ))}
       {items.length === 0 && (
         <div style={{
-          border: '1px dashed var(--dsw-alias-border-l2)',
+          border: 'none',
+          background: 'rgba(127,127,127,0.05)',
           borderRadius: 10,
           padding: '14px 12px',
           textAlign: 'center',
@@ -2899,10 +2906,10 @@ function AddAccountModal({ onClose, onAdded, onLogin, initialKind, initialProjec
               </div>
               <div style={{ marginBottom: 16 }}>
                 <div style={{
-                  border: '1px dashed var(--dsw-alias-border-l2)',
+                  border: 'none',
                   borderRadius: 12,
                   padding: 16,
-                  background: 'var(--dsw-alias-bg-base)',
+                  background: 'rgba(127,127,127,0.07)',
                 }}>
                   <div style={{ fontSize: 12, lineHeight: '19px', color: 'var(--dsw-alias-label-secondary)' }}>
                     <b style={{ color: 'var(--dsw-alias-label-primary)' }}>用手机「{platformName(platform)}」扫码登录</b>
@@ -3136,8 +3143,8 @@ function AccountsSection({ onOpenUnified, onLogin, platformStates, onRefreshPlat
           type="button"
           onClick={onRefreshAll}
           style={{
-            border: '1px solid var(--dsw-alias-border-l2)',
-            background: 'var(--dsw-alias-bg-base)',
+            border: 'none',
+            background: 'rgba(127,127,127,0.10)',
             cursor: 'pointer',
             font: 'inherit',
             fontSize: 12,
@@ -3413,8 +3420,8 @@ function FanPortraitPanel({ fans }: { fans: FanPortrait }) {
   } catch { /* 诊断不影响渲染 */ }
   return (
     <>
-      <section style={{ marginBottom: 28 }}>
-        <h3 style={sectionTitleStyle}>粉丝总览</h3>
+      <section className={css.opsCard} style={{ marginBottom: 20 }}>
+        <h3 className={css.opsCardTitle}>粉丝总览</h3>
         <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
           <div style={{ minWidth: 96 }}>
             <div style={{ display: 'flex', alignItems: 'baseline' }}>
@@ -3439,22 +3446,22 @@ function FanPortraitPanel({ fans }: { fans: FanPortrait }) {
       </section>
 
       {gender.length > 0 && (
-        <section style={{ marginBottom: 28 }}>
-          <h3 style={sectionTitleStyle}>性别分布</h3>
+        <section className={css.opsCard} style={{ marginBottom: 20 }}>
+          <h3 className={css.opsCardTitle}>性别分布</h3>
           <DistBar items={gender} total={sumOf(gender)} />
         </section>
       )}
 
       {age.length > 0 && (
-        <section style={{ marginBottom: 28 }}>
-          <h3 style={sectionTitleStyle}>年龄分布</h3>
+        <section className={css.opsCard} style={{ marginBottom: 20 }}>
+          <h3 className={css.opsCardTitle}>年龄分布</h3>
           <DistBar items={age} total={sumOf(age)} />
         </section>
       )}
 
       {city.length > 0 && (
-        <section style={{ marginBottom: 28 }}>
-          <h3 style={sectionTitleStyle}>地域分布 TOP{city.length}</h3>
+        <section className={css.opsCard} style={{ marginBottom: 20 }}>
+          <h3 className={css.opsCardTitle}>地域分布 TOP{city.length}</h3>
           <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
             <div style={{ flex: 1, minWidth: 280 }}><DistBar items={cityLeft} total={sumOf(city)} /></div>
             {cityRight.length > 0 && <div style={{ flex: 1, minWidth: 280 }}><DistBar items={cityRight} total={sumOf(city)} /></div>}
@@ -3463,15 +3470,15 @@ function FanPortraitPanel({ fans }: { fans: FanPortrait }) {
       )}
 
       {interests.length > 0 && (
-        <section style={{ marginBottom: 28 }}>
-          <h3 style={sectionTitleStyle}>兴趣分布</h3>
+        <section className={css.opsCard} style={{ marginBottom: 20 }}>
+          <h3 className={css.opsCardTitle}>兴趣分布</h3>
           <DistBar items={interests} total={sumOf(interests)} />
         </section>
       )}
 
       {(activeLevels.length > 0 || activeTime.length > 0) && (
-        <section style={{ marginBottom: 28 }}>
-          <h3 style={sectionTitleStyle}>活跃度</h3>
+        <section className={css.opsCard} style={{ marginBottom: 20 }}>
+          <h3 className={css.opsCardTitle}>活跃度</h3>
           <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
             {activeLevels.length > 0 && (
               <div style={{ flex: 1, minWidth: 260 }}>
@@ -3492,15 +3499,15 @@ function FanPortraitPanel({ fans }: { fans: FanPortrait }) {
       {/* ── 2026-11-13 新增：接口本就返回、此前未展示的 6 组数据 ─────────── */}
 
       {deviceBrands.length > 0 && (
-        <section style={{ marginBottom: 28 }}>
-          <h3 style={sectionTitleStyle}>设备品牌</h3>
+        <section className={css.opsCard} style={{ marginBottom: 20 }}>
+          <h3 className={css.opsCardTitle}>设备品牌</h3>
           <DistBar items={deviceBrands} total={sumOf(deviceBrands)} />
         </section>
       )}
 
       {(fans.fans1 !== undefined || fans.fans7 !== undefined || fans.clientData !== undefined) && (
-        <section style={{ marginBottom: 28 }}>
-          <h3 style={sectionTitleStyle}>粉丝变化与互动</h3>
+        <section className={css.opsCard} style={{ marginBottom: 20 }}>
+          <h3 className={css.opsCardTitle}>粉丝变化与互动</h3>
           <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
             {/* 1 日 / 7 日粉丝变化 */}
             {[
@@ -3560,8 +3567,8 @@ function FanPortraitPanel({ fans }: { fans: FanPortrait }) {
         const pts = fans.trend7
         const maxAbs = Math.max(...pts.map(p => Math.abs(p.value)), 1)
         return (
-          <section style={{ marginBottom: 28 }}>
-            <h3 style={sectionTitleStyle}>7 日净增趋势</h3>
+          <section className={css.opsCard} style={{ marginBottom: 20 }}>
+            <h3 className={css.opsCardTitle}>7 日净增趋势</h3>
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 88 }}>
               {pts.map((p) => {
                 const h = Math.max(3, Math.round((Math.abs(p.value) / maxAbs) * 56))
@@ -3589,8 +3596,8 @@ function FanPortraitPanel({ fans }: { fans: FanPortrait }) {
 
       {/* 7/30 日累计净增 */}
       {fans.followerSummary !== undefined && fans.followerSummary.length > 0 && (
-        <section style={{ marginBottom: 28 }}>
-          <h3 style={sectionTitleStyle}>涨粉汇总</h3>
+        <section className={css.opsCard} style={{ marginBottom: 20 }}>
+          <h3 className={css.opsCardTitle}>涨粉汇总</h3>
           <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
             {fans.followerSummary.map(s => (
               <div key={s.day} style={{ minWidth: 96 }}>
@@ -3612,8 +3619,8 @@ function FanPortraitPanel({ fans }: { fans: FanPortrait }) {
 
       {/* 贡献榜（互动最多的粉丝） */}
       {fans.billboard7 !== undefined && fans.billboard7.length > 0 && (
-        <section style={{ marginBottom: 28 }}>
-          <h3 style={sectionTitleStyle}>互动贡献榜 TOP{fans.billboard7.length}</h3>
+        <section className={css.opsCard} style={{ marginBottom: 20 }}>
+          <h3 className={css.opsCardTitle}>互动贡献榜 TOP{fans.billboard7.length}</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 480 }}>
             {fans.billboard7.map((u, i) => (
               <div key={`${u.nickname}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -3737,12 +3744,18 @@ function BenchSection(): React.JSX.Element {
 
   const addInputStyle: React.CSSProperties = {
     flex: 1, minWidth: 0, height: 32, padding: '0 10px', font: 'inherit', fontSize: 12.5,
-    border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, background: 'transparent',
+    border: 'none', borderRadius: 8, background: 'rgba(127,127,127,0.10)',
     color: 'var(--dsw-alias-label-primary)', outline: 'none',
   }
 
+  /* ⭐O210 按《一级页设计规范》改造对标页：
+   *   ① 无边框：输入框/排序胶囊/作品行分割线/次级按钮 border 全改灰底
+   *   ② 灰底圆角区分：整页包一张 .opsCard
+   *   ③ 标题用 .opsCardTitle
+   * ⛔ 添加/采集/监控开关/排序/提取文案 逻辑一行未动。
+   *   注：左列表 + 右详情本身符合规范「DSH 原生三区」，保持不动。 */
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
+    <div className={css.opsCard} style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
       {/* ── 直接添加（不用跳「所有项目」）── */}
       <div style={{ display: 'flex', gap: 6 }}>
         <input value={addLink} onChange={(e) => { setAddLink(e.target.value) }}
@@ -3829,7 +3842,7 @@ function BenchSection(): React.JSX.Element {
               return (
                 <>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <h3 style={{ ...sectionTitleStyle, margin: 0, flex: 1 }}>{sel.nickname}</h3>
+                    <h3 className={css.opsCardTitle} style={{ margin: 0, flex: 1 }}>{sel.nickname}</h3>
                     <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>{agoText(sel.syncedAt)} · {live.length} 条作品</span>
                     <button type="button" onClick={() => { analyze(sel) }} style={primaryBtnStyle(false)}>分析作者</button>
                   </div>
@@ -3837,7 +3850,7 @@ function BenchSection(): React.JSX.Element {
                     {([['score', '综合分'], ['new', '最新'], ['plays', '播放']] as const).map(([k, label]) => (
                       <button key={k} type="button" onClick={() => { setSort(k) }}
                         style={{
-                          border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 999, padding: '3px 10px',
+                          border: 'none', borderRadius: 999, padding: '3px 10px',
                           font: 'inherit', fontSize: 11.5, cursor: 'pointer',
                           background: sort === k ? 'var(--dsw-alias-interactive-bg-active)' : 'transparent',
                           color: sort === k ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
@@ -3852,7 +3865,7 @@ function BenchSection(): React.JSX.Element {
                       const hasAsr = w.asr !== undefined && w.asr !== ''
                       const canTranscribe = (w.playUrl ?? '') !== '' && !hasAsr
                       return (
-                        <div key={w.awemeId} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2)', fontSize: 12 }}>
+                        <div key={w.awemeId} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: 'none', fontSize: 12 }}>
                           {hot && <span style={{ flex: 'none', fontSize: 10.5, color: HOT_COLOR }}>热</span>}
                           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-primary)' }}>
                             {(w.desc ?? '').slice(0, 40) || '(无标题)'}
@@ -3868,13 +3881,13 @@ function BenchSection(): React.JSX.Element {
                               <button type="button"
                                 disabled={transcribing !== null}
                                 onClick={() => { transcribe(sel, w.awemeId) }}
-                                style={{ border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                                style={{ border: 'none', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                                 {transcribing === w.awemeId ? '转写中…' : '提取文案'}
                               </button>
                             )}
                             <button type="button"
                               onClick={() => { addPoolItem({ title: (w.desc ?? '').slice(0, 60) || '(无标题)', sourceType: 'bench', sourceRef: w.awemeId, note: `对标「${sel.nickname}」` }) }}
-                              style={{ border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                              style={{ border: 'none', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                               入池
                             </button>
                           </span>
@@ -3955,21 +3968,28 @@ function SignalsSection(): React.JSX.Element {
 
   const inputStyle: React.CSSProperties = {
     flex: 1, minWidth: 0, height: 32, padding: '0 10px', font: 'inherit', fontSize: 12.5,
-    border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, background: 'transparent',
+    border: 'none', borderRadius: 8, background: 'rgba(127,127,127,0.10)',
     color: 'var(--dsw-alias-label-primary)', outline: 'none',
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <section>
-        <h3 style={{ ...sectionTitleStyle, marginBottom: 10 }}>对标高表现</h3>
+    /* ⭐O210（2026-12-03）按《一级页设计规范》改造热点页 = 列表型样板。
+     *
+     * 改造点（对齐规范三原则 + 内容规范）：
+     *   ① 无边框：删掉所有 `borderTop: 1px solid border-l2` 分割线
+     *   ② 灰底圆角区分：4 个分组各包一张 `.opsCard`（rgba(127,127,127,.07) + radius-lg）
+     *   ③ 行项 hover 用浅灰：`.opsListRow`（原无 hover 反馈）
+     *   ④ 标题用 `.opsCardTitle`（14px/500，不抢主数据）
+     * ⛔ 保留：入池/删除按钮功能、错误/空态文案、数据逻辑一行未动。 */
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <section className={css.opsCard}>
+        <h3 className={css.opsCardTitle}>对标高表现</h3>
         {benchSignals.length === 0 ? (
           <div style={rowDescStyle}>近 7 天对标账号没有新爆款。在对标 tab 添加账号并采集后，这里会自动出现信号。</div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {benchSignals.slice(0, 10).map(sig => (
-              <a key={sig.awemeId} href={sig.webUrl} target="_blank" rel="noreferrer"
-                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2)', fontSize: 12.5, textDecoration: 'none', color: 'var(--dsw-alias-label-primary)' }}>
+              <a key={sig.awemeId} href={sig.webUrl} target="_blank" rel="noreferrer" className={css.opsListRow}>
                 <span style={{ flex: 'none', fontSize: 10.5, color: HOT_COLOR }}>热 {sig.score}</span>
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sig.desc || '(无标题)'}</span>
                 <span style={{ flex: 'none', fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>{sig.benchNickname} · 播 {(sig.plays ?? 0).toLocaleString('zh-CN')}</span>
@@ -3979,9 +3999,9 @@ function SignalsSection(): React.JSX.Element {
         )}
       </section>
 
-      <section>
+      <section className={css.opsCard}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-          <h3 style={{ ...sectionTitleStyle, margin: 0, flex: 1 }}>抖音热榜</h3>
+          <h3 className={css.opsCardTitle} style={{ margin: 0, flex: 1 }}>抖音热榜</h3>
           {hot !== null && <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>更新于 {agoText(hot.at)}</span>}
           <button type="button" onClick={refreshHot} style={primaryBtnStyle(false)}>
             {hotState === 'loading' ? '拉取中…' : '刷新'}
@@ -3994,8 +4014,7 @@ function SignalsSection(): React.JSX.Element {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {hot.items.slice(0, 20).map((it, i) => (
-              <a key={it.webUrl || i} href={it.webUrl} target="_blank" rel="noreferrer"
-                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 0', borderTop: '1px solid var(--dsw-alias-border-l2)', fontSize: 12.5, textDecoration: 'none', color: 'var(--dsw-alias-label-primary)' }}>
+              <a key={it.webUrl || i} href={it.webUrl} target="_blank" rel="noreferrer" className={css.opsListRow}>
                 <span style={{ flex: 'none', width: 22, fontSize: 11, color: (it.rank ?? 99) <= 3 ? DANGER_COLOR : 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' }}>
                   {it.rank === null ? '—' : String(it.rank)}
                 </span>
@@ -4003,7 +4022,7 @@ function SignalsSection(): React.JSX.Element {
                 {it.hotValue !== null && <span style={{ flex: 'none', fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' }}>{formatHotValue(it.hotValue)}</span>}
                 <button type="button"
                   onClick={(e) => { e.preventDefault(); e.stopPropagation(); addPoolItem({ title: it.word, sourceType: 'hot', sourceRef: it.webUrl }) }}
-                  style={{ flex: 'none', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                  style={{ flex: 'none', border: 'none', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                   入池
                 </button>
               </a>
@@ -4012,8 +4031,8 @@ function SignalsSection(): React.JSX.Element {
         )}
       </section>
 
-      <section>
-        <h3 style={{ ...sectionTitleStyle, marginBottom: 10 }}>手动关注</h3>
+      <section className={css.opsCard}>
+        <h3 className={css.opsCardTitle}>手动关注</h3>
         <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
           <input value={watchUrl} onChange={(e) => { setWatchUrl(e.target.value) }} placeholder="作品/账号链接" style={inputStyle} />
           <input value={watchNote} onChange={(e) => { setWatchNote(e.target.value) }} placeholder="备注（可选）" style={{ ...inputStyle, maxWidth: 140 }} />
@@ -4028,13 +4047,13 @@ function SignalsSection(): React.JSX.Element {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {signals.watch.map(w => (
-              <div key={w.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 0', borderTop: '1px solid var(--dsw-alias-border-l2)', fontSize: 12.5 }}>
+              <div key={w.id} className={css.opsListRow}>
                 <a href={w.url} target="_blank" rel="noreferrer" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-primary)', textDecoration: 'none' }}>
                   {w.note !== '' ? w.note : w.url}
                 </a>
                 <span style={{ flex: 'none', fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>{agoText(w.at)}</span>
                 <button type="button" onClick={() => { addPoolItem({ title: w.note !== '' ? w.note : w.url, sourceType: 'watch', sourceRef: w.id }) }}
-                  style={{ flex: 'none', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                  style={{ flex: 'none', border: 'none', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                   入池
                 </button>
                 <button type="button" onClick={() => { setSignals(removeWatch(w.id)) }}
@@ -4047,8 +4066,8 @@ function SignalsSection(): React.JSX.Element {
         )}
       </section>
 
-      <section>
-        <h3 style={{ ...sectionTitleStyle, marginBottom: 10 }}>用户反馈</h3>
+      <section className={css.opsCard}>
+        <h3 className={css.opsCardTitle}>用户反馈</h3>
         <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
           <input value={feedbackText} onChange={(e) => { setFeedbackText(e.target.value) }} placeholder="评论/私信里的真实需求，随手记下来" style={inputStyle} />
           <button type="button" disabled={feedbackText.trim() === ''}
@@ -4062,11 +4081,11 @@ function SignalsSection(): React.JSX.Element {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {signals.feedback.map(f => (
-              <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 0', borderTop: '1px solid var(--dsw-alias-border-l2)', fontSize: 12.5 }}>
+              <div key={f.id} className={css.opsListRow}>
                 <span style={{ flex: 1, minWidth: 0, color: 'var(--dsw-alias-label-primary)' }}>{f.text}</span>
                 <span style={{ flex: 'none', fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>{agoText(f.at)}</span>
                 <button type="button" onClick={() => { addPoolItem({ title: f.text.slice(0, 60), sourceType: 'feedback', sourceRef: f.id, note: '用户反馈' }) }}
-                  style={{ flex: 'none', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                  style={{ flex: 'none', border: 'none', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                   入池
                 </button>
                 <button type="button" onClick={() => { setSignals(removeFeedback(f.id)) }}
@@ -4110,17 +4129,25 @@ function PoolSection(): React.JSX.Element {
   const pending = poolPendingCount(pool)
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <h3 style={{ ...sectionTitleStyle, margin: 0, flex: 1 }}>选题池{pending > 0 ? ` · ${String(pending)} 个候选` : ''}</h3>
-        <div style={{ display: 'flex', gap: 6 }}>
+    /* ⭐O210 按《一级页设计规范》改造选题池页：
+     *   ① 无边框：删行间 borderTop；状态胶囊/筛选按钮的 border 改灰底
+     *   ② 灰底圆角区分：整页包一张 .opsCard
+     *   ③ 行项 hover 浅灰：.opsListRow
+     * ⛔ 筛选（候选/已用/放弃/全部）是**功能性状态筛选**，规范里禁的是
+     *    「范围筛选 chips（全部账号/电商）」，此处按功能保留、只去边框。
+     * ⛔ 所有按钮的 onClick / 状态流转逻辑一行未动。 */
+    <div className={css.opsCard}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <h3 className={css.opsCardTitle} style={{ margin: 0, flex: 1 }}>选题池{pending > 0 ? ` · ${String(pending)} 个候选` : ''}</h3>
+        <div style={{ display: 'flex', gap: 4 }}>
           {(['候选', '已用', '放弃', '全部'] as const).map(k => (
             <button key={k} type="button" onClick={() => { setFilter(k) }}
               style={{
-                border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 999, padding: '3px 10px',
+                border: 'none', borderRadius: 999, padding: '3px 10px',
                 font: 'inherit', fontSize: 11.5, cursor: 'pointer',
-                background: filter === k ? 'var(--dsw-alias-interactive-bg-active)' : 'transparent',
+                background: filter === k ? 'rgba(127,127,127,0.16)' : 'transparent',
                 color: filter === k ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
+                fontWeight: filter === k ? 600 : 400,
               }}>
               {k}
             </button>
@@ -4136,10 +4163,10 @@ function PoolSection(): React.JSX.Element {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {shown.map(item => (
-            <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 0', borderTop: '1px solid var(--dsw-alias-border-l2)', fontSize: 12.5 }}>
+            <div key={item.id} className={css.opsListRow}>
               <span style={{
                 flex: 'none', fontSize: 10.5, padding: '1px 7px', borderRadius: 999,
-                border: '1px solid var(--dsw-alias-border-l2)',
+                background: 'rgba(127,127,127,0.12)',
                 color: item.status === '候选' ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
               }}>
                 {POOL_SOURCE_LABELS[item.sourceType]} · {item.status}
@@ -4162,19 +4189,19 @@ function PoolSection(): React.JSX.Element {
                 )}
                 {item.status !== '已用' && (
                   <button type="button" onClick={() => { setPool(setPoolStatus(item.id, '已用')) }}
-                    style={{ border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '3px 7px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                    style={{ border: 'none', borderRadius: 6, padding: '3px 7px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                     已用
                   </button>
                 )}
                 {item.status !== '放弃' && (
                   <button type="button" onClick={() => { setPool(setPoolStatus(item.id, '放弃')) }}
-                    style={{ border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '3px 7px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                    style={{ border: 'none', borderRadius: 6, padding: '3px 7px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                     放弃
                   </button>
                 )}
                 {item.status !== '候选' && (
                   <button type="button" onClick={() => { setPool(setPoolStatus(item.id, '候选')) }}
-                    style={{ border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '3px 7px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                    style={{ border: 'none', borderRadius: 6, padding: '3px 7px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                     恢复
                   </button>
                 )}
@@ -4255,17 +4282,22 @@ function ContentSection(): React.JSX.Element {
     }, 300)
   }
 
+  /* ⭐O210 按《一级页设计规范》改造内容页：
+   *   ① 无边框：删行间 borderTop；搜索框与按钮的 border 改灰底
+   *   ② 灰底圆角区分：整页包一张 .opsCard
+   *   ③ 行项 hover：.opsListRow（可展开项用独立 hover 区）
+   * ⛔ 搜索/展开/拆解/入池 逻辑一行未动。 */
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <h3 style={{ ...sectionTitleStyle, margin: 0, flex: 1 }}>文案库（{library.length}）</h3>
+    <div className={css.opsCard}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <h3 className={css.opsCardTitle} style={{ margin: 0, flex: 1 }}>文案库（{library.length}）</h3>
         <input
           value={query}
           onChange={(e) => { setQuery(e.target.value) }}
           placeholder="搜索文案内容"
           style={{
             width: 220, height: 30, padding: '0 10px', font: 'inherit', fontSize: 12,
-            border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, background: 'transparent',
+            border: 'none', borderRadius: 8, background: 'rgba(127,127,127,0.10)',
             color: 'var(--dsw-alias-label-primary)', outline: 'none',
           }}
         />
@@ -4281,7 +4313,7 @@ function ContentSection(): React.JSX.Element {
           {shown.map((entry) => {
             const open = expanded === entry.awemeId
             return (
-              <div key={entry.awemeId} style={{ borderTop: '1px solid var(--dsw-alias-border-l2)', padding: '9px 0' }}>
+              <div key={entry.awemeId} style={{ padding: '9px 0', borderTop: 'none' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
                   <button type="button" onClick={() => { setExpanded(open ? null : entry.awemeId) }}
                     style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', cursor: 'pointer', font: 'inherit', textAlign: 'left', color: 'var(--dsw-alias-label-primary)', padding: 0 }}>
@@ -4298,12 +4330,12 @@ function ContentSection(): React.JSX.Element {
                   </button>
                   <button type="button" disabled={analyzing !== null}
                     onClick={() => { analyzeStore(entry) }}
-                    style={{ flex: 'none', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                    style={{ flex: 'none', border: 'none', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                     {analyzing === entry.awemeId ? '入库中…' : '拆解入库'}
                   </button>
                   <button type="button"
                     onClick={() => { addPoolItem({ title: entry.desc.slice(0, 60) || '口播文案', sourceType: 'bench', sourceRef: entry.awemeId, note: `文案 · ${entry.benchNickname}` }) }}
-                    style={{ flex: 'none', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                    style={{ flex: 'none', border: 'none', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                     入池
                   </button>
                   <a href={entry.playUrl} target="_blank" rel="noreferrer"
@@ -4424,15 +4456,16 @@ function RetroSection(): React.JSX.Element {
 
   const inputStyleR: React.CSSProperties = {
     height: 30, padding: '0 10px', font: 'inherit', fontSize: 12,
-    border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, background: 'transparent',
+    border: 'none', borderRadius: 8, background: 'rgba(127,127,127,0.10)',
     color: 'var(--dsw-alias-label-primary)', outline: 'none',
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* 规范 §三：③ 无边框 ② 灰底圆角 → 三个分组各包一张 .opsCard */}
       {/* ── 发布证据链 + 复盘报告 ── */}
-      <section>
-        <h3 style={{ ...sectionTitleStyle, marginBottom: 10 }}>发布证据链（{records.length}）</h3>
+      <section className={css.opsCard}>
+        <h3 className={css.opsCardTitle} style={{ marginBottom: 10 }}>发布证据链（{records.length}）</h3>
         {records.length === 0 ? (
           <div style={rowDescStyle}>还没有发布记录。发布后（或下方补录）会按 T+1h/6h/24h/72h/168h 自动采快照。</div>
         ) : (
@@ -4442,7 +4475,7 @@ function RetroSection(): React.JSX.Element {
               const retro = retroOf(rec)
               const open = expanded === rec.id
               return (
-                <div key={rec.id} style={{ borderTop: '1px solid var(--dsw-alias-border-l2)', padding: '9px 0' }}>
+                <div key={rec.id} style={{ padding: '9px 0', borderTop: 'none' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
                     <button type="button" onClick={() => { setExpanded(open ? null : rec.id) }}
                       style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', cursor: 'pointer', font: 'inherit', textAlign: 'left', color: 'var(--dsw-alias-label-primary)', padding: 0 }}>
@@ -4474,14 +4507,14 @@ function RetroSection(): React.JSX.Element {
                         <span style={{ flex: 'none', display: 'flex', gap: 3 }}>
                           {PREDICT_TIERS.map(t => (
                             <button key={t} type="button" onClick={() => { void makePrediction(rec, t) }}
-                              style={{ border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                              style={{ border: 'none', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                               {t}
                             </button>
                           ))}
                         </span>
                       ) : (
                         <button type="button" onClick={() => { setPredicting(rec.id) }}
-                          style={{ flex: 'none', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                          style={{ flex: 'none', border: 'none', borderRadius: 6, padding: '1px 6px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                           录预测
                         </button>
                       )
@@ -4491,7 +4524,7 @@ function RetroSection(): React.JSX.Element {
                       {retro.heat !== null ? ` · ${retro.heat}` : ''}
                     </span>
                     <button type="button" onClick={() => { suggest(rec) }}
-                      style={{ flex: 'none', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                      style={{ flex: 'none', border: 'none', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                       生成建议
                     </button>
                   </div>
@@ -4516,8 +4549,8 @@ function RetroSection(): React.JSX.Element {
       </section>
 
       {/* ── 补录 ── */}
-      <section>
-        <h3 style={{ ...sectionTitleStyle, marginBottom: 10 }}>补录已发布内容</h3>
+      <section className={css.opsCard}>
+        <h3 className={css.opsCardTitle} style={{ marginBottom: 10 }}>补录已发布内容</h3>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <input value={addTitle} onChange={(e) => { setAddTitle(e.target.value) }} placeholder="标题" style={{ ...inputStyleR, flex: 2, minWidth: 0 }} />
           <select value={addProvider} onChange={(e) => { setAddProvider(e.target.value as ProviderId) }} style={{ ...inputStyleR, flex: 'none' }}>
@@ -4531,9 +4564,9 @@ function RetroSection(): React.JSX.Element {
       </section>
 
       {/* ── 经验库（规则建议审批链 11.11）── */}
-      <section>
+      <section className={css.opsCard}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-          <h3 style={{ ...sectionTitleStyle, margin: 0, flex: 1 }}>经验库（{rules.length}）</h3>
+          <h3 className={css.opsCardTitle} style={{ margin: 0, flex: 1 }}>经验库（{rules.length}）</h3>
           <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>
             {(() => {
               const stats = calibrationStats(records, r => baselineOf(r.provider))
@@ -4547,10 +4580,10 @@ function RetroSection(): React.JSX.Element {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {rules.map(r => (
-              <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2)', fontSize: 12.5 }}>
+              <div key={r.id} className={css.opsListRow}>
                 <span style={{
                   flex: 'none', fontSize: 10.5, padding: '1px 7px', borderRadius: 999,
-                  border: '1px solid var(--dsw-alias-border-l2)',
+                  background: 'rgba(127,127,127,0.12)',
                   color: r.status === '已验证' ? SUCCESS_COLOR : r.status === '待审' ? HOT_COLOR : 'var(--dsw-alias-label-tertiary)',
                 }}>
                   {r.status}
@@ -4565,7 +4598,7 @@ function RetroSection(): React.JSX.Element {
                   )}
                   {r.status !== '已失效' && (
                     <button type="button" onClick={() => { setRules(setRuleStatus(r.id, '已失效')) }}
-                      style={{ border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-secondary)' }}>
+                      style={{ border: 'none', borderRadius: 6, padding: '2px 7px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'var(--dsw-alias-label-secondary)' }}>
                       失效
                     </button>
                   )}
@@ -5232,15 +5265,18 @@ export function HeightLabOpsPage() {
               </div>
 
               {/* 二级分页栏（对标抖音数据中心：总览/作品/粉丝 + 我们的发布监控）。
-             * 视觉复用原生 libraryTabs（与资产空间同款下划线 tab）。 */}
-              <div className={css.libraryTabs} role="tablist" style={{ marginBottom: 20 }}>
+             * O210（1203）：原用 libraryTabs（下划线 tab）→ 换 opsSubTabs。
+             * 规范 §二.1「贴顶无分割线」+ §三.1「无边框」：下划线 tab 的容器
+             * border-bottom 与 ::after 指示器都违背规范。用独立新类而非改
+             * libraryTabs（那个跨包共享，资产空间/知识库在用）。 */}
+              <div className={css.opsSubTabs} role="tablist">
                 {DETAIL_TABS.map(name => (
                   <button
                     key={name}
                     type="button"
                     role="tab"
                     aria-selected={detailTab === name}
-                    className={clsx(css.libraryTab, detailTab === name && css.libraryTabActive)}
+                    className={clsx(css.opsSubTab, detailTab === name && css.opsSubTabActive)}
                     onClick={() => { setDetailTab(name) }}
                   >
                     {name}
@@ -5266,8 +5302,8 @@ export function HeightLabOpsPage() {
                 return (
                   <>
                     {detailTab === '数据概览' && [...groups.entries()].map(([group, items]) => (
-                      <section key={group} style={{ marginBottom: 28 }}>
-                        <h3 style={sectionTitleStyle}>{group}</h3>
+                      <section key={group} className={css.opsCard} style={{ marginBottom: 16 }}>
+                        <h3 className={css.opsCardTitle}>{group}</h3>
                         <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
                           {items.map(item => (
                             <div key={item.label} style={{ minWidth: 96 }}>
@@ -5292,8 +5328,8 @@ export function HeightLabOpsPage() {
                     ))}
                     {/* 作品表现分页（对标抖音数据中心·作品数据）。 */}
                     {detailTab === '作品表现' && (snap.works?.length ?? 0) > 0 && (
-                      <section style={{ marginBottom: 28 }}>
-                        <h3 style={sectionTitleStyle}>近期作品表现</h3>
+                      <section className={css.opsCard} style={{ marginBottom: 20 }}>
+                        <h3 className={css.opsCardTitle}>近期作品表现</h3>
                         <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: 10 }}>
                           近 7 天有数据的作品 · 按播放量排序
                         </div>
@@ -5307,7 +5343,8 @@ export function HeightLabOpsPage() {
                                 style={{
                                   display: 'flex', alignItems: 'center', gap: 12,
                                   padding: '10px 12px',
-                                  border: '1px solid var(--dsw-alias-border-l2)',
+                                  border: 'none',
+                                  background: 'rgba(127,127,127,0.07)',
                                   borderRadius: 10,
                                 }}
                               >
@@ -5414,8 +5451,8 @@ export function HeightLabOpsPage() {
                             lineHeight: '20px',
                             padding: '0 8px',
                             borderRadius: 6,
-                            border: '1px solid var(--dsw-alias-border-l2)',
-                            background: 'transparent',
+                            border: 'none',
+                            background: 'rgba(127,127,127,0.12)',
                             color: 'var(--dsw-alias-label-secondary)',
                             cursor: states[detailDef.id]?.busy === true ? 'default' : 'pointer',
                             opacity: states[detailDef.id]?.busy === true ? 0.6 : 1,
