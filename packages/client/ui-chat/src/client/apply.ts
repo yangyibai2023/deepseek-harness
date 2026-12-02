@@ -173,12 +173,20 @@ export function apply(ctx: Context): void {
   // 客户端启动只执行一次，监听器随页面生命周期存活。优先走原生媒体标签
   // （heightlab-media-tab 插件，无 iframe/无黑底），其次 Browser 标签，都无则新窗口。
   window.addEventListener('hl:sidebar-open-url', (event: Event) => {
-    const detail = (event as CustomEvent).detail as { url?: unknown; name?: unknown } | undefined
+    const detail = (event as CustomEvent).detail as { url?: unknown; name?: unknown; kind?: unknown } | undefined
     const url = detail?.url
     const name = typeof detail?.name === 'string' && detail.name !== '' ? detail.name : '媒体'
+    /* O213（2026-12-03 用户实测「对话中的视频点击在右侧边栏打开但是显示不支持
+     * 预览」）：调用方知道这是视频/图片/音频时显式带上 kind，media-tab 据此
+     * 选元素。此前只靠文件名后缀猜，而本地媒体地址是
+     * `/hl/local-media?path=…`（路径无扩展名）→ 视频被判成 <img> = 破图。
+     * kind 只是提示，缺失时 media-tab 会退回后缀/嗅探判型。 */
+    const kind = typeof detail?.kind === 'string'
+      && ['image', 'video', 'audio'].includes(detail.kind) ? detail.kind : ''
     if (typeof url !== 'string' || url === '') return
     if (ctx.get('sidebarRightTabs')?.get('heightlab-media') !== undefined) {
-      ctx.sidebarRight.openResource(`dsh-resource://heightlab-media/m?src=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}`)
+      const kindPart = kind === '' ? '' : `&kind=${encodeURIComponent(kind)}`
+      ctx.sidebarRight.openResource(`dsh-resource://heightlab-media/m?src=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}${kindPart}`)
       return
     }
     if (ctx.get('sidebarRightTabs')?.get('browser') !== undefined) {

@@ -269,6 +269,34 @@ export function ConversationContent(props: ConversationContentProps) {
        *   即使那一段恰好不可滚，也绝不该驱动中间栈折叠。
        * 「接管」只保留给真正的空白背景，语义回到 O144 的初衷。 */
       if (event.target instanceof Element && event.target.closest('[data-hl-sidebar-left]') !== null) return
+      /* ── O213 第二层（用户原话「全页面滑动都生效」）：
+       * 覆盖层页面（运营面板/资产空间/共享协作…）里有**冻结行**：
+       * chips 分类行 + 工具栏行是滚动区的**兄弟**节点（不是祖先），
+       * 鼠标停在这两行上时往上找不到可滚祖先 → 会被下面逻辑当空白背景劫持
+       * （实测 preventDefault=true、页面 scrollTop 恒 0）。
+       * 正解：目标处在覆盖层页面内时，让**该页自己的滚动容器**接管，
+       * 把 deltaY 交过去后立即 return（永不碰中间栈）。
+       * 这样「整页任意位置滑动」都生效，用户不需要对准缝隙。
+       * ⚠️ 只做一次（在祖先遍历之前），不要放进循环里。 */
+      if (event.target instanceof Element) {
+        const pageRoot = event.target.closest('[data-hl-hub="1"], [class*="hubOverlay"], [data-hl-spaces-page]')
+        if (pageRoot !== null) {
+          for (const cand of pageRoot.querySelectorAll('*')) {
+            if (!(cand instanceof HTMLElement)) continue
+            const ccs = getComputedStyle(cand)
+            if ((ccs.overflowY !== 'auto' && ccs.overflowY !== 'scroll') || cand.scrollHeight <= cand.clientHeight) continue
+            /* 跳过「点进去就是想滚它自己」的独立小滚动区（下拉/代码块/输入框）：
+             * 目标本身在该候选内部时保持原生。 */
+            if (cand.contains(event.target)) return
+            const atTop = cand.scrollTop <= 0
+            const atBottom = cand.scrollTop + cand.clientHeight >= cand.scrollHeight - 1
+            if ((event.deltaY < 0 && atTop) || (event.deltaY > 0 && atBottom)) return
+            cand.scrollTop += event.deltaY
+            event.preventDefault()
+            return
+          }
+        }
+      }
       if (event.target instanceof Node) {
         let node: HTMLElement | null = event.target instanceof HTMLElement
           ? event.target
@@ -276,6 +304,23 @@ export function ConversationContent(props: ConversationContentProps) {
         while (node !== null && node !== document.body) {
           const cs = getComputedStyle(node)
           if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return
+          /* ── O213（2026-12-03 用户实测「资产空间滑动只能从素材缝隙，应该全页面
+           * 都能滑」的另一半根因）：
+           * 上面的判据只认「可滚祖先」，于是**内容溢出但 overflow:hidden 的祖先
+           * 被当成「无处可滚」** → 落到本函数最后的 `el.scrollTop += deltaY`，
+           * 把滚轮抢去驱动中间栈，而不是让页面自己的滚动容器滚。
+           *
+           * 实测：资产空间工具栏按钮上滚 → `preventDefault=true` 且
+           * libraryScroll.scrollTop 保持 0（滚轮被抢走）。
+           *
+           * 修法：祖先 overflowY 为 hidden/clip **且内容确实溢出**时，视为
+           * 「这里的滚轮应该交给下游自己去处理」→ 不接管（直接 return）。
+           * 注意必须带 `scrollHeight > clientHeight` 条件：内容不溢出的 hidden
+           * 祖先（大量纯布局容器）仍然允许接管，否则空白区就滑不动了。 */
+          if (
+            (cs.overflowY === 'hidden' || cs.overflowY === 'clip')
+            && node.scrollHeight > node.clientHeight
+          ) return
           if (node === el) break
           node = node.parentElement
         }

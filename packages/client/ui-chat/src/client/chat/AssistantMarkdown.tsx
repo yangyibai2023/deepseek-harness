@@ -107,10 +107,14 @@ function mediaDisplayName(ref: string): string {
 
 /** HeightLab：请求右侧边栏媒体标签预览（apply 层桥接 sidebarRight.openResource，
  * heightlab-media-tab 插件原生渲染）。name 用于标签标题。 */
-function openInSidebarPreview(playable: string, name?: string): void {
+function openInSidebarPreview(playable: string, name?: string, kind?: 'image' | 'video' | 'audio'): void {
   const absolute = new URL(playable, document.baseURI).href
+  /* O213（2026-12-03 用户实测「视频点开右栏显示不支持预览」）：把「我确定这是
+   * 视频/图片」的信息一并传下去。此前只给 URL+文件名，右栏插件只能靠后缀猜；
+   * 而本地媒体地址是 `/hl/local-media?path=…`（URL 路径无后缀）→ 猜成图片
+   * → `<img src="...mp4">` → 破图 = 用户看到的「不支持预览」。 */
   window.dispatchEvent(new CustomEvent('hl:sidebar-open-url', {
-    detail: { url: absolute, name: name ?? '' },
+    detail: { url: absolute, name: name ?? '', ...(kind !== undefined ? { kind } : {}) },
   }))
 }
 
@@ -212,7 +216,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
     if (path === undefined) return
     event.preventDefault()
     event.stopPropagation()
-    openInSidebarPreview(heightlabMediaUrl(path, cwdRef.current) ?? src, mediaDisplayName(path))
+    openInSidebarPreview(heightlabMediaUrl(path, cwdRef.current) ?? src, mediaDisplayName(path), 'image')
   }
   const last = blocks.length - 1
   // Tool-call heads render as tool rows in the chat view's grouping pass, so
@@ -315,7 +319,7 @@ function extractVideoUrl(text: string): { url: string; markdown?: string } | nul
   // /Users/…/.heightlab/...mp4 或 Windows 盘符）与**无扩展名直链**（metaso 等带
   // 签名 query 的播放地址）——此前两者都不被识别 → video 标签 src 无效 → 黑框。
   // ① 裸本地路径（绝对路径以视频扩展名结尾）
-  const localPath = /(?:^|[\s("'<>])(\/[A-Za-z0-9._\-/~]+\.(?:mp4|webm|mov))(?=[\s"'<>)]|$)/i.exec(text)
+  const localPath = /(?:^|[\s("'<>])(\/[-a-z0-9._~/]+\.(?:mp4|webm|mov))(?=[\s"'<>)]|$)/i.exec(text)
   if (localPath !== null && localPath[1] !== undefined) {
     return { url: localPath[1] }
   }
@@ -377,12 +381,12 @@ function VideoEmbed({ url, downloadUrl, workspace }: {
         onClick={(event) => {
           event.preventDefault()
           pauseAllVideos()
-          openInSidebarPreview(url, mediaDisplayName(downloadUrl))
+          openInSidebarPreview(url, mediaDisplayName(downloadUrl), 'video')
         }}
       />
       <div className={css.videoActions}>
         <button type="button" className={css.videoAction} title="在侧栏播放"
-          onClick={() => { pauseAllVideos(); openInSidebarPreview(url, mediaDisplayName(downloadUrl)) }}>
+          onClick={() => { pauseAllVideos(); openInSidebarPreview(url, mediaDisplayName(downloadUrl), 'video') }}>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
             <rect x="1.5" y="2.5" width="9" height="11" rx="1.2" stroke="currentColor" strokeWidth="1.2" />
             <path d="M13 5.5v5M15 6.5v3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />

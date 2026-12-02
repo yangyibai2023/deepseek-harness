@@ -92,8 +92,29 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 180px;
-  overflow-y: auto;
+  /* ── O213（2026-12-03 用户实测「有表格的地方就无法滑动」）─────────────
+   *
+   * 原：`max-height: 180px; overflow-y: auto;`
+   * 症状：鼠标停在任务卡片的步骤列表上滚轮 → 自己滚不动（列表常常不足
+   * 180px 高），页面也滚不动 → 整片区域像「被冻住」。用户语言即「有表格
+   * 的地方无法滑动」（步骤表在视觉上就是一张表）。
+   *
+   * 实测定位（Playwright 真实滚轮 + 全阶段探针）：
+   *   · 命中 target = SPAN.eamVSG_stepTitle，五层监听器（win/document/list
+   *     capture+bubble）**全部 defaultPrevented=false** —— 没有任何 JS 拦，
+   *     是**浏览器原生的嵌套滚动吸收**；
+   *   · 该容器 computed `overscroll-behavior: none` → 到边界也不传给祖先，
+   *     滚动链彻底断在这里；
+   *   · 对照实验：把本容器的 overflow 改 visible 后，同一位置滚轮
+   *     立刻把页面从 scrollTop 1000 → 1400 ✓
+   *
+   * 正解：**取消内层独立滚动**，让整页一起滚（这正是用户要的
+   *   「全页面滑动都生效」）。任务列表通常只有几条，180px 内部滚动
+   *   本身也是「要用户对准小窗口才能滚」的坏体验。
+   *
+   * ⛔ 不要再加回 max-height + overflow-y:auto 的组合；
+   *   若将来必须限高，请同时给 `overscroll-behavior: auto` 让滚动链能传出去。 */
+  overflow: visible;
 }
 
 .item {

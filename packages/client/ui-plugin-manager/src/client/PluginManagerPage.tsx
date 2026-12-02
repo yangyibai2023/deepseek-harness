@@ -1591,13 +1591,16 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
        * 本页是原生插件 panel、不在 HubPage 内 → 实测 tab 行 top=0，比运营面板
        * 高了整整 28px。这里补同样的 28px 透明拖拽区，把基线拉回一致。
        *
-       * ⚠️ 两个必须一起考虑的容器特性（我第一次漏了第二条，实测变成 72px）：
-       *   ① `.page` 是 `flex column` + `gap: 32px` → 拖拽条与 tab 行之间会被
-       *      撑出 32px，不是 0。所以给拖拽条补 `marginBottom: -32` 抵消 gap。
-       *   ② `.pageTabs` 是 `position: sticky`，⛔ 不能用它的 padding-top 凑高度
-       *      （吸顶后 padding 还在，滚动时露出一条空白）。
-       * 实测目标：首 tab top = 40px（= 28 拖拽条 + 12 tab 行 padding），与运营面板逐像素一致。 */}
-      <div data-tauri-drag-region="deep" style={{ height: 28, flex: 'none', marginBottom: -32 }} aria-hidden="true" />
+       * O213（2026-12-03 用户追加「所有页面的分页都上移，与左侧边栏折叠按钮
+       * 在一个水平线」）：拖拽条从**占布局**改成 **position:absolute**——
+       * height 28 保持可拖，但不再挤压分页行，分页因此能上移到折叠按钮水平线。
+       * ⛔ 之前靠 `marginBottom: -32` 抵消 `.page` 的 `gap: 32px`，那套随
+       *   绝对定位一并作废（绝对定位不参与 flex gap）。 */}
+      <div
+        data-tauri-drag-region="deep"
+        aria-hidden="true"
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 28, zIndex: 1 }}
+      />
       {/* HeightLab（2026-10-17）：插件·技能合并页顶部标签。技能标签渲染
           plugins.page.skills 槽位 occupant（ui-conversation 的技能中心整页）。 */}
       {/* O44（2026-11-09 用户拍板）：页签顺序=专家|技能|连接（一级同名）。 */}

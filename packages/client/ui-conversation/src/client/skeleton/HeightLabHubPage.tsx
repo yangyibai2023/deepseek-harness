@@ -279,6 +279,9 @@ const hubRootStyle: CSSProperties = {
   flexDirection: 'column',
   background: 'var(--dsw-alias-surface-primary, #fff)',
   overflow: 'hidden',
+  /* O213：拖拽条改为 position:absolute（不再占布局高度，让分页上移到
+   * 与左侧栏折叠按钮同一水平线）——它需要本容器做定位基准。 */
+  position: 'relative',
 }
 
 /* 原生 .page：gap 32 / padding `0 clamp(24px,4vw,48px) 48px`（**响应式**内距，
@@ -958,9 +961,35 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
        * 保留一条 **28px 透明拖拽条**：Tauri 窗口拖拽依赖 data-tauri-drag-region
        * 元素，tab 行（素材/形象与声音/知识库、运营面板）自带拖拽区，但
        * 「更多能力」「创意灵感」等无 tab 页去掉 header 后整个顶部就没有
-       * 拖拽落点了——视觉不可见，不违背「去掉标题」。 */}
+       * 拖拽落点了——视觉不可见，不违背「去掉标题」。
+       *
+       * O213（2026-12-03 用户令「所有页面的分页都上移，与左侧边栏折叠按钮在
+       * 一个水平线，就能够为页面留出更多高度空间」）：
+       *   折叠按钮实测 centerY=22px；分页首 tab 原来是 centerY=57px（差 35px）。
+       *   ⛔ 不能简单把拖拽条高度改成 0（那样就没拖拽落点了），也不能只减
+       *   padding（28px 拖拽条还占着）。
+       *   正解：拖拽条改 **绝对定位**（height 28 保持可拖，但**不占布局高度**），
+       *   分页行再吃掉自己的 padding-top → tab 上移到与折叠按钮同一水平线。
+       *   `position: relative` 的祖先是 hubRootStyle（flex column），拖拽条绝对定位
+       *   会覆盖在内容上方 28px 区域——那里正好是各页 tabs 行/首个标题的留白，
+       *   视觉上不可见（透明），点击落到 tabs 时由 tabs 自己的 data-tauri-drag-region
+       *   与按钮原生行为接管。 */}
       {page === 'film-studio' ? null : (
-        <div data-tauri-drag-region="deep" style={{ height: 28, flex: 'none' }} aria-hidden="true" />
+        <div
+          data-tauri-drag-region="deep"
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 28,
+            zIndex: 1,
+            /* ⛔ 不加 pointer-events:none —— 那会让拖拽条失去拖拽能力。
+             * 拖拽条本身在 Tauri 里只在空白处生效，有按钮/输入框的地方
+             * 子元素会先拿到事件（原生行为）。 */
+          }}
+        />
       )}
       {page === 'video-studio' ? (
         <div style={hubPageStyle}>

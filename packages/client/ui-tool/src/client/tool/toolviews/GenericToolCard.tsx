@@ -61,7 +61,6 @@ export function GenericToolCard({ toolName, block, cwd, home, openFile, inspect,
     }
     window.setTimeout(() => { setDownloadState(null) }, 6000)
   }
-  // oxlint-disable-next-line typescript/no-unsafe-assignment, typescript/no-unsafe-call -- react-dom 类型未解析（宿主提供同一实例）
   const overlay = viewer === null ? null : createPortal(
     <div
       style={{
@@ -330,11 +329,13 @@ async function openInSystemApp(url: string): Promise<void> {
   }).catch(() => undefined)
 }
 
-/** 请求右侧边栏媒体标签预览（与 ui-chat AssistantMarkdown 同一全局事件桥）。 */
-function openInSidebarPreview(playable: string, name: string): void {
+/** 请求右侧边栏媒体标签预览（与 ui-chat AssistantMarkdown 同一全局事件桥）。
+ * O213（2026-12-03）：带 kind 提示——右栏插件靠它选 <video>/<img>/<audio>，
+ * 不能只靠后缀猜（本地媒体地址 /hl/local-media?path=… 路径无后缀）。 */
+function openInSidebarPreview(playable: string, name: string, kind?: 'image' | 'video' | 'audio'): void {
   document.querySelectorAll('video').forEach((v) => { try { v.pause() } catch { /* 已停止 */ } })
   window.dispatchEvent(new CustomEvent('hl:sidebar-open-url', {
-    detail: { url: new URL(playable, document.baseURI).href, name },
+    detail: { url: new URL(playable, document.baseURI).href, name, ...(kind !== undefined ? { kind } : {}) },
   }))
 }
 
@@ -361,7 +362,7 @@ function DeliverableRow({ item, workspace, onPreviewImage }: {
       : item.kind === 'image' ? '查看' : '打开'
   const openAction = (): void => {
     if (item.kind === 'image') { onPreviewImage(); return }
-    if (isMedia) { openInSidebarPreview(item.url, item.name); return }
+    if (isMedia) { openInSidebarPreview(item.url, item.name, item.kind === 'video' ? 'video' : 'audio'); return }
     void openInSystemApp(item.url)
   }
   return (

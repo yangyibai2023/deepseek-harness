@@ -486,7 +486,35 @@ export function HeightLabMaterialPanel() {
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div className={css.libraryBody}>
-        <div className={css.libraryRight}>
+        {/* O213（2026-12-03 用户实测「资产空间现在滑动只能从各个素材的缝隙，
+         * 正确的应该是全页面滑动都生效」）：
+         *
+         * chips 分类行与工具栏行是 `.libraryScroll` 的**兄弟节点**（冻结在顶部
+         * 不参与滚动），鼠标停在它们身上时：
+         *   · 往上找不到「可滚祖先」→ 浏览器原生不会滚；
+         *   · 对话页的 window wheel 接管只在 hero 态注册（hub 打开时底层是
+         *     `data-phase="active"`）→ 也没有 JS 兜底。
+         * 结果就是「只有素材卡片之间的缝隙能滚」。
+         *
+         * 修法：在本列容器上做一次滚轮转发——落在本列内、但不在滚动区
+         * （及其子元素）上的滚轮，一律转成 `.libraryScroll` 的 scrollTop。
+         * 用 React onWheel（合成事件冒泡到本列），不需要全局监听。 */}
+        <div
+          className={css.libraryRight}
+          onWheel={(event) => {
+            const scroller = gridScrollRef.current
+            if (scroller === null) return
+            const target = event.target
+            /* 已经在滚动区内 → 原生自滚，不重复处理 */
+            if (target instanceof Node && scroller.contains(target)) return
+            /* 带修饰键（缩放/横向）交给原生 */
+            if (event.ctrlKey || event.metaKey || event.altKey) return
+            const atTop = scroller.scrollTop <= 0
+            const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
+            if ((event.deltaY < 0 && atTop) || (event.deltaY > 0 && atBottom)) return
+            scroller.scrollTop += event.deltaY
+          }}
+        >
           <div className={css.libraryChips} role="tablist" aria-label="素材分类">
             {CATEGORIES.map(name => (
               <button
