@@ -51,11 +51,67 @@
  *   §三.2 灰底圆角 → 非选中态用 hover 灰底表达可点
  *
  * 原来这里是「描边胶囊 + 深底白字选中」，与全站一级页 tab 语言不一致。 */
+/* O216（用户：「5. 整页内容往上移动，现在离顶部太远了」）：
+ * 原 padding-top 6 + 上方 header 块 ~50px → 页签离顶部太远。
+ * header 已删（用户要求去标题），这里 padding 收到 4px 与运营面板同口径。 */
 .skillHubTabs {
   display: flex;
   align-items: center;
   gap: 24px;
-  padding: 6px 28px 20px;
+  padding: 4px 28px 20px;
+}
+
+/* O216：原「创建技能」页签 → 右侧按钮（与页签同一行，靠右）。 */
+.skillHubCreateButton {
+  margin-left: auto;
+  border: none;
+  background: rgba(127, 127, 127, 0.09);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.skillHubCreateButton:hover {
+  background: rgba(127, 127, 127, 0.15);
+}
+
+/* O216：卡片图标可点（换头像）。无边框、无背景——只有 hover 提示可点。 */
+.skillHubIconBtn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.skillHubIconBtn:hover {
+  outline: 2px solid rgba(127, 127, 127, 0.22);
+}
+
+/* O216：卡片内的「改名」小按钮。 */
+.skillHubMiniBtn {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-size: 11.5px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.skillHubMiniBtn:hover {
+  background: rgba(127, 127, 127, 0.12);
+  color: var(--dsw-alias-label-primary);
 }
 
 .skillHubTabButton {
@@ -83,7 +139,8 @@
 .skillHubBody {
   flex: 1;
   overflow-y: auto;
-  padding: 18px 28px;
+  /* O216：tabs 已给 20px 下边距 —— body 上边距收到 0，整页再上移一截。 */
+  padding: 0 28px 18px;
 }
 
 .skillHubColumns {

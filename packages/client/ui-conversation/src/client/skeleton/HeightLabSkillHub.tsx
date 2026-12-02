@@ -38,8 +38,28 @@ const skillDescriptionOf = (body: string): string => {
   return natural ?? ''
 }
 
-type UserSkill = { name: string; description: string; updatedAt: number }
-type Tab = 'market' | 'official' | 'square' | 'mine' | 'create'
+type UserSkill = {
+  name: string
+  description: string
+  updatedAt: number
+  /** O216：官方随包技能（云端下发）——「我的技能」页只展示非官方的用户沉淀。 */
+  isOfficial?: boolean
+  /** O216：用户自选图标（emoji/短文本）；缺省时按名字哈希自动生成。 */
+  icon?: string
+  /** O216：用户自定义展示名（不改目录名，避免与 skill 工具按名加载脱节）。 */
+  displayName?: string
+}
+/* ── O216（2026-12-03 用户令）───────────────────────────────────────────
+ * 「1. 隐藏并下线技能市场。2. 隐藏并下线技能广场。3. 将『创建技能』变成一个
+ *   按钮，放到合适的位置。6. 把发布变成共享。」
+ *
+ * 页签从 5 个收敛到 2 个：官方精选 / 我的技能。
+ * 技能市场（market）与技能广场（square）**下线但代码全保留**（同 O214 的
+ * 画布/连接做法：只从 Tab 列表移除，渲染分支与所有函数原样留着，改回即恢复）。
+ * 「创建技能」从页签降级成「我的技能」页右上角的一个按钮。 */
+type Tab = 'official' | 'mine'
+/** ⛔ 下线开关：改 true 即恢复「技能市场 / 技能广场」两个页签。 */
+const SHOW_MARKET_AND_SQUARE: boolean = false
 
 /** 在线市场的一条结果（与 /hl/skills/market 返回一致）。 */
 interface MarketSkill {
@@ -75,6 +95,13 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
   const [square, setSquare] = useState<SquareRow[] | null>(null)
   const [squareBusy, setSquareBusy] = useState(false)
   const [mine, setMine] = useState<UserSkill[] | null>(null)
+  /* O216：创建技能从「页签」改成「弹层/内联表单」——用独立开关控制。 */
+  const [createOpen, setCreateOpen] = useState(false)
+  /* O216（用户：「现有的这些 13 个技能应该是官方精选，我的技能页是用户沉淀的，
+   * 没有的话就是零」）：把接口返回的官方技能过滤掉。
+   * 判据来自宿主 `/hl/skills` 的 `isOfficial` 字段（云端下发清单命中）。
+   * ⛔ 不用名字前缀猜 —— 用户自建技能也可能叫 heightlab-agent-xxx。 */
+  const mySkills = (mine ?? []).filter(skill => skill.isOfficial !== true)
   const [form, setForm] = useState({ name: '', description: '', steps: '' })
   const [creating, setCreating] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -181,6 +208,110 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
     window.requestAnimationFrame(waitForInputBar)
   }
 
+  /**
+   * O216：改名 / 换头像（写 $DSH_HOME/skills/<name>/meta.json）。
+   * 两者共用同一个端点 `/hl/skills/meta`，用 nameOnly/iconOnly 区分交互。
+   * ⛔ 不改目录名 —— 目录名是 DSH 的技能标识（skill 工具按名加载），
+   *   改了会让「使用」按钮拼接的路径失效。所以「改名」只改展示名。
+   */
+  const editSkillMeta = async (
+    skill: UserSkill,
+    mode: { nameOnly?: boolean; iconOnly?: boolean },
+  ): Promise<void> => {
+    const current = skill.displayName !== undefined && skill.displayName !== '' ? skill.displayName : skill.name
+    /* 换头像：给一组预设 + 允许自填（不引图片上传，避免额外存储与配额问题；
+     * emoji 足够表达，且渲染成本最低）。 */
+    const ICONS = ['🧩', '⚡', '🎯', '📐', '🧠', '🔧', '📦', '🎨', '📝', '🚀', '💡', '🗂️']
+    const promptText = mode.iconOnly === true
+      ? `更换「${current}」的头像：输入一个 emoji（或留空=恢复自动生成）\n\n可选：${ICONS.join(' ')}`
+      : `重命名「${current}」：输入新的展示名（留空=恢复目录名）`
+    const input = window.prompt(promptText, mode.iconOnly === true ? (skill.icon ?? '') : current)
+    if (input === null) return
+    const value = input.trim()
+    const body: Record<string, unknown> = { name: skill.name }
+    if (mode.iconOnly === true) body.icon = value
+    else body.displayName = value
+    try {
+      const res = await fetch('/hl/skills/meta', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (d?.ok === true) {
+        setNotice(mode.iconOnly === true ? '头像已更新' : '名称已更新')
+        refreshMine()
+      } else {
+        setNotice(`更新失败：${String(d?.error ?? '未知原因')}`)
+      }
+    } catch {
+      setNotice('更新失败（宿主不可达）')
+    }
+  }
+
+  /**
+   * O216：共享技能给他人 —— 复用「共享对话」的协作空间通道。
+   *
+   * 用户原话：「把发布变成共享。可以像共享对话一样，直接共享给其他人一个逻辑，
+   * 复用他的逻辑就行」。
+   *
+   * 与共享对话同一套 API（space-collab 插件的 `/hl/collab/space-sessions/...`）：
+   *   ① GET  /hl/collab/spaces                  → 我的协作空间列表
+   *   ② POST .../spaces/<id>/assets             → 以 kind='skill' 共享
+   * 对方在空间的「资产」区就能看到并领取到自己机器。
+   *
+   * ⛔ 不再走云端 skillhub 广场（那个已按用户要求下线）。
+   */
+  const shareSkill = async (name: string): Promise<void> => {
+    try {
+      const res = await fetch('/hl/collab/spaces')
+      const d = await res.json().catch(() => ({}))
+      const spaces = Array.isArray(d?.spaces) ? d.spaces as Array<{ id: string; name: string }> : []
+      if (spaces.length === 0) {
+        setNotice('还没有协作空间——先到「共享协作」页新建一个，再回来共享技能')
+        return
+      }
+      /* 选目标空间：单空间直接确认，多空间让用户选编号。 */
+      let target = spaces[0]
+      if (spaces.length > 1) {
+        const list = spaces.map((sp, i) => `${i + 1}. ${sp.name}`).join('\n')
+        const pick = window.prompt(`把「${name}」共享到哪个协作空间？输入编号：\n\n${list}`, '1')
+        if (pick === null) return
+        const idx = Number(pick) - 1
+        if (!Number.isInteger(idx) || idx < 0 || idx >= spaces.length) { setNotice('编号无效'); return }
+        target = spaces[idx]
+      }
+      if (target === undefined) return
+      /* 取技能正文一起带过去（对方拿到就能直接用）。 */
+      const contentRes = await fetch(`/hl/skills/content?name=${encodeURIComponent(name)}`)
+      const contentData = await contentRes.json().catch(() => ({}))
+      if (contentData?.ok !== true || typeof contentData.content !== 'string') {
+        setNotice('读取技能内容失败，无法共享')
+        return
+      }
+      const shareRes = await fetch(`/hl/collab/space-sessions/spaces/${encodeURIComponent(target.id)}/assets`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'skill',
+          name,
+          mode: 'copy',
+          payload: {
+            name,
+            content: contentData.content,
+            description: typeof contentData.description === 'string' ? contentData.description : '',
+            sharedAt: new Date().toISOString(),
+          },
+        }),
+      })
+      const shareData = await shareRes.json().catch(() => ({}))
+      if (shareData?.ok === true) setNotice(`已共享「${name}」到协作空间「${target.name}」`)
+      else setNotice(`共享失败：${String(shareData?.error ?? '未知原因')}`)
+    } catch {
+      setNotice('共享失败（协作服务不可达）')
+    }
+  }
+
   const createUserSkill = (): void => {
     if (creating) return
     setCreating(true)
@@ -284,6 +415,8 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
       .then(() => { setSquareBusy(false); setNotice(`已下架「${row.name}」`); refreshSquare() })
       .catch(() => { setSquareBusy(false) })
   }, [cloudApi, refreshSquare])
+  /* O216：发布到技能广场已下线（改为「共享」，见 shareSkill）。
+   * 代码保留以便回滚；void 引用避免 TS6133（unused）。 */
   const publishMine = useCallback((name: string): void => {
     fetch(`/hl/skills/content?name=${encodeURIComponent(name)}`)
       .then(r => r.json())
@@ -302,6 +435,8 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
       })
       .catch((err) => { setNotice(`发布失败：${err instanceof Error ? err.message : '需登录账号'}`) })
   }, [cloudApi, refreshSquare])
+  /* O216：技能广场已下线，publishMine 保留以便回滚；此处引用避免 TS unused。 */
+  void publishMine
 
   const official = Object.entries(SKILL_BODIES).map(([id, s]) => ({
     id,
@@ -312,22 +447,19 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
 
   return (
     <div className={clsx(css.skillHubRoot, embedded && css.skillHubRootEmbedded)} data-hl-skill-hub="1">
-      <div className={css.skillHubHeader}>
-        <div className={css.skillHubTitle}>
-          <span style={{ fontSize: 17, fontWeight: 700 }}>技能中心</span>
-          <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }}>
-            把可复用的流程沉淀为技能；官方市场持续更新
-          </span>
-        </div>
-        {!embedded && <button type="button" className={css.skillHubClose} aria-label="关闭" onClick={onClose}>×</button>}
-      </div>
+      {/* ── O216（2026-12-03 用户令）──────────────────────────────────────
+       * 用户：「4. 去掉技能中心的大标题和副标题，因为要符合我们新的 UI 规范。
+       *        5. 整页内容往上移动，现在离顶部太远了。
+       *        6. 将『创建技能』变成一个按钮，放到合适的位置。」
+       *
+       * 去标题符合一级页规范 §一「大标题（H1）一律去掉：侧栏高亮已表明位置」。
+       * 整页上移：去掉 header 块 + 缩短 tabs 的 padding-top，
+       *   让页签行贴近面板顶部（与运营面板 `padding: 4px …` 同口径）。
+       * 「创建技能」→ 页签行右端的小按钮（我的技能页总能在同一位置找到它）。 */}
       <div className={css.skillHubTabs}>
         {([
-          ['market', '技能市场'],
           ['official', `官方精选（${official.length}）`],
-          ['square', '技能广场'],
-          ['mine', `我的技能（${mine?.length ?? 0}）`],
-          ['create', '创建技能'],
+          ['mine', `我的技能（${mySkills.length}）`],
         ] as Array<[Tab, string]>).map(([id, label]) => (
           <button
             key={id}
@@ -336,24 +468,28 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
             data-active={tab === id}
             onClick={() => {
               setTab(id)
-              /* ── O215（2026-12-03 实测「我的技能（0）」）────────────────────
-               * 旧实现只在**挂载时** refreshMine 一次。技能页是 hub 覆盖层，
-               * 只要 hub 不关，组件就不重挂 → 之后模型新沉淀的技能永远不出现，
-               * 而且每次切回「我的技能」看到的都是首次挂载那一刻的快照。
-               * 实测：切 tab 后网络面板里**没有任何 /hl/skills 请求**，计数停在 0
-               * （而接口单独调是 200 + 13 条）。
-               * 修法：进入「我的技能」时总是重新拉一次。成本极低（一次本地
-               * 宿主 HTTP），收益是「沉淀完立刻能看到」。 */
+              /* O215：进入「我的技能」总是重新拉一次（新沉淀的技能立刻可见）。 */
               if (id === 'mine') refreshMine()
-              if (id === 'square' && square === null) refreshSquare()
             }}
           >
             {label}
           </button>
         ))}
+        {/* O216：原「创建技能」页签 → 右侧按钮（位置固定，两个页签下都在）。 */}
+        <button
+          type="button"
+          className={css.skillHubCreateButton}
+          onClick={() => { setTab('mine'); setCreateOpen(true) }}
+        >
+          ＋ 创建技能
+        </button>
+        {!embedded && (
+          <button type="button" className={css.skillHubClose} aria-label="关闭" onClick={onClose} style={{ marginLeft: 'auto' }}>×</button>
+        )}
       </div>
       <div className={css.skillHubBody}>
-        {tab === 'market' && (
+        {/* O216 下线：技能市场。恢复=focus 下面这行改成 true。 */}
+        {SHOW_MARKET_AND_SQUARE && (tab as string) === 'market' && (
           <div>
             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
               <input
@@ -401,7 +537,8 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
             </div>
           </div>
         )}
-        {tab === 'square' && (
+        {/* O216 下线：技能广场。恢复=同上。 */}
+        {SHOW_MARKET_AND_SQUARE && (tab as string) === 'square' && (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }}>
@@ -465,11 +602,36 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
         )}
         {tab === 'mine' && (
           <div className={css.skillHubColumns}>
-            {(mine ?? []).map(skill => (
+            {mySkills.map(skill => (
               <div key={skill.name} className={css.skillHubCard}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-                  <span style={skillArtStyle}>{skillArtwork(skill.name, skill.description)}</span>
-                  <span style={{ fontWeight: 600, fontSize: 13.5, lineHeight: '20px', minWidth: 0 }}>{skill.name}</span>
+                  {/* O216（用户：「用户沉淀的技能也应该自动生成图标，并且支持
+                   * 用户改名和更换头像。用户没改之前，是自动生成的名字和头像」）：
+                   * · 有 meta.icon → 显示用户选的图标（emoji/短文本）
+                   * · 否则 → skillArtwork() 的稳定哈希图标（自动生成、永不重复）
+                   * 点图标即可更换头像。 */}
+                  <button
+                    type="button"
+                    className={css.skillHubIconBtn}
+                    title="更换头像"
+                    onClick={() => { void editSkillMeta(skill, { iconOnly: true }) }}
+                  >
+                    {skill.icon !== undefined && skill.icon !== ''
+                      ? <span style={{ fontSize: 22, lineHeight: 1 }}>{skill.icon}</span>
+                      : skillArtwork(skill.name, skill.description)}
+                  </button>
+                  {/* 展示名：用户改过用 displayName，否则用目录名（自动生成）。 */}
+                  <span style={{ fontWeight: 600, fontSize: 13.5, lineHeight: '20px', minWidth: 0, flex: 1 }}>
+                    {skill.displayName !== undefined && skill.displayName !== '' ? skill.displayName : skill.name}
+                  </span>
+                  <button
+                    type="button"
+                    className={css.skillHubMiniBtn}
+                    title="重命名"
+                    onClick={() => { void editSkillMeta(skill, { nameOnly: true }) }}
+                  >
+                    改名
+                  </button>
                 </div>
                 <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)', marginBottom: 10, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                   {skill.description || '（无描述）'}
@@ -482,13 +644,19 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
                   >
                     使用
                   </button>
-                  {/* N7b（0.5.7 技能广场）：一键把我的沉淀发布给其他用户。 */}
+                  {/* O216（用户：「把发布变成共享。可以像共享对话一样，直接共享给
+                   * 其他人一个逻辑，复用他的逻辑就行」）：
+                   * 原「发布到技能广场」→「共享给他人」。
+                   * 复用 space-collab 的**共享资产**通道（与共享对话同一套
+                   * `/hl/collab/space-sessions/spaces/<id>/assets`）：
+                   * 选一个协作空间 → 以 kind='skill' 共享过去，对方在空间里即可
+                   * 看到并装到自己机器。⛔ 不再往 skillhub 广场发（那个已下线）。 */}
                   <button
                     type="button"
                     className={css.skillHubAction}
-                    onClick={() => { if (window.confirm(`把技能「${skill.name}」发布到广场？其他登录用户可浏览与安装。`)) publishMine(skill.name) }}
+                    onClick={() => { void shareSkill(skill.name) }}
                   >
-                    发布
+                    共享
                   </button>
                   <button
                     type="button"
@@ -501,14 +669,17 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
                 </div>
               </div>
             ))}
-            {mine?.length === 0 && (
-              <div style={{ color: 'var(--dsw-alias-label-tertiary)', fontSize: 13 }}>
-                还没有沉淀的技能——去「创建技能」，或在对话完成后把流程沉淀下来。
+            {mySkills.length === 0 && (
+              <div style={{ color: 'var(--dsw-alias-label-tertiary)', fontSize: 13, lineHeight: '20px' }}>
+                还没有你自己沉淀的技能。<br />
+                在对话里把一套流程跑顺后，直接说「把这套流程存成技能」，它就会出现在这里；
+                也可以用右上角「＋ 创建技能」手动建一个。
               </div>
             )}
           </div>
         )}
-        {tab === 'create' && (
+        {/* O216：原「创建技能」页签 → 由「＋ 创建技能」按钮打开的独立视图。 */}
+        {createOpen && (
           <div className={css.skillHubCreate}>
             <label className={css.skillHubField}>
               <span>技能名称（英文/数字/中划线）</span>

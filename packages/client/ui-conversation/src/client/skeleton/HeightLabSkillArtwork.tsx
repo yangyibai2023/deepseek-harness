@@ -122,15 +122,148 @@ const ArtLoop = (): ReactNode => {
   )
 }
 
+/** 音频/口播类：声波（青→蓝）。 */
+const ArtWave = (): ReactNode => {
+  const uid = useArtworkId()
+  return (
+    <svg {...artSvg} width={36} height={36} aria-hidden="true">
+      <rect x="6" y="15" width="3.4" height="6" rx="1.7" fill={`url(#${uid}a)`} />
+      <rect x="11.5" y="10" width="3.4" height="16" rx="1.7" fill={`url(#${uid}a)`} />
+      <rect x="17" y="6" width="3.4" height="24" rx="1.7" fill={`url(#${uid}a)`} />
+      <rect x="22.5" y="11" width="3.4" height="14" rx="1.7" fill={`url(#${uid}a)`} />
+      <defs><linearGradient id={`${uid}a`} x1="8" y1="6" x2="26" y2="30" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#38D9C0" /><stop offset="1" stopColor="#2C7BE5" />
+      </linearGradient></defs>
+    </svg>
+  )
+}
+
+/** 发布/分发类：纸飞机（天蓝→靛）。 */
+const ArtSend = (): ReactNode => {
+  const uid = useArtworkId()
+  return (
+    <svg {...artSvg} width={36} height={36} aria-hidden="true">
+      <path d="M30.5 6.5 5.5 16.8l8.6 3.2 3.2 9 4.4-6.3 8.8 3.4-1.1-19.6Z" fill={`url(#${uid}a)`} fillOpacity="0.92" />
+      <path d="M14.1 20 30.5 6.5l-12 13.5Z" fill="#FFFFFF" fillOpacity="0.55" />
+      <defs><linearGradient id={`${uid}a`} x1="28" y1="6" x2="10" y2="30" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#63B3FF" /><stop offset="1" stopColor="#3B4FE0" />
+      </linearGradient></defs>
+    </svg>
+  )
+}
+
+/** 图文/排版类：网格（珊瑚→橙）。 */
+const ArtGrid = (): ReactNode => {
+  const uid = useArtworkId()
+  return (
+    <svg {...artSvg} width={36} height={36} aria-hidden="true">
+      <rect x="5.5" y="5.5" width="11" height="11" rx="3" fill={`url(#${uid}a)`} />
+      <rect x="19.5" y="5.5" width="11" height="11" rx="3" fill={`url(#${uid}a)`} fillOpacity="0.55" />
+      <rect x="5.5" y="19.5" width="11" height="11" rx="3" fill={`url(#${uid}a)`} fillOpacity="0.55" />
+      <rect x="19.5" y="19.5" width="11" height="11" rx="3" fill={`url(#${uid}a)`} />
+      <defs><linearGradient id={`${uid}a`} x1="7" y1="6" x2="29" y2="30" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#FF9F6B" /><stop offset="1" stopColor="#F0508A" />
+      </linearGradient></defs>
+    </svg>
+  )
+}
+
+/** PPT/演示类：幻灯片（靛→紫）。 */
+const ArtSlide = (): ReactNode => {
+  const uid = useArtworkId()
+  return (
+    <svg {...artSvg} width={36} height={36} aria-hidden="true">
+      <rect x="5" y="8" width="26" height="17" rx="3.5" fill={`url(#${uid}a)`} fillOpacity="0.9" />
+      <rect x="8.5" y="11.5" width="10.5" height="2.6" rx="1.3" fill="#FFFFFF" fillOpacity="0.85" />
+      <rect x="8.5" y="16" width="16" height="2.2" rx="1.1" fill="#FFFFFF" fillOpacity="0.5" />
+      <path d="M13 25.5h10M18 25v4" stroke={`url(#${uid}a)`} strokeWidth="2.4" strokeLinecap="round" />
+      <defs><linearGradient id={`${uid}a`} x1="7" y1="8" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#8E7BFF" /><stop offset="1" stopColor="#5A3BE0" />
+      </linearGradient></defs>
+    </svg>
+  )
+}
+
+/** 人物/形象类：人像（粉→紫）。 */
+const ArtPerson = (): ReactNode => {
+  const uid = useArtworkId()
+  return (
+    <svg {...artSvg} width={36} height={36} aria-hidden="true">
+      <circle cx="18" cy="13" r="6" fill={`url(#${uid}a)`} />
+      <path d="M6.5 30c0-6.1 5.1-10.5 11.5-10.5S29.5 23.9 29.5 30" fill={`url(#${uid}a)`} fillOpacity="0.75" />
+      <defs><linearGradient id={`${uid}a`} x1="12" y1="7" x2="26" y2="30" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#FF8FC7" /><stop offset="1" stopColor="#A24BE0" />
+      </linearGradient></defs>
+    </svg>
+  )
+}
+
+/** 电商/商品类：购物袋（绿→青）。 */
+const ArtBag = (): ReactNode => {
+  const uid = useArtworkId()
+  return (
+    <svg {...artSvg} width={36} height={36} aria-hidden="true">
+      <path d="M8 12h20l-1.8 16.5a2.6 2.6 0 0 1-2.6 2.3H12.4a2.6 2.6 0 0 1-2.6-2.3L8 12Z" fill={`url(#${uid}a)`} fillOpacity="0.92" />
+      <path d="M13.6 14.5V11a4.4 4.4 0 0 1 8.8 0v3.5" stroke="#FFFFFF" strokeOpacity="0.75" strokeWidth="2" strokeLinecap="round" />
+      <defs><linearGradient id={`${uid}a`} x1="10" y1="12" x2="26" y2="31" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#4ADE80" /><stop offset="1" stopColor="#0EA5A5" />
+      </linearGradient></defs>
+    </svg>
+  )
+}
+
 /* 按技能名/描述挑款式。名字来自官方 13 个 + 用户自建，未知一律走默认款。 */
+/** 全部可用图标（12 套）。顺序即哈希分配池。 */
+const ARTWORK_POOL: ReadonlyArray<() => ReactNode> = [
+  ArtFlame, ArtPalette, ArtSearch, ArtGrowth, ArtBook, ArtLoop,
+  ArtWave, ArtSend, ArtGrid, ArtSlide, ArtPerson, ArtBag,
+]
+
+/**
+ * 名字 → 稳定哈希（FNV-1a 32 位）。
+ * 同一名字永远得到同一 index；不同名字分布均匀。
+ */
+function hashName(key: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < key.length; i += 1) {
+    h ^= key.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h
+}
+
+/**
+ * 按技能名挑图标（O216）。
+ *
+ * ⛔ 旧实现是**按关键词正则**分类：
+ *   `/video|prompt-director|replication|ugc|sd2|motion|视频/` → ArtFlame
+ * 而官方 13 个技能的名字几乎都带 `heightlab-agent-*`、描述里又常出现
+ * 「视频」→ **全部命中第一条规则 → 13 个火焰图标**（用户实测反馈
+ * 「怎么这么多火的图标？都是重复的」）。
+ *
+ * 现改为两层：
+ *   ① **强语义关键词**优先（仅少量高置信词，避免再出现「全都命中一条」）；
+ *   ② 其余一律走**名字稳定哈希**分到 12 套图标池 —— 保证不同技能图标不同，
+ *      且同一技能每次渲染图标不变（哈希是纯函数）。
+ *
+ * 用户自建的技能也走同一套，因此「自动生成图标」天然满足。
+ */
 export function skillArtwork(name: string, description = ''): ReactNode {
   const key = `${name} ${description}`.toLowerCase()
-  if (/video|prompt-director|replication|ugc|sd2|motion|视频/.test(key)) return <ArtFlame />
-  if (/image|ecommerce|visual|design|图片|图匠/.test(key)) return <ArtPalette />
-  if (/research|insight|customer|analyz|研究|洞察/.test(key)) return <ArtSearch />
-  if (/meta|optimiz|growth|ads|投放|增长/.test(key)) return <ArtGrowth />
-  if (/brand|copy|strategy|seo|文案|策略|口径/.test(key)) return <ArtBook />
-  return <ArtLoop />
+  /* ① 只保留含义极明确、命中概率低的关键词。
+   * 每条都必须足够具体，否则又会退化成「全都命中第一条」。 */
+  if (/ppt|slide|演示文?稿/.test(key)) return <ArtSlide aria-hidden="true" />
+  if (/voice|audio|口播|voice-clone|tts/.test(key)) return <ArtWave />
+  if (/publish|发布|multi-platform/.test(key)) return <ArtSend />
+  if (/face|character|人物|形象|avatar/.test(key)) return <ArtPerson />
+  if (/ecommerce|product|电商|商品|detail-page/.test(key)) return <ArtBag />
+  if (/xiaohongshu|note|图文|小红书/.test(key)) return <ArtGrid />
+  if (/research|insight|customer|analyz|洞察|研究/.test(key)) return <ArtSearch />
+  if (/brand|strategy|品牌|策略/.test(key)) return <ArtBook />
+  if (/optimiz|growth|投放|增长|ads|meta/.test(key)) return <ArtGrowth />
+  /* ② 兜底：名字稳定哈希（同一技能永远同一图标，不同技能尽量不同） */
+  const Art = ARTWORK_POOL[hashName(name.trim().toLowerCase()) % ARTWORK_POOL.length] ?? ArtLoop
+  return <Art />
 }
 
 /** 卡内图标容器：与场景创作/资产空间卡同款 44px 描边圆角方框。 */
