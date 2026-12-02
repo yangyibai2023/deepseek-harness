@@ -754,6 +754,18 @@ export function apply(ctx: ClientContext): void {
             diag('session-switched-snapshot-skip-hub', { sid, agent: restoredAgent })
             return
           }
+          /* ⭐O204 第四处补漏（2026-12-03 用户实测「重启之后右侧边栏又自动打开」）：
+           * 本路径也派发 `hl:open-console` 展开右栏 —— 但它原先只查 hub 页，
+           * **没有意图判断**。启动时用户在会话页（hlHub='0'）→ 放行 → 右栏自动开。
+           * 日志铁证：`session-switched-agent-inferred` + `session-switched-snapshot-restore`
+           * 成对出现，而 store-create / replication-hold 两条已被 passive-skip 拦住。
+           *
+           * 与其它三条路径同一判据：无用户意图标记且仍在启动窗口内 → 不恢复。 */
+          const snapshotIntent = readUserSessionIntent(sid)
+          if (!snapshotIntent && inBootWindowFallback('session-switched')) {
+            diag('session-switched-snapshot-skip-passive', { sid, agent: restoredAgent })
+            return
+          }
           diag('session-switched-snapshot-restore', { sid })
           try {
             const list = Array.isArray(rep) ? rep : []

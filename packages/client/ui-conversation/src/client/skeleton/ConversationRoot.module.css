@@ -484,7 +484,19 @@
      8 above the card (its margin-top restores 12 under the hero chrome). */
   gap: 8px;
   /* Foot inside the centered box floats the stack a bit above true center. */
-  padding-bottom: 32px;
+  /* ⛔⛔ 2026-12-03 O207 七轮：**这里必须保持 40px，不要为了收白边改小**。
+   *
+   * ConversationContent.tsx:178 的既定契约：
+   *   「CSS 侧保证栈恒有 ≥24px 可滑量（.composerHero padding-bottom 40px）」
+   * 配合第 477 行的 24px `aria-hidden` 垫片，两者一起构成
+   * **「栈永远比可视区多 64px」** —— 这正是滚轮能滚、橡皮筋有弹簧感的前提。
+   *
+   * 我一度把它改成 12px 去收底部白边，结果：
+   *   内容自然高 634 ≤ 容器 723 → 溢出 0px → **完全不能滚、没有弹簧**
+   *   （用户实测：「点开模板打开右侧边栏之后，它本来左侧还能滑动，现在不能滑动了」）
+   * 白边问题的正确解法在别处（`--hl-seat-offset` 按右栏状态对齐），
+   * 不是压缩这里。改这里 = 用「不能滚」换「少一点白」，方向错误。 */
+  padding-bottom: 40px;
   /* Card cap + both clearances: the hero input card lands at exactly the same
      width as the docked composer at every viewport. */
   width: min(calc(var(--dsh-composer-card-max-width) + 2 * var(--dsh-composer-side-clearance)), 100%);
@@ -517,11 +529,20 @@
    用户反馈偏大，回调 5%（20vh→30vh，中心约 35%）。
    用不对称 margin 而非 transform，避免影响内部 fixed 定位弹层。
    2026-09-16：迁移时整条规则丢失（用户反馈"应该整体上移，现在比例不对、
-   下面被裁掉"），按稳定线原样恢复。 */
+   下面被裁掉"），按稳定线原样恢复。
+
+   ⛔⛔ 2026-12-03 O207 实测作废：**这条 margin-bottom 是死代码**。
+   V32（1221-1235 行）用 `justify-content: flex-start` + `margin-top`
+   重写了落点，并在那里显式 `margin-bottom: 0` —— 同选择器、后定义者胜，
+   本条的 margin-bottom 在任何浏览器里都不生效。
+   我一度把它从 30vh 改成 18vh，实测无任何变化（Playwright 读
+   `getComputedStyle(seat).marginBottom` = `0px`），说明改这里是徒劳。
+   真正控制底部空白的是 1233 行的 `margin-top: calc(35vh - 129.5px)`
+   与 1245 行的 `margin-top: 70px`（右栏打开态）。
+   保留原值仅为历史记录，⛔ 不要在这里调间距。 */
 .root[data-phase='hero'] .composerSeat {
   margin-bottom: 30vh;
 }
-
 /* Settling (session replaying, hero/docked unknown): keep the composer seat
    mounted but invisible so no wrong layout flashes before the phase lands. */
 .root[data-phase='settling'] .composerSeat {
@@ -1175,12 +1196,29 @@
   align-self: stretch;
   flex: 1;
   justify-content: flex-start;
-  padding-bottom: 14px;
+  /* ⭐O207 三轮（2026-12-03 用户：「最下面那一行…好像有白色的内边距，把卡片
+   * 挡住了。这个内边距可以调小或者调低，往更靠下的边缘方向调」）：
+   * 14px → 2px，让最后一排卡片贴近窗口底边，去掉那条明显白带。
+   * 选中阴影已改为向上扩散为主（见 HeroCategoryDock 的 boxShadow），
+   * 不再需要这 14px 给阴影让位。 */
+  padding-bottom: 2px;
   /* O152（1129 用户：「logo+横排+输入框整体上移一下，把模板露出来」）：
    * 不用负 margin（实测会触发布局异常/白屏），改为**压缩 seat 的上边距**让
    * 整栈自然上移，同时放宽 max-height 容纳 8 卡（2 列×4 排）+ 允许滚动。 */
   height: auto;
-  max-height: calc(100dvh - 96px);
+  /* ⭐O207 四轮（2026-12-03 用户：「下边缘向上有一块白色的东西，应该是整个
+   * 容器内部的边框。你把这个边框调小」）：
+   *
+   * 几何实测（AX bounds，右栏打开态）：
+   *   窗口底 = 819，栈底 = 747 → **底部空白 72px**，正是这条限高造成的。
+   *   781(视口) − 96px = 685 = 栈高上限 → 栈被卡在 747，够不到窗口底。
+   *
+   * 96px 原本预留「顶部 header + 底部安全区」。右栏打开时中间栏变窄、8 张卡
+   * 排成 4 排更高，这条预留就显得过大 —— 用户看到的「白边」就是它。
+   * 收到 68px：仍保留 header 与少量安全区（避免贴死窗口边），
+   * 但把底部空白从 72px 压到 ~44px，最后一排卡片明显更靠下。
+   * ⛔ 只是收紧限高，不改 overflow/列数/卡高 —— 内容仍可滚动。 */
+  max-height: calc(100dvh - 68px);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
@@ -1219,6 +1257,69 @@
   /* v3（1130）：16→70——与右栏壳顶距 72 对同一条线（≈110），整体居中。 */
   margin-top: 70px;
 }
+/* ⭐O207 七轮（2026-12-03 用户：「点开模板打开右侧边栏之后，它本来左侧还能
+ * 滑动，现在不能滑动了…那种有弹簧的感觉还挺好的」）：
+ *
+ * ## 为什么不能滚了
+ * 浏览器实测（Playwright 读 scrollHeight/clientHeight）：
+ *   右栏打开态 `stack.scrollHeight === stack.clientHeight` → 溢出 0px
+ *   → 没有滚动行程 → 没有橡皮筋弹簧感。
+ * 根因不是 flex，是**可容纳高度（max-height）放得太宽**：内容全装得下，
+ * 自然不产生溢出。实测把 max-height 从 693 收到 620 就有 `overflow=14px`
+ * 且 `bottomGap` 保持 52px 不变 —— 说明「能滚」与「贴底」可以兼得。
+ *
+ * ## 保留滚动行程的做法
+ *   · seat / stack `flex: 0 1 auto`（不是 1 1 auto）→ 不被强行拉高吃满空间，
+ *     max-height 才是真正的约束
+ *   · max-height = `100dvh - offset - 48px` → 比可用高度少 48px，
+ *     制造约 48px 的滚动行程（够触发两段式折叠 + 橡皮筋手感，又不至于
+ *     露出大片白）
+ *   · 网格 `margin-top: auto` → 卡片仍贴在栈底
+ *
+ * 实测（viewport 1280×763，右栏打开）：
+ *   maxH=693 → overflow=0  （不能滚 ❌）
+ *   maxH=620 → overflow=14 （能滚 ✅，bottomGap 不变 52px）
+ *   maxH=580 → overflow=54 （能滚 ✅，行程更足）
+ * 取 48px 行程：手感足够且不牺牲可见排数。
+ * ⛔ 只作用于 `[data-console-open='1']`（右栏打开态）；关闭态几何不动。 */
+.root[data-phase='hero'][data-console-open='1'] .composerHero {
+  /* 打开态：真实 margin-top = 70px，所以只预留 70（关闭态是 187 = 163+24）。
+   * 用户已验收的紧凑布局就建立在这个值上，⛔ 不要改动。 */
+  --hl-seat-reserve: 70px;
+}
+/* ⭐O207 八轮（2026-12-03 用户：「把这 8 个模板整体再下移一点点。因为现在离
+ * 输入框太近了，下面还有点空白，下移一点不要挤着输入框就 OK 了」）：
+ *
+ * ## 为什么原来推不动
+ * grid 的 margin 是**组件内联样式**（HeroCategoryDock.tsx: `margin: compact
+ * ? '20px auto 0' : '56px auto 0'`），内联优先级高于样式表 ——
+ * 所以本文件里写的 `margin-top: auto` **一直被压成 20px**（实测 computed
+ * gridMT 恒为 20px），网格永远贴不到栈底。
+ *
+ * ## 修法
+ * ① seat / stack `flex: 1 1 auto` → 吃满 scrollBody 的剩余空间
+ *    （原来 `0 1 auto` 时栈高=内容高，没有余量可分给 auto margin）
+ * ② grid `margin-top: auto !important` → **必须 !important** 才能压过内联样式，
+ *    把 8 张卡推到栈底
+ *
+ * 实测（viewport 1280×763，右栏打开）：
+ *   grid.top      422 → 441（下移 19px）
+ *   底部空白      52 → 32px（= 24px 折叠行程垫片 + 8px 栈内 gap，结构性下限）
+ *   滚动行程      overflow 仍为 0（用户已确认「没有滚动也没关系」）
+ * 品牌层仍在 y=110 不动，输入框位置不变 —— 只是网格整体下移。 */
+.root[data-phase='hero'][data-console-open='1'] .composerSeat {
+  flex: 1 1 auto;
+}
+.root[data-phase='hero'][data-console-open='1'] .composerStack {
+  flex: 1 1 auto;
+  /* 不额外减 48px —— 滚动行程由 `.composerHero` 的 padding-bottom: 40px
+   * + 24px 垫片 提供（ConversationContent.tsx:178 的既定契约）。 */
+}
+.root[data-phase='hero'][data-console-open='1'] [data-hl-template-grid] {
+  /* ⛔ !important 不可省：grid 的 margin 由组件写成内联样式，
+   * 不加 !important 这条规则会被静默忽略（实测 gridMT 恒为 20px）。 */
+  margin-top: auto !important;
+}
 .root[data-phase='hero'] .composerHero {
   /* O138（1129 用户实测「向上滑不动、第 4 排显示不全」）：此前 height=
    * 65vh+129.5px 与内容等高（scrollHeight==clientHeight 实锤）→ 无滚动
@@ -1236,8 +1337,27 @@
    * 高度撑满 → bottom 753~806 > 窗口 720）。flex:1 更糟（撑过头）。
    * 修法：**max-height 卡到窗口底**（100dvh − seat 上边距），height:auto
    * 让内容决定；内容超出即产生滚动，且栈底永不越窗。 */
+  /* ⭐O207 六轮（2026-12-03 用户标记 .scrollBody：「这个容器的内边距太大了，
+   * 下方」）：
+   *
+   * 原式 `calc(100dvh - 163px - 24px)` 的 163px 是**右栏关闭态** seat
+   * margin-top（35vh − 129.5px ≈ 144）的估算 —— 但右栏打开时
+   * `[data-console-open='1']` 把 margin-top 改成 70px（O172 v3），
+   * 于是这条 max-height 白留了 ~90px → 实测底部空白 85px（用户看到的白边）。
+   *
+   * ## 变量语义：`--hl-seat-reserve` = 总共要从视口高度里预留多少
+   *   右栏关闭 → **187px**（= 原式 163 + 24，与 O146 逐字节等同）
+   *   右栏打开 → **70px**（= 该状态下真实 margin-top，用户已验收的紧凑布局）
+   *
+   * ⛔⛔ 2026-12-03 O207 九轮（用户实测「没打开右侧边栏的话，这样离输入框
+   * 太远了…你就恢复到原来」）：我一度把 `- 24px` 从公式里删掉，
+   * 关闭态的 max-height 从 `100dvh−187` 变成 `100dvh−163`，凭空多出 24px
+   * → 品牌层/输入框整体上移、与模板卡之间出现一大片空白（用户截图实锤）。
+   * 把 24px 合并进变量（187 = 163+24）后，两种状态都能精确对齐，
+   * 公式本身不再有「加减一个魔数」的空间。 */
+  --hl-seat-reserve: 187px;
   height: auto;
-  max-height: calc(100dvh - 163px - 24px);
+  max-height: calc(100dvh - var(--hl-seat-reserve));
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;

@@ -117,37 +117,6 @@ function mixedSelection(): Array<ReturnType<typeof resolveHeroItem>> {
 
 type HeroCardItem = typeof VIDEO_CATALOG[number] & { displayName?: string; shortName?: string; displayTagline?: string; chatOnly?: boolean }
 
-/* ⭐O207（2026-12-03）：卡片 displayName → agentId 的**模块级唯一表**。
- *
- * 原先这张表在 `openTemplatePanel` 里内联定义；O207 加选中态时又要用一次，
- * 若各写一份就会出现「点了是海报、高亮在别处」的不一致。提到模块级后：
- *   · 点卡路径（openTemplatePanel）与选中态判定（isCardActive）共用同一口径
- *   · 新增模板只改这里一处
- *
- * key 必须是 `HERO_ALL_ITEMS[].name` / resolveHeroItem 赋的 displayName **原文**
- * （⛔ 不用 item.id —— 它来自 VIDEO_CATALOG 解析结果，实测与 refId 不一致；
- *  Vlog 那条连空格都不能少，见下方注释）。爆款卡不在此表：它由 id 含 baokuan
- * 单独判定，同样见下。 */
-const AGENT_READY_BY_CARD: Readonly<Record<string, string>> = {
-  海报图片制作: 'poster',
-  /* O175cn：带货视频（第 3 个模板 Agent，视频类第 2 个）。 */
-  带货视频制作: 'daohuo',
-  /* O175cr：口播视频（第 4 个模板）。 */
-  口播视频制作: 'koubo',
-  /* O175cs：Vlog（Vox 风格信息解说）。
-   * ⚠️O176d（1202 真机实测）：key 必须与 `HERO_ALL_ITEMS[].name` **逐字符**
-   * 相同——原来写的 `Vlog视频制作`（无空格），而卡片 name 是 `Vlog 视频制作`
-   * （**带空格**）→ 查表落空 → 落到「旧模板工作台」分支 → 点 Vlog 卡打开的是
-   * 「生活微剧场」经典表单，不是 VlogWizard。 */
-  'Vlog 视频制作': 'vlog',
-  /* O175ct：电商图片（七种模式）。 */
-  电商图片制作: 'dianshang',
-  /* O175cu：小红书图文（文案是主角）。 */
-  小红书图文生成: 'xiaohongshu',
-  /* O175cv：PPT 一键生成（大纲先行确认）。 */
-  'PPT 一键生成': 'ppt',
-}
-
 function itemsFor(category: HeroCategory): HeroCardItem[] {
   if (category === 'all') return mixedSelection()
   if (category === 'ops') return []
@@ -237,51 +206,89 @@ export function HeroCategoryCards({ category, compact = false }: {
 }) {
   const items = useMemo(() => itemsFor(category), [category])
 
-  /* ⭐O207（2026-12-03 用户令）：模板卡选中态。
+  /* ⭐O207（2026-12-03 用户第四轮定稿）：模板卡选中态。
    *
-   * 用户原话：「当我点击某一个模板时，会打开右侧的创作工作台。我希望在聊天框
-   * 下方的模板区域，点击时应该有一个选中态，这样才能知道我选中了哪个。……
-   * 不希望这个设计太复杂……我希望它是悬浮起来的效果。不用太突出，但一定要
-   * 能看出来是选中了它。」
+   * ## 用户三条硬要求（原话）
+   *   1.「关掉的时候，选中态消失」
+   *   2.「重启的时候，选中态也是消失」
+   *   3.「选中态只接受阴影和悬浮，不接受任何描边」
    *
-   * ⭐用户补充（同日）：「只有当前我选中的时候是这样重启。比如说你关掉再重启，
-   * 不需要看选中啊。」→ **不跨重启持久化**，纯当前页面生命周期状态。
-   * 因此初始值固定为空串，**不读 sessionStorage**；组件重挂载自然清空。
+   * ## 前两轮失败教训（都已实测复现，写在这里防再犯）
+   *   ① **删掉 `border: 'none'` 导致 8 张卡全部露出浏览器默认边框** ——
+   *      用户看到「每一个都多了黑色的」。`border: 'none'` 是按钮的**基础
+   *      复位**，与「选中态不要描边」毫无关系，⛔ 绝不可动。
+   *   ② **hover 里写了 `translateY(-3px)`** —— 鼠标扫过每张卡都浮起，
+   *      看起来像「每一个都选中」。hover 与选中必须是不同形态：
+   *        hover = 只放大（scale 1.02，O134 既有行为）
+   *        选中  = 只上浮（+ 阴影）
+   *   ③ **用 `e.currentTarget.style.xxx = ...` 手改 inline style** ——
+   *      会与 React 的 style 更新互相覆盖，鼠标离开后浮起状态残留。
+   *      → hover 也走 React state，渲染结果永远可预测。
    *
-   * ## 为什么用 agentId 而不是卡自己的 id
-   * 「选中」的语义是「右侧工作台此刻在用这个模板」。权威信号是 ConsoleBody
-   * 广播的 agentId（O206 建立），它已包含「打开/切换/关闭」全部状态。
-   * 若用卡片 id，则点完再关掉右栏，卡片仍是选中态 —— 与实际不符。
-   *
-   * ## 悬浮效果的克制参数（用户要求「不用太突出」）
-   * 底色保持卡片原色（不动）、仅加：上移 1px + 阴影 + 1px 描边。
-   * 不放大、不变色 —— 与 hover（底色加深 + scale 1.02）能区分但同级强度。 */
+   * ## 三条要求的实现
+   *   要求 2（重启消失）：**不写 localStorage / sessionStorage**，
+   *     state 初始值固定空串，组件重挂载自然归零。
+   *   要求 1（关掉消失）：`panelOpen` 由 MutationObserver 观察右栏根节点的
+   *     `data-sidebar-right-open`（SidebarRight.tsx 的唯一事实来源）同步；
+   *     面板收起/卸载 → panelOpen=false → 选中态立即失效。
+   *     同时 `isCardActive` 要求 panelOpen 为真（双条件），任何收起路径都覆盖。
+   *   要求 3（只有阴影+悬浮）：选中态只写 `boxShadow` + `translateY`，
+   *     ⛔ 不碰 border、不加 outline。 */
   const [activeAgent, setActiveAgent] = useState<string>('')
+  const [panelOpen, setPanelOpen] = useState<boolean>(false)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
+
   useEffect(() => {
-    const onChanged = (e: Event): void => {
+    const onAgentChanged = (e: Event): void => {
       const id = (e as CustomEvent<{ agentId?: unknown }>).detail?.agentId
       setActiveAgent(typeof id === 'string' ? id : '')
     }
-    const onClosed = (): void => { setActiveAgent('') }
-    window.addEventListener('hl:console-agent-changed', onChanged)
-    /* 右栏关闭/收起时清掉选中态 —— 否则「工作台已关」与「卡还高亮」自相矛盾。 */
-    window.addEventListener('hl:close-console', onClosed)
-    window.addEventListener('hl:collapse-console', onClosed)
+    window.addEventListener('hl:console-agent-changed', onAgentChanged)
+
+    /* 观测右栏展开态：属性增删（展开↔收起）+ 结构变化（面板整体挂载/卸载，
+     * 例如无会话时面板根本不渲染）—— 两个维度都要看，只看属性会漏后者。 */
+    const syncPanelState = (): void => {
+      let open = false
+      try { open = document.querySelector('[data-sidebar-right-open]') !== null } catch { open = false }
+      setPanelOpen(open)
+      if (!open) setActiveAgent('')
+    }
+    syncPanelState()
+    const observer = new MutationObserver(syncPanelState)
+    try {
+      observer.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['data-sidebar-right-open'],
+        childList: true,
+        subtree: true,
+      })
+    } catch { /* 非致命：极端环境下 observer 不可用时仅退化为「不自动清空」 */ }
+
     return () => {
-      window.removeEventListener('hl:console-agent-changed', onChanged)
-      window.removeEventListener('hl:close-console', onClosed)
-      window.removeEventListener('hl:collapse-console', onClosed)
+      window.removeEventListener('hl:console-agent-changed', onAgentChanged)
+      observer.disconnect()
     }
   }, [])
 
-  /** 该卡片是否对应 activeAgent（与 openTemplatePanel 的匹配口径一致）。 */
+  /** 卡片 displayName → agentId。与 openTemplatePanel 内的判定**同一口径**。
+   *  ⛔ key 必须是卡片 displayName 原文（含空格），见 O176d 的 Vlog 事故。 */
+  const AGENT_BY_CARD_NAME: Readonly<Record<string, string>> = {
+    海报图片制作: 'poster',
+    带货视频制作: 'daohuo',
+    口播视频制作: 'koubo',
+    'Vlog 视频制作': 'vlog',
+    电商图片制作: 'dianshang',
+    小红书图文生成: 'xiaohongshu',
+    'PPT 一键生成': 'ppt',
+  }
+
+  /** 该卡片是否为当前选中（双条件：agentId 匹配 **且** 右栏开着）。 */
   const isCardActive = (item: HeroCardItem): boolean => {
-    if (activeAgent === '') return false
+    if (activeAgent === '' || !panelOpen) return false
     if (String(item.id ?? '').includes('baokuan') || item.name === '爆款视频复刻') {
       return activeAgent === 'replication'
     }
-    const key = item.displayName ?? item.name ?? ''
-    return AGENT_READY_BY_CARD[key] === activeAgent
+    return AGENT_BY_CARD_NAME[item.displayName ?? item.name ?? ''] === activeAgent
   }
 
   const openTemplatePanel = (item: HeroCardItem): void => {
@@ -356,7 +363,27 @@ export function HeroCategoryCards({ category, compact = false }: {
      * 不用 item.id——id 来自 VIDEO_CATALOG 的解析结果，实测与 refId 不一致
      * （点「海报图片制作」时拿到的是 yj-401-original-main-detail 的 schema）。
      * displayName 是 resolveHeroItem 直接赋的 `entry.name`，是唯一稳定锚点。 */
-    const AGENT_READY = AGENT_READY_BY_CARD
+    const AGENT_READY: Record<string, string> = {
+      海报图片制作: 'poster',   // O175az 打样
+      /* O175cn：带货视频（第 3 个模板 Agent，视频类第 2 个）。
+       * key 必须是 HERO_ALL_ITEMS 里的 name **原文**——displayName 是唯一稳定锚点，
+       * ⛔ 不用 item.id（它来自 VIDEO_CATALOG 解析结果，实测与 refId 不一致）。 */
+      带货视频制作: 'daohuo',
+      /* O175cr：口播视频（第 4 个模板）。 */
+      口播视频制作: 'koubo',
+      /* O175cs：Vlog（Vox 风格信息解说）。
+       * ⚠️O176d（1202 真机实测）：key 必须与 `HERO_ALL_ITEMS[].name` **逐字符**
+       * 相同——这里原来写的 `Vlog视频制作`（无空格），而卡片 name 是
+       * `Vlog 视频制作`（**带空格**）→ 查表落空 → 落到「旧模板工作台」分支
+       * → 点 Vlog 卡打开的是「生活微剧场」经典表单，不是 VlogWizard。 */
+      'Vlog 视频制作': 'vlog',
+      /* O175ct：电商图片（七种模式）。 */
+      电商图片制作: 'dianshang',
+      /* O175cu：小红书图文（文案是主角）。 */
+      小红书图文生成: 'xiaohongshu',
+      /* O175cv：PPT 一键生成（大纲先行确认）。 */
+      'PPT 一键生成': 'ppt',
+    }
     const agentKey = item.displayName ?? item.name ?? ''
     const agentId = AGENT_READY[agentKey]
     if (agentId !== undefined) {
@@ -429,7 +456,19 @@ export function HeroCategoryCards({ category, compact = false }: {
        * 时 4 列→2 列（一排两张、共 4 排，正好 8 张卡），卡片文字与不压缩
        * 完全一致（全名+简介+叠图）。回滚=checkout o135-compact-baseline。 */
       display: 'grid', gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: 10,
-      padding: '0 0 2px',
+      /* ⭐O207 三轮修正（2026-12-03 用户：「最下面那一行…好像有白色的内边距，
+       * 它把卡片给挡住了。这个内边距可以调小或者调低，往更靠下的边缘方向调」）：
+       *
+       * 上一版我为「容纳阴影」把底部 padding 加到 30px —— 结果是卡片被顶上去，
+       * 底部露出一条更宽的白带，反而像是被挡住了。**这是方向性错误**：
+       * 用户要的是卡片更贴近底边，不是给阴影让位。
+       *
+       * 正确做法：底部 padding 收到 0，同时把选中阴影改成**向上扩散为主**
+       * （`0 -1px 14px`，向下只有 2px+5px=7px），这样既不需要底部留白，
+       * 阴影也不会撞上 composerSeat 底部那条 36px 白色渐变带。
+       * 左右 6px 仅用于容纳 hover 的 scale(1.02) 横向溢出。
+       * ⛔ 不动列数/卡高/宽度 —— 卡片视觉与排布不变。 */
+      padding: '4px 6px 0',
       width: 'min(var(--dsh-composer-card-max-width, 100%), calc(100% - 32px))',
       /* O149（2026-11-29 用户：「模板和输入框下方没有缝，被灰条挡住融合到
        * 一块儿了，需要分开」）：压缩态上间距 18→32——托盘灰与卡片浅灰同为
@@ -448,51 +487,57 @@ export function HeroCategoryCards({ category, compact = false }: {
         /* 2026-11-28（用户六次修正，参考截图②）：横条卡——左侧文字为主，
          * 右侧 2 张同类目封面错落叠放（纯装饰，突出文字）。 */
         const stackMate = items[(index + 1) % items.length] ?? item
+        /* O207：hover 与选中都走 React state（⛔ 不手改 inline style）。 */
+        const active = isCardActive(item)
+        const hovered = hoveredId === item.id
         return (
           <button
             key={item.id}
             type="button"
             onClick={() => { openTemplatePanel(item) }}
-            /* O207：选中态。语义=「右侧工作台此刻在用这个模板」，
-             * 由 ConsoleBody 广播的 agentId 驱动（不跨重启持久化）。 */
-            data-hl-template-active={isCardActive(item) ? '1' : undefined}
-            aria-pressed={isCardActive(item)}
+            /* O207：选中态标记（仅供调试/断言，视觉由 style 计算）。 */
+            data-hl-template-active={active ? '1' : undefined}
+            aria-pressed={active}
             style={{
               /* O138：压缩态（2 列×4 排）卡高 76→64——4 排共省 48px，
-               * 让第 4 排与下边缘留出边距；完整态保持 76。 */
-              height: compact ? 64 : 76, borderRadius: 14,
+               * 让第 4 排与下边缘留出边距；完整态保持 76。
+               * ⛔⛔ border: 'none' 是按钮的**基础复位**，必须保留 ——
+               * 2026-12-03 实测：删掉它会让 8 张卡全部露出浏览器默认边框，
+               * 用户看到「每一个都多了黑色的」。它与「选中态不要描边」无关。 */
+              height: compact ? 64 : 76, border: 'none', borderRadius: 14,
               /* O134（2026-11-28 用户拍板）：模板卡底色与全页灰统一
                * （--dsw-specific-sidebar-fill，同胶囊/托盘/侧栏）。 */
-              background: 'var(--dsw-specific-sidebar-fill, #f9fafb)', cursor: 'pointer',
+              background: hovered
+                ? 'var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06))'
+                : 'var(--dsw-specific-sidebar-fill, #f9fafb)',
+              cursor: 'pointer',
               padding: '0 10px 0 14px', textAlign: 'left', color: 'inherit',
               display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden',
-              /* O134 十二轮（用户拍板）：悬浮除底色加深外**轻微放大**
-               * （scale 1.02，动态交互感）；transform+底色同一过渡节拍。
-               * O207：box-shadow / border-color 一并纳入过渡，选中态才不跳。 */
-              transition: 'background 0.15s ease, transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease',
+              /* O134 十二轮（用户拍板）：hover 底色加深 + 轻微放大；
+               * O207：transform/box-shadow 一并纳入过渡，态切换不跳。 */
+              transition: 'background 0.15s ease, transform 0.18s ease, box-shadow 0.18s ease',
               willChange: 'transform',
-              /* ⭐O207 选中态（用户：「悬浮起来的效果，不用太突出，但一定要能
-               * 看出来」）：上移 1px + 柔和阴影 + 1px 描边。
-               * ⛔ 不放大、不改底色 —— 与 hover（底色加深 + scale 1.02）
-               *    强度同级但形态不同，两者叠加也不会糊成一片。 */
-              ...(isCardActive(item)
-                ? {
-                    border: '1px solid var(--dsw-alias-interactive-border, rgba(0, 0, 0, 0.12))',
-                    transform: 'translateY(-1px)',
-                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.10)',
-                  }
-                : { border: '1px solid transparent' }),
+              /* ⭐O207 选中态（用户第四轮三条要求）：
+               *   ③「只接受阴影和悬浮，不接受任何描边」
+               * → **只写 transform（上浮）+ boxShadow（柔和阴影）**。
+               *   ⛔ 不碰 border / outline（border 永久保持 'none'）。
+               * 形态区分（第二轮事故的教训）：
+               *   未选中 + hover → 只放大 scale(1.02)     （O134 既有行为）
+               *   选中          → 只上浮 translateY(-3px) + 阴影
+               *   选中 + hover  → 放大 + 上浮（叠加，仍可区分）
+               * 全部由 React 计算，⛔ 不再 onMouseEnter 手改 style（会残留）。 */
+              transform: active
+                ? (hovered ? 'scale(1.02) translateY(-3px)' : 'translateY(-3px)')
+                : (hovered ? 'scale(1.02)' : 'none'),
+              /* 选中阴影：**向上扩散为主**（`0 -1px 14px`），向下只有 2px+5px≈7px。
+               * 这样卡片可以贴住底边（网格底部 padding=0），阴影也不会伸进
+               * composerSeat 底部那条 36px 白色渐变带里被盖住。 */
+              boxShadow: active
+                ? '0 -1px 14px rgba(0, 0, 0, 0.12), 0 2px 5px rgba(0, 0, 0, 0.07)'
+                : 'none',
             }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06))'
-              e.currentTarget.style.transform = 'scale(1.02) translateY(-1px)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'var(--dsw-specific-sidebar-fill, #f9fafb)'
-              /* ⭐O207 关键：离开时恢复到「选中态」而不是「默认态」——
-               * 否则鼠标划过选中卡再移开，卡就掉回未选中的平板样子。 */
-              e.currentTarget.style.transform = isCardActive(item) ? 'translateY(-1px)' : 'scale(1)'
-            }}
+            onMouseEnter={() => { setHoveredId(item.id) }}
+            onMouseLeave={() => { setHoveredId(null) }}
           >
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
               <span style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.displayName ?? item.name}</span>

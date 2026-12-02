@@ -100,6 +100,25 @@ export function ConversationContent(props: ConversationContentProps) {
       setRightbarOpen((event as CustomEvent<{ open?: boolean }>).detail?.open === true)
     }
     window.addEventListener('hl:rightbar-open', sync)
+    /* ⭐O208（2026-12-03 用户实测「关闭右侧边栏后模板与输入框距离变大」）：
+     * `hl:rightbar-open` 只在 `layout.openRightbar/closeRightbar` 里派发，
+     * 而用户点**收起按钮**走的是 `controller.toggleExpanded()` —— 绕过包装
+     * → 本 state 可能卡在 true（卡片保持 2 列窄卡形态）。
+     * 补一条 DOM 权威观测：面板根节点的 `data-sidebar-right-open` 在/不在，
+     * 就是「右栏是否真的展开」的唯一事实来源，覆盖所有施动路径。 */
+    const syncFromDom = (): void => {
+      try { setRightbarOpen(document.querySelector('[data-sidebar-right-open]') !== null) } catch { /* 非致命 */ }
+    }
+    syncFromDom()
+    const domObserver = new MutationObserver(syncFromDom)
+    try {
+      domObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['data-sidebar-right-open'],
+        childList: true,
+        subtree: true,
+      })
+    } catch { /* 非致命 */ }
     /* 初值 + 宽度跟随：真实状态以「右栏列有没有占位」为准。 */
     let ro: ResizeObserver | null = null
     let raf = 0
@@ -128,6 +147,7 @@ export function ConversationContent(props: ConversationContentProps) {
       window.removeEventListener('hl:rightbar-open', sync)
       if (raf !== 0) window.cancelAnimationFrame(raf)
       ro?.disconnect()
+      domObserver.disconnect()
     }
   }, [])
   useEffect(() => {
