@@ -629,7 +629,9 @@
 .libraryTabs {
   display: flex;
   align-items: center;
-  gap: 28px;
+  /* O212（2026-12-03）：gap 28→24，与运营面板 `.opsTabsModern` 完全一致
+   * （用户指出「分页标题没改成运营面板的样式」，间距也是样式的一部分）。 */
+  gap: 24px;
   /* 2026-11-08：与 header 的 48px 左内距对齐（原 24 会与大标题错位）。 */
   padding: 12px clamp(24px, 4vw, 48px) 0;
   /* O211：⛔ 原 border-bottom 分割线已删（规范 §二.1「贴顶无分割线」）。 */

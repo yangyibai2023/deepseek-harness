@@ -1487,14 +1487,18 @@ label.registryOption {
   overflow-wrap: anywhere;
 }
 
-/* HeightLab（2026-10-17）：插件·技能合并页顶部标签（对齐会话头 tab 视觉）。 */
+/* O212（2026-12-03）：对齐运营面板 tab 行的位置参数 ——
+ *   `padding: 12px clamp(24px,4vw,48px) 0`（贴顶 12px + 全站一级页左右内距）
+ *   `gap: 24px`
+ * 原来是 44px 28px 0 20px / gap 4px —— 那是插件页当年「让开 38px 拖拽条」的
+ * 老口径，与运营面板的贴顶语言不一致。用户明确指出「分页标题没改成运营面板的样式」。
+ * 拖拽条：HubPage 已在最外层渲染 28px 透明拖拽区，本页不再需要自带 44px 让位。 */
 .pageTabs {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  /* 顶部让开 macOS 拖拽条（~38px），标签条落在其下可点击。 */
-  padding: 44px 28px 0 20px;
+  gap: 24px;
+  padding: 12px clamp(24px, 4vw, 48px) 0;
 
   /* O44（2026-11-09 用户拍板）：页签行冻结——页面滚动时页签吸顶。 */
   position: sticky;
@@ -1530,6 +1534,16 @@ label.registryOption {
   color: var(--dsw-alias-label-primary);
   /* O211：原 font-weight 500 + 蓝色下划线 → 只用主色 + 加粗（规范 §二.2） */
   font-weight: 600;
+}
+
+/* O212（2026-12-03）：分页图标（运营面板同款语言）——
+ * 图标与文字间距 6px、随状态色（规范 §二.3）。
+ * 用 inline-flex 让图标与文字严格垂直居中（纯 inline 会有基线偏移）。 */
+.pageTabIcon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  color: inherit;
 }
 
 /* HeightLab（2026-10-17）：dsh-market 内嵌容器（占满插件面板内容区）。 */

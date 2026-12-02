@@ -14,7 +14,9 @@ import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-re
 import {
   Button, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
   IconChevronRightOutlineRegular, IconCloseOutlineMedium,
-  IconDownloadOutlineRegular, IconInfoOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular,
+  IconDownloadOutlineRegular, IconInfoOutlineRegular, IconLinkOutlineRegular,
+  IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSparkleRegular, IconTrashOutlineRegular,
+  IconUserOutlineRegular,
   IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
   StateDot, Switch, Tag, TerminalBlock, Toast, Tooltip, useAnchoredPosition, useDismissOnOutsidePointer,
@@ -1583,9 +1585,26 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
 
   return (
     <section className={css.page} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
+      {/* O212（2026-12-03 用户实测：「和运营面板一样的距离顶部的距离也要一致」）：
+       * 运营面板/资产空间走 HubPage，HubPage 最外层有一个 **28px 透明拖拽条**
+       * （O169 去标题时留下的，见 HeightLabHubPage 里 data-tauri-drag-region）。
+       * 本页是原生插件 panel、不在 HubPage 内 → 实测 tab 行 top=0，比运营面板
+       * 高了整整 28px。这里补同样的 28px 透明拖拽区，把基线拉回一致。
+       *
+       * ⚠️ 两个必须一起考虑的容器特性（我第一次漏了第二条，实测变成 72px）：
+       *   ① `.page` 是 `flex column` + `gap: 32px` → 拖拽条与 tab 行之间会被
+       *      撑出 32px，不是 0。所以给拖拽条补 `marginBottom: -32` 抵消 gap。
+       *   ② `.pageTabs` 是 `position: sticky`，⛔ 不能用它的 padding-top 凑高度
+       *      （吸顶后 padding 还在，滚动时露出一条空白）。
+       * 实测目标：首 tab top = 40px（= 28 拖拽条 + 12 tab 行 padding），与运营面板逐像素一致。 */}
+      <div data-tauri-drag-region="deep" style={{ height: 28, flex: 'none', marginBottom: -32 }} aria-hidden="true" />
       {/* HeightLab（2026-10-17）：插件·技能合并页顶部标签。技能标签渲染
           plugins.page.skills 槽位 occupant（ui-conversation 的技能中心整页）。 */}
       {/* O44（2026-11-09 用户拍板）：页签顺序=专家|技能|连接（一级同名）。 */}
+      {/* O212（2026-12-03 用户指出）：分页标题要带 SVG 图标（运营面板同款）。
+       * 规范 §二.3：图标 16px、与文字间距 6px、color: inherit（跟随状态色）。
+       * 用 ui-primitives 原生图标集（自有 strokeWidth 常量与 currentColor），
+       * ⛔ 不手写 SVG —— 本包已有 20+ 图标在使用，手绘会与原生线宽不一致。 */}
       <div className={css.pageTabs} role="tablist" aria-label={t('title')}>
         <button
           type="button"
@@ -1593,21 +1612,21 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           aria-selected={pageTab === 'agents'}
           className={clsx(css.pageTab, pageTab === 'agents' && css.pageTabActive)}
           onClick={() => { setPageTab('agents') }}
-        >专家</button>
+        ><span className={css.pageTabIcon}><IconUserOutlineRegular size={16} /></span>专家</button>
         <button
           type="button"
           role="tab"
           aria-selected={pageTab === 'skills'}
           className={clsx(css.pageTab, pageTab === 'skills' && css.pageTabActive)}
           onClick={() => { setPageTab('skills') }}
-        >{t('pageTabSkills')}</button>
+        ><span className={css.pageTabIcon}><IconSparkleRegular size={16} /></span>{t('pageTabSkills')}</button>
         <button
           type="button"
           role="tab"
           aria-selected={pageTab === 'connections'}
           className={clsx(css.pageTab, pageTab === 'connections' && css.pageTabActive)}
           onClick={() => { setPageTab('connections') }}
-        >连接</button>
+        ><span className={css.pageTabIcon}><IconLinkOutlineRegular size={16} /></span>连接</button>
       </div>
       {pageTab === 'connections'
         ? (
