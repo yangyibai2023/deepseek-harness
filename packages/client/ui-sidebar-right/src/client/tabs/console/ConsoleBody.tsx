@@ -216,7 +216,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     try {
       const bootPending = sessionStorage.getItem('hl-pending-agent')
       if (bootPending !== null && bootPending !== '') {
-        requestedAgentRef.current = bootPending
+        setRequestedAgent(bootPending)
         setAgentId(bootPending)
         sessionStorage.removeItem('hl-pending-agent')
       }
@@ -405,8 +405,24 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * 「开始页点卡进来的新会话」与「在两个已有会话之间切换」。
    * 两者的 `requestedAgentRef` 清空语义**完全不同**（见会话 effect 的 cameFromHome）。 */
   const prevSessionIdRef = useRef<string>('')
-  /** ⭐O175bs：本次入口点卡请求的 agent（用于对抗「会话 effect 后到覆盖 'none'」的竞态）。 */
-  const requestedAgentRef = useRef<string>('')
+  /** ⭐O175bs：本次入口点卡请求的 agent（用于对抗「会话 effect 后到覆盖 'none'」的竞态）。
+   * ⭐⭐⭐O176j（1202 用户实测回归「点哪个模板都成视频复刻」）：
+   * 这是**内存 ref**，组件一旦卸载就丢。而 ConsoleBody 会被卸载（点「更多能力」
+   * 曾用 `hl:close-console` 关 tab、切会话等）→ 回来点模板卡时 requested 为空
+   * → 回落 `'replication'` → 点什么都成复刻。
+   * 修：**同步镜像到 sessionStorage**（同标签页有效、不跨会话），组件重启后能恢复。 */
+  const REQUESTED_KEY = 'hl-requested-agent'
+  const requestedAgentRef = useRef<string>(((): string => {
+    try { return sessionStorage.getItem(REQUESTED_KEY) ?? '' } catch { return '' }
+  })())
+  /** 写入 requested（同时落 sessionStorage，防组件卸载丢意图）。 */
+  const setRequestedAgent = (v: string): void => {
+    requestedAgentRef.current = v
+    try {
+      if (v === '') sessionStorage.removeItem(REQUESTED_KEY)
+      else sessionStorage.setItem(REQUESTED_KEY, v)
+    } catch { /* 非致命 */ }
+  }
 
   /* ⭐O175bu（1202 回到文档原设计）：
    * 文档 §六.2 明确：「ConsoleBody 向导分支（wizardOn 且无模块/模板态时接管）」——
@@ -427,7 +443,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         console.warn(`[ConsoleBody] 本会话属于「${owned}」，忽略切换到「${id}」（请开新会话）`)
         return
       }
-      requestedAgentRef.current = id
+      setRequestedAgent(id)
       setAgentId(id)
       /* 切 agent 时收掉模块/模板态（否则会残留在新 agent 的面板上）。 */
       setModuleConsole(null)
@@ -459,7 +475,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
           return
         }
         sessionStorage.removeItem('hl-pending-agent')
-        requestedAgentRef.current = pending
+        setRequestedAgent(pending)
         setAgentId(pending)
         setModuleConsole(null)
         setTemplateSchema(null)
@@ -752,7 +768,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
           } catch { /* 非致命 */ }
           return ''
         })()
-        if (pending2 !== '') requestedAgentRef.current = pending2
+        if (pending2 !== '') setRequestedAgent(pending2)
         /* ⭐⭐O175cp（1202 全链审计，**D4 复制阻断项**）：
          *
          * `requestedAgentRef` 是「**开始页**点卡请求的 agent」，它跨会话不清。
@@ -775,7 +791,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
          * 回落成复刻向导（实测：点口播/小红书/电商图都画成「上传要复刻的视频」）。
          * 现在改为：只有**从一个已有会话切到另一个会话**（cameFromHome === false）
          * 才清空。从开始页点卡进来的那一次保留 requested —— 那是本次入口意图。 */
-        if (inferred === '' && pending2 === '' && !cameFromHome) requestedAgentRef.current = ''
+        if (inferred === '' && pending2 === '' && !cameFromHome) setRequestedAgent('')
         const requested = requestedAgentRef.current
         setAgentId(inferred !== '' ? inferred : (requested !== '' ? requested : 'replication'))
         if (state.draft !== null && state.draft !== undefined) restoreDraft(state.draft)

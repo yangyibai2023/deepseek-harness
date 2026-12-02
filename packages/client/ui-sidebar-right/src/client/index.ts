@@ -386,6 +386,21 @@ export function apply(ctx: ClientContext): void {
     // 适配：closeKind 已不存在，按 mounted 会话经 closeIn 关控制台 tab。
     // V31g：控制台关闭且无其他活动 tab 时，同时收起右栏栏体——空栏残留
     // 会把主页模板区挤压变形且无法自行恢复（用户实测）。
+    /* ⭐⭐⭐O176j（1202 用户实测回归「点哪个模板都成视频复刻」）：
+     * **只折叠栏体、不关控制台 tab** —— 给 hub 这类「纯导航层」用。
+     *
+     * 为什么需要单独一个事件：`hl:close-console` 会 `closeIn(sid, CONSOLE_ID)`，
+     * 把 ConsoleBody **卸载**；而 ConsoleBody 的 `requestedAgentRef`（本次点卡意图）
+     * 是内存 ref，卸载即丢 → 用户再点模板卡时回落 `'replication'`
+     * → 「点什么都成视频复刻」。
+     *
+     * 教训：**「让右栏消失」不等于「销毁控制台」**。折叠栏体就够，tab 与组件状态全留。 */
+    const onCollapseRightbar = (): void => {
+      try {
+        if (controller.isExpanded()) controller.toggleExpanded()
+      } catch { /* 右栏未挂载时静默 */ }
+    }
+
     const onCloseConsole = (): void => {
       const sid = controller.mounted.getSnapshot()
       if (sid !== undefined) {
@@ -595,6 +610,8 @@ export function apply(ctx: ClientContext): void {
     window.addEventListener('hl:open-template-console', onOpenTemplateConsole)
     window.addEventListener('hl:open-module-console', onOpenModuleConsole)
     window.addEventListener('hl:close-console', onCloseConsole)
+    /* O176j：hub 等纯导航层用「只折叠」（见 onCollapseRightbar 注释）。 */
+    window.addEventListener('hl:collapse-rightbar', onCollapseRightbar)
     /* ⭐⭐⭐O175bz（1202，查 README.zh:97 后定案）：
      *
      * 文档明确：关闭/隐藏右栏的正确 API 是 **`controller.toggleExpanded()`**
@@ -710,6 +727,7 @@ export function apply(ctx: ClientContext): void {
       disposeSeat()
       window.removeEventListener('hl:open-console', onOpenConsole)
       window.removeEventListener('hl:close-console', onCloseConsole)
+    window.removeEventListener('hl:collapse-rightbar', onCollapseRightbar)
       window.removeEventListener('hl:collapse-console', onCollapseConsole)
       window.removeEventListener('hl:mode-change', onModeCleared)
       window.removeEventListener('hl:start-replication', onStartReplication)
