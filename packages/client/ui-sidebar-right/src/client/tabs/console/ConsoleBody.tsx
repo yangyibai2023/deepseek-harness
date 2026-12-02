@@ -13,6 +13,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+/* ⭐O190（2026-12-02）：模板归属单一权威源（与 index.ts 共用同一份表）。 */
+import {
+  AGENT_BY_SNAPSHOT as AGENT_BY_SNAPSHOT_SHARED,
+  AGENT_BY_TEMPLATE as AGENT_BY_TEMPLATE_SHARED,
+} from '../../templateAttribution.ts'
 import { schemaForTemplate, type TemplateSchema } from './templateSchemas.ts'
 import { VIDEO_REPLICATION_SCHEMA } from './schema.ts'
 import { ReplicationWizard } from './ReplicationWizard.tsx'
@@ -372,31 +377,17 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * 这样「一对一」是结构性保证：做海报的会话永远开海报（并恢复到它自己的进度），
    * 做复刻的会话永远开复刻，与用户后来点过哪张卡完全无关。
    */
-  /** 快照 key → agentId。**新增模板必须在此登记**，否则它的会话会被判成默认。 */
-  const AGENT_BY_SNAPSHOT: Record<string, string> = {
-    hlWizard: 'replication',
-    hlPosterWizard: 'poster',
-    hlDaohuoWizard: 'daohuo',
-    hlKouboWizard: 'koubo',
-    hlVlogWizard: 'vlog',
-    hlDianshangWizard: 'dianshang',
-    hlXhsWizard: 'xiaohongshu',
-    hlPptWizard: 'ppt',
-  }
-  /** ⭐O175bp：`workflow_stage` 上报的 template 名 → agentId。
-   *  这是**最权威**的归属来源（agent 主动上报、与后续聊天无关）。
-   *  名字必须与 `services/mcp-tools/src/tools/workflowStage.ts` 的
-   *  `TEMPLATE_STAGES` 键一致。⛔ 新增模板时两处都要登记。 */
-  const AGENT_BY_TEMPLATE: Record<string, string> = {
-    视频复刻: 'replication',
-    海报图片: 'poster',
-    带货视频: 'daohuo',
-    口播视频: 'koubo',
-    Vlog视频: 'vlog',
-    电商图片: 'dianshang',
-    小红书图文: 'xiaohongshu',
-    PPT生成: 'ppt',
-  }
+  /* ⭐⭐O190（2026-12-02）：两张映射表已迁到 `../../templateAttribution.ts`
+   * （单一权威源）。原实现本文件与 index.ts 各写一份，且**判据不一致**：
+   * 这里看 workflow.template + draft，index.ts 只看 draft →
+   * 用户实测「点用过模板的对话，右栏根本没打开」。
+   *
+   * 共享模块导出：AGENT_BY_TEMPLATE（workflow.template → agentId，最权威）
+   * / AGENT_BY_SNAPSHOT（draft key → agentId）/ inferSessionAgent（统一判定）。
+   * ⛔ 新增模板只在 templateAttribution.ts 加一行，两处消费方自动同步。
+   * 注意 AGENT_BY_SNAPSHOT 在这里是**数组**（保持 key 声明顺序用于遍历匹配）。 */
+  const AGENT_BY_SNAPSHOT = AGENT_BY_SNAPSHOT_SHARED
+  const AGENT_BY_TEMPLATE = AGENT_BY_TEMPLATE_SHARED
   /** 当前会话快照推断出的 agent（'' = 该会话还没有可识别的快照）。 */
   const snapshotAgentRef = useRef<string>('')
   /** 诊断用：让 onAgent 闭包能读到当前 sessionId（effect 只注册一次）。 */
@@ -767,7 +758,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         const wfTemplate = typeof state.workflow?.template === 'string' ? state.workflow.template : ''
         if (wfTemplate !== '') inferred = AGENT_BY_TEMPLATE[wfTemplate] ?? ''
         if (inferred === '') {
-          for (const [key, agent] of Object.entries(AGENT_BY_SNAPSHOT)) {
+          /* O190：AGENT_BY_SNAPSHOT 现在是数组（[{key, agent}]），按声明顺序遍历。 */
+          for (const { key, agent } of AGENT_BY_SNAPSHOT) {
             const v = draft[key]
             if (v !== undefined && v !== null) { inferred = agent; break }
           }

@@ -23,6 +23,10 @@
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import { observeSidebarFocus } from './focus.ts'
 import { registerSidebarShortcuts } from './shortcuts.ts'
+/* ⭐O190（2026-12-02）：模板归属单一权威源。
+ * 以前 index.ts 与 ConsoleBody.tsx 各写一份映射且判据不一致（前者只看 draft，
+ * 后者看 workflow+draft）→ 「点用过模板的对话右栏不弹」。现统一到这里。 */
+import { inferSessionAgent } from './templateAttribution.ts'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -97,26 +101,10 @@ const NS = 'sidebarRight'
  * ⛔ 新增模板时必须同时更新这里与 ConsoleBody 的 AGENT_BY_SNAPSHOT
  *    （门禁 I10ew3 校验两处一致）。
  */
-const SNAPSHOT_AGENTS: ReadonlyArray<{ key: string; agent: string }> = [
-  { key: 'hlWizard', agent: 'replication' },
-  { key: 'hlPosterWizard', agent: 'poster' },
-  { key: 'hlDaohuoWizard', agent: 'daohuo' },
-  { key: 'hlKouboWizard', agent: 'koubo' },
-  { key: 'hlVlogWizard', agent: 'vlog' },
-  { key: 'hlDianshangWizard', agent: 'dianshang' },
-  { key: 'hlXhsWizard', agent: 'xiaohongshu' },
-  { key: 'hlPptWizard', agent: 'ppt' },
-]
-
-/** 从 draft 里认出「这是哪个模板的会话」。返回 null = 不是模板会话。 */
-function agentOfDraft(draft: Record<string, unknown> | null | undefined): string | null {
-  if (draft === null || draft === undefined) return null
-  for (const { key, agent } of SNAPSHOT_AGENTS) {
-    const v = draft[key]
-    if (v !== undefined && v !== null) return agent
-  }
-  return null
-}
+/* ⭐O190（2026-12-02）：本地 SNAPSHOT_AGENTS/agentOfDraft 已迁到
+ * `templateAttribution.ts`（单一权威源，含 workflow.template 判据）。
+ * 本文件的两个恢复分支现统一用 `inferSessionAgent`（同时看 workflow + draft），
+ * 不再直接调 agentOfDraft —— 故此处不留薄包装（避免未使用变量）。 */
 
 /** Required browser services: the slot registry, the frame's panel actions, copy, and the resource model. */
 export const inject = ['slots', 'layout', 'locale', 'resources', 'sessions', 'uiSession', 'shortcuts']
@@ -376,7 +364,47 @@ export function apply(ctx: ClientContext): void {
               localStorage.setItem('hl-replication-sessions', JSON.stringify(list.slice(-50)))
             }
           } catch { /* 非致命 */ }
-          diag('probe-hit-open', { sid, source })
+          /* ⭐⭐⭐O188（2026-12-02 用户实测「点共享协作/更多能力，右栏自动弹口播」）：
+           *
+           * ## 这里才是真凶（原判据漏看页面作用域）
+           * 本函数只问「这个会话有没有创作状态」，命中就 `openConsoleRetrying(true)`
+           * —— **完全不看用户现在在哪个一级菜单**。于是：
+           *   ① 用户在「新建任务」页点口播 → 该会话有了 hlKouboWizard 草稿
+           *   ② 关 App 重开（hl-console-mode 被启动逻辑清掉，但
+           *      hl-replication-sessions 与服务的 draft 都还在）
+           *   ③ 启动时 session-switched → 本 probe 命中 hasState=true
+           *   ④ → openConsoleRetrying(true) 强行展开右栏并恢复口播向导
+           *   ⑤ 用户点「共享协作」→ hub 只折叠不关 tab → 口播向导留在右栏
+           *
+           * 实测日志铁证：`{"hlReplication":true,"stage":"probe-hit-open",...}`
+           *
+           * ## 修法（用户 2026-12-02 定的归属模型）
+           * 每个一级菜单 → 中间页 → 该页自己的右栏。模板向导**只属于「新建任务」
+           * 作用域**。当前若在 hub 页（dataset.hlHub='1'），不得自动开台。
+           *   · 在 hub 页 → 跳过开台（右栏保持关闭/空）
+           *   · 在开始页/会话页（hlHub='0'）→ 保留原行为（自动恢复，O175d 要求）
+           *
+           * ⛔ 不变量：点回「用过模板的对话」时右栏仍还原到第 N 步
+           *    —— 那条路径 hlHub='0'，不受影响。 */
+          const onHubPage = ((): boolean => {
+            try { return document.body.dataset.hlHub === '1' } catch { return false }
+          })()
+          if (onHubPage) {
+            diag('probe-hit-skip-hub', { sid, source })
+            return
+          }
+          /* ⭐O190（2026-12-02）：开台前把「本会话属于哪个模板」写成待打开标记，
+           * 让 ConsoleBody 挂载/消费时直接显示**正确的**向导。
+           * 原实现只 openConsoleRetrying(true) 不传 agent → ConsoleBody 回落
+           * 默认 'replication' → 用户点小红书/口播会话却看到复刻向导。 */
+          const { agent: probedAgent, from: probedFrom } = inferSessionAgent(state as {
+            workflow?: unknown
+            draft?: Record<string, unknown> | null
+          })
+          diag('probe-hit-open', { sid, source, agent: probedAgent, from: probedFrom })
+          if (probedAgent !== null) {
+            try { sessionStorage.setItem('hl-pending-agent', probedAgent) } catch { /* 非致命 */ }
+          }
           openConsoleRetrying(true)
         })
         .catch(() => { diag('probe-error', { sid, source }) })
@@ -470,6 +498,13 @@ export function apply(ctx: ClientContext): void {
             localStorage.setItem('hl-replication-sessions', JSON.stringify(list.slice(-50)))
           } catch { /* 非致命 */ }
         }
+        /* ⚠️O188 调查留痕：本分支（replicationModeFresh，10 分钟 TTL）**不是**
+         * 「点 hub 页弹出口播」的成因——实测该键在启动时被
+         * ConversationContent 的一次性清理摘掉（hl-console-mode 根本不存在），
+         * 所以本分支不会被走到。真正的成因在 ensureReplicationConsole 的
+         * probe-hit-open（见该函数内 O188 注释）。
+         * 这里**不加**守卫：保持 O175d 的原有语义（鲜活期内按快照恢复），
+         * 避免改到「对话还原」这条用户明确要求保留的路径。 */
         /* ⭐O175d 修（1130 用户实测「点开用过模板的会话，右栏没恢复向导」）：
          *
          * 上面这个 return 的原意是「复刻模式鲜活期间**不要关闭**创作台」
@@ -487,10 +522,36 @@ export function apply(ctx: ClientContext): void {
             const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sid)}`, {
               signal: AbortSignal.timeout(2500),
             })
-            const j = (await res.json()) as { draft?: Record<string, unknown> | null }
-            /* O175co：按**全部模板**的快照 key 判定，不再只认 hlWizard。 */
-            const agent = agentOfDraft(j.draft)
+            const j = (await res.json()) as {
+              workflow?: unknown
+              draft?: Record<string, unknown> | null
+            }
+            /* ⭐O190（2026-12-02）：改用**统一判定**——同时看 workflow.template
+             * 与 draft 快照。原实现只看 draft，导致「有 workflow 但没填过表单」
+             * 的会话被判成无状态（用户实测：小红书图文会话右栏不弹）。 */
+            const { agent } = inferSessionAgent(j)
             if (agent === null) return
+            /* ⭐⭐⭐O188（2026-12-02）：**自动恢复路径之三**必须判页面作用域。
+             *
+             * 三条自动恢复路径（都会在用户没点任何东西时开台）：
+             *   ① ensureReplicationConsole 的 probe-hit-open
+             *   ② session-switched 的 snapshot-restore（!registered 分支）
+             *   ③ 本处 replication-hold-restore（replicationModeFresh 分支）
+             * 三条都必须遵守「模板向导只属于新建任务作用域」。
+             *
+             * ⛔ **不加**在 openConsoleRetrying 总出口：那里还有用户主动点击
+             *    的合法入口（hl:open-module-console = 更多能力页的声音/形象/人物
+             *    面板、hl:open-template-console、hl:start-replication），
+             *    在总出口加 hub 守卫会**误拦自己页面的右栏**。
+             *
+             * ⛔ 不变量：点回「用过模板的对话」（hlHub='0'）仍按快照还原。 */
+            const onHubPage = ((): boolean => {
+              try { return document.body.dataset.hlHub === '1' } catch { return false }
+            })()
+            if (onHubPage) {
+              diag('session-switched-hold-skip-hub', { sid, agent })
+              return
+            }
             diag('session-switched-replication-hold-restore', { sid, agent })
             try {
               localStorage.setItem('hl-console-mode', 'agent')
@@ -503,6 +564,38 @@ export function apply(ctx: ClientContext): void {
         })()
         return
       }
+      /* ⭐⭐⭐O189（2026-12-02 用户实测「点对话，右栏根本没打开」）：
+       *
+       * ## 原逻辑的致命前提
+       * 原代码是 `else if (!registered) { 查快照 → 恢复右栏 }`。
+       * `registered` = 该 sid 是否在 localStorage['hl-replication-sessions'] 里。
+       * 于是「已经登记过的会话」**完全不查快照、不恢复右栏**。
+       *
+       * ## 实测（2026-12-02，dev 环境）
+       * 注册表累积了 **47 条**（历史测试残留），几乎覆盖所有用过的会话。
+       * 其中 session-982f1d85 有真实的 hlKouboWizard 草稿
+       * （/hl/console-state 返回 {"draft":{"hlKouboWizard":{...}}}），
+       * 但它已在注册表里 → registered=true → 点它右栏**不弹**。
+       *
+       * ## 用户需求（O175d，2026-11-30）
+       * 「点回用过模板的会话，右栏要恢复它当时的向导与进度」
+       * —— 现在这条需求被 registered 前提**整条阻断**，只在
+       * 「尚未登记」这一小段窗口里偶然成立。
+       *
+       * ## 修法（用户 2026-12-02 拍板方案 A）
+       * **去掉 !registered 阻断**：只要有快照就恢复（含已完成态——
+       * 用户要的是"还原它进行到哪一步"，完成态也是状态）。
+       * 注册表降级为「省一次请求的缓存提示」，不再构成开台前提。
+       *
+       * ## 为什么安全
+       * · 判据仍是**服务端 per-session 快照**（/hl/console-state），
+       *   不是注册表这个跨会话全局缓存 → 不会串台。
+       * · 无快照时仍走原清理逻辑（关台 + 清 mode），不重现
+       *   2026-10-23「无关对话自动弹面板」事故。
+       * · hub 页守卫（O188）在下面继续生效 → 在共享协作/更多能力等
+       *   hub 页时仍不弹。
+       * · 代价：每次切会话多一次本地请求（几毫秒）——原注释担心的
+       *   「省一次请求」换来的正是这个 bug，不值得。 */
       if (!registered && justEnteredReplication) {
         diag('session-switched-adopt', { sid })
         try {
@@ -510,16 +603,20 @@ export function apply(ctx: ClientContext): void {
           list.push(sid)
           localStorage.setItem('hl-replication-sessions', JSON.stringify(list.slice(-50)))
         } catch { /* 非致命 */ }
-      } else if (!registered) {
+      } else {
         /* ── O175 v21（1130 用户令「再次点击该对话时，仍会自动打开右侧边栏，
          * 并进入当时使用模板对应的状态」）──────────────────────────────
-         * 切到一个**未登记**的会话时，先向宿主查一次该会话是否存有向导快照
-         * （/hl/console-state → draft.hlWizard）。有 → 这是"用过模板的会话"：
-         * 恢复复刻模式标记 + 自动开台，让向导读回快照回到当时那一步。
+         * 切到一个会话时，先向宿主查一次该会话是否存有向导快照
+         * （/hl/console-state → draft.hlKouboWizard 等）。有 → 这是"用过模板
+         * 的会话"：恢复复刻模式标记 + 自动开台，让向导读回快照回到当时那一步。
          * 查不到 → 维持原行为（关台 + 清 mode），不会重现 2026-10-23 的
          * 「无关对话自动弹面板」事故（那次是无条件开台，这里是按会话快照开）。
          * 探测走异步且**不阻塞**本监听器的同步路径：先按老逻辑关台，命中
-         * 快照再开回来（用户看到的是"自动打开"，中间不闪空白）。 */
+         * 快照再开回来（用户看到的是"自动打开"，中间不闪空白）。
+         *
+         * ⭐ O189（2026-12-02）：原条件为 `else if (!registered)`，
+         * 把「已登记会话」整条阻断 → 用户实测「点对话右栏根本不打开」。
+         * 现改为无条件进入（详见上方 O189 长注释）。 */
         void (async () => {
           let hasSnapshot = false
           let restoredAgent: string | null = null
@@ -527,10 +624,23 @@ export function apply(ctx: ClientContext): void {
             const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sid)}`, {
               signal: AbortSignal.timeout(2500),
             })
-            const j = (await res.json()) as { draft?: Record<string, unknown> | null }
-            /* O175co：同上，按全部模板的快照 key 判定。 */
-            restoredAgent = agentOfDraft(j.draft)
+            const j = (await res.json()) as {
+              workflow?: unknown
+              draft?: Record<string, unknown> | null
+            }
+            /* ⭐O190（2026-12-02）：统一判定（workflow.template > draft）。
+             * 这是「点对话右栏不弹」的**直接修复点**：
+             * 会话 session-63d4627b 的服务端状态是
+             *   {"workflow":{"template":"小红书图文","stage":"拆解"},"draft":null}
+             * 旧代码只看 draft → null → 判无快照 → 不弹右栏。
+             * 改用统一判定后：workflow.template='小红书图文' → agent='xiaohongshu'
+             * → 正常开台并恢复到「拆解」那一步。 */
+            const inferred = inferSessionAgent(j)
+            restoredAgent = inferred.agent
             hasSnapshot = restoredAgent !== null
+            if (hasSnapshot) {
+              diag('session-switched-agent-inferred', { sid, from: inferred.from, agent: restoredAgent })
+            }
           } catch { /* 宿主未就绪 → 无快照 */ }
           if (!hasSnapshot) {
             try { controller.closeIn(sid as SessionId, CONSOLE_ID as TabId) } catch { /* 无 tab 时静默 */ }
@@ -539,6 +649,41 @@ export function apply(ctx: ClientContext): void {
             return
           }
           /* 命中快照：登记为复刻会话 + 恢复模式标记 + 开台（只动右栏）。 */
+          /* ⭐⭐⭐O188（2026-12-02 用户实测「点共享协作/更多能力，右栏自动弹口播」）：
+           *
+           * ## 真凶就是这一段（实测日志：session-switched-snapshot-restore）
+           * 本分支只问「这个会话有没有模板快照」，命中就：
+           *   写全局 hl-console-mode='agent' + sessionStorage['hl-pending-agent']
+           *   + dispatch('hl:open-console')  → 开台恢复向导
+           * **完全不看用户现在在哪个一级菜单**（grep activeHub 在本包零命中）。
+           *
+           * ## 事故链（真机 + 日志双证实）
+           *   ① 用户在「新建任务」页点口播 → 该会话产生 hlKouboWizard 草稿
+           *   ② 关 App 重开 → 启动时 session-switched（3 秒窗口之后仍会触发）
+           *   ③ 本分支命中 hasSnapshot=true → 自动开台恢复口播向导
+           *   ④ 用户点「共享协作」→ hub 只折叠不关 tab → 口播向导留在右栏
+           *   实测：http://127.0.0.1:3080/hl/console-state 返回
+           *        {"draft":{"hlKouboWizard":{...}}}  ← 快照确实在
+           *
+           * ## 用户定的归属模型（2026-12-02）
+           * 每个一级菜单 → 中间页 → 该页自己的右栏。模板向导**只属于
+           * 「新建任务」作用域**。当前在 hub 页（共享协作/更多能力/资产空间/
+           * 运营面板/专家与技能）时，不得自动开台。
+           *
+           * ## 修法
+           *   · 在 hub 页（dataset.hlHub='1'）→ 只登记归属，**不开台**
+           *   · 在开始页/会话页（hlHub='0'）→ 保留原行为（O175d 要求）
+           *
+           * ⛔ 不变量（用户明确要求保留）：**点回「用过模板的对话」时，
+           *    右栏仍须还原到该会话的第 N 步** —— 那条路径 hlHub='0'，
+           *    本守卫不拦截，功能原样保留。 */
+          const onHubPage = ((): boolean => {
+            try { return document.body.dataset.hlHub === '1' } catch { return false }
+          })()
+          if (onHubPage) {
+            diag('session-switched-snapshot-skip-hub', { sid, agent: restoredAgent })
+            return
+          }
           diag('session-switched-snapshot-restore', { sid })
           try {
             const list = Array.isArray(rep) ? rep : []
@@ -625,11 +770,11 @@ export function apply(ctx: ClientContext): void {
      *
      * 新增专用事件 `hl:collapse-console`：**直接收起整列**，不看 tab 状态。
      * 派发方在 ConsoleBody（同包，拿不到 controller），执行方在这里（能拿到）。 */
-    const onCollapseConsole = (): void => {
-      try {
-        if (controller.isExpanded()) controller.toggleExpanded()
-      } catch { /* 右栏未挂载时静默 */ }
-    }
+    /* ⭐O190（2026-12-02）：与上方 onCollapseRightbar 实现完全相同（都是
+     * 「已展开才 toggleExpanded」）。合并为一个函数，语义更清楚：
+     * 两个事件（hl:collapse-rightbar / hl:collapse-console）都表示
+     * 「把右栏栏体收起」，不销毁 ConsoleBody（O176j 教训）。 */
+    const onCollapseConsole = onCollapseRightbar
     window.addEventListener('hl:collapse-console', onCollapseConsole)
     window.addEventListener('hl:mode-change', onModeCleared)
     window.addEventListener('hl:start-replication', onStartReplication)
@@ -727,7 +872,7 @@ export function apply(ctx: ClientContext): void {
       disposeSeat()
       window.removeEventListener('hl:open-console', onOpenConsole)
       window.removeEventListener('hl:close-console', onCloseConsole)
-    window.removeEventListener('hl:collapse-rightbar', onCollapseRightbar)
+      window.removeEventListener('hl:collapse-rightbar', onCollapseRightbar)
       window.removeEventListener('hl:collapse-console', onCollapseConsole)
       window.removeEventListener('hl:mode-change', onModeCleared)
       window.removeEventListener('hl:start-replication', onStartReplication)
