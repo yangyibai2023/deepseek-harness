@@ -271,7 +271,11 @@ export function AgentPresetSection({
                     {row.broken === undefined ? null : <span className={css.brokenBadge}>
                       {t('brokenBadge')}<span className={css.brokenTip} aria-hidden="true">{row.broken}</span>
                     </span>}
-                    <Tag tone={row.isDefault ? 'solid' : 'outline'}>
+                    {/* O211（1203 规范 §三.1「无边框」）：outline 档带 0.5px 描边
+                     * → 改用 neutral 档（灰底胶囊，无描边）。
+                     * ⛔ 不改 Tag 原语本身：它是跨包共享的（设置页也在用），
+                     *   动原语会污染别的页面。只在这里换档位。 */}
+                    <Tag tone={row.isDefault ? 'solid' : 'neutral'}>
                       {row.isDefault ? t('inUse') : t(builtIn ? 'builtInGroup' : 'customGroup')}
                     </Tag>
                   </span>

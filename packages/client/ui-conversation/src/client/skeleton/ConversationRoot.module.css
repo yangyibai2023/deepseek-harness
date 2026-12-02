@@ -615,43 +615,55 @@
 }
 
 /* HeightLab：资料库页内双标签（素材管理 / 知识库），与原生页签同风格。 */
+/* ── O211（2026-12-03）资产空间套用一级页设计规范 ─────────────────────
+ *
+ * 依 `docs/70-PLANS/2026-11-29-HeightLab一级页设计规范.md` 三原则：
+ *   ① 无边框（下划线 tab 的容器 border-bottom + ::after 指示器都属「分割线」）
+ *   ② 灰底圆角（rgba(127,127,127,0.07)，⛔ 不用 --dsw-alias-bg-l2）
+ *   ③ 突出/不突出要有设计（active 用主色 + 加粗，不用下划线）
+ *
+ * 改动范围：libraryTabs/libraryTab/libraryCard/libraryInput/libraryActionButton/
+ * libraryActionBar 六处。经全仓 grep 确认这些类**只被 HeightLab* 文件消费**
+ * （HeightLabLibraryPage / MaterialPanel / KnowledgePanel / AssetLibraryPage），
+ * 不涉及上游其他页面，因此可以放心改语义。 */
 .libraryTabs {
   display: flex;
+  align-items: center;
   gap: 28px;
   /* 2026-11-08：与 header 的 48px 左内距对齐（原 24 会与大标题错位）。 */
-  padding: 0 clamp(24px, 4vw, 48px);
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  padding: 12px clamp(24px, 4vw, 48px) 0;
+  /* O211：⛔ 原 border-bottom 分割线已删（规范 §二.1「贴顶无分割线」）。 */
 }
 
 .libraryTab {
   position: relative;
-  padding: 8px 2px 10px;
+  padding: 6px 2px;
   border: none;
   background: transparent;
-  font-size: 13px;
-  line-height: 16px;
+  font-size: 15px;
+  line-height: 22px;
   font-weight: 500;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
 }
 
+/* O211：⛔ 下划线指示器整体停用 —— 规范 §二.2「选中态用主色+加粗，不用下划线」。
+ * 保留空规则带注释而不是删掉 ::after，是因为未来若要做 hover 微动效还需要它。 */
 .libraryTab::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: -1px;
-  left: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: transparent;
+  content: none;
+}
+
+.libraryTab:hover {
+  color: var(--dsw-alias-label-secondary);
 }
 
 .libraryTabActive {
   color: var(--dsw-alias-label-primary);
+  font-weight: 600;
 }
 
 .libraryTabActive::after {
-  background: var(--dsw-alias-label-primary);
+  background: transparent;
 }
 
 /* HeightLab：知识库原生面板（上下布局：顶部新建，下方列表）。 */
@@ -660,7 +672,7 @@
   align-items: center;
   gap: 8px;
   padding: 12px 24px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  /* O211：⛔ 原 border-bottom 已删（规范 §三.1 无边框）。 */
   flex-shrink: 0;
 }
 
@@ -670,9 +682,10 @@
   gap: 6px;
   height: 30px;
   padding: 0 12px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  /* O211：1px 边框 → 灰底无边框（规范 §三.1+②）。 */
+  border: none;
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1);
+  background: rgba(127, 127, 127, 0.07);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 20px;
@@ -689,7 +702,9 @@
   gap: 6px;
   height: 30px;
   padding: 0 14px;
-  border: 1px solid transparent;
+  /* O211：原 `1px solid transparent`（占位边框，视觉不可见但会被边框普查抓到、
+   * 且与 libraryActionButton 的 30px 高度口径重复）→ 删除，高度靠 padding 撑。 */
+  border: none;
   border-radius: 8px;
   background: var(--dsw-alias-label-primary);
   color: var(--dsw-alias-bg-base);
@@ -844,9 +859,11 @@
   width: 100%;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  /* O211（1203 规范 §三.1+②）：1px 边框 → 灰底无边框。
+   * 聚焦改用 ring（outline）表达，不靠边框变色 —— 边框本身已不存在。 */
+  border: none;
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1);
+  background: rgba(127, 127, 127, 0.07);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   box-sizing: border-box;
@@ -854,16 +871,17 @@
 }
 
 .libraryInput:focus {
-  border-color: var(--dsw-alias-label-primary);
+  box-shadow: 0 0 0 2px rgba(127, 127, 127, 0.22);
 }
 
 .libraryTextarea {
   width: 100%;
   min-height: 100px;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  /* O211：同 .libraryInput —— 灰底无边框。 */
+  border: none;
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1);
+  background: rgba(127, 127, 127, 0.07);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   font-family: inherit;
@@ -932,9 +950,11 @@
   flex-direction: column;
   gap: 6px;
   padding: 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  /* O211（1203 规范 §三.1+②）：1px 边框 → 灰底无边框。
+   * ⛔ 不用 --dsw-alias-bg-layer-1/2（浅色主题≈纯白，作灰底不可见，O170 实测）。 */
+  border: none;
   border-radius: 12px;
-  background: var(--dsw-alias-bg-layer-1);
+  background: rgba(127, 127, 127, 0.07);
 }
 
 .libraryCardTitle {
@@ -1034,27 +1054,9 @@
 
 
 /* HeightLab：资料库页内双标签（素材管理 / 知识库），与原生页签同风格。 */
-
-
-
-
-.libraryTab::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: -1px;
-  left: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: transparent;
-}
-
-
-
-
-.libraryTabActive::after {
-  background: var(--dsw-alias-label-primary);
-}
+/* ── O211：此处原有 .libraryTab::after / .libraryTabActive::after 的**重复定义**，
+ * 是历史合并残留：它们出现在文件后段，会覆盖上面 652/665 行的 O211 去下划线改动，
+ * 导致「改了没生效」。已删除（定义唯一留在 638 附近，带 O211 注释）。 */
 
 
 /* HeightLab：知识库原生面板（上下布局：顶部新建，下方列表）。 */

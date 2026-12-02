@@ -326,6 +326,21 @@ const groupTitleStyle: CSSProperties = {
   color: 'var(--dsw-alias-label-primary)',
 }
 
+/* O211（1203 一级页设计规范 §三.2「灰底圆角区分层次」）：
+ * 分组从「裸标题 + 卡片列」改成「一张灰底卡包住标题 + 卡片列」，
+ * 与运营面板 `.opsCard` 同一视觉语言。
+ * ⛔ 灰底用 rgba(127,127,127,0.07) 叠加，不用 --dsw-alias-bg-l2（≈纯白不可见）。 */
+const hubGroupCardStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+  maxWidth: 960,
+  padding: '16px 18px',
+  borderRadius: 'var(--dsw-radius-lg, 16px)',
+  background: 'rgba(127, 127, 127, 0.07)',
+  boxSizing: 'border-box',
+}
+
 const studioGridStyle: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
@@ -361,8 +376,11 @@ const studioIconWrapStyle: CSSProperties = {
   width: 48,
   height: 48,
   borderRadius: 'var(--dsw-radius-lg, 12px)',
-  border: '0.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,0.12))',
-  background: 'transparent',
+  /* O211（1203 一级页设计规范 §三.1「无边框」）：原 0.5px 描边 → 灰底块。
+   * 图标块需要一点容器感，用灰底表达层次而不是描边（规范三原则②）。
+   * ⛔ 不用 --dsw-alias-bg-l2（浅色主题≈纯白，作灰底不可见，O170 实测）。 */
+  border: 'none',
+  background: 'rgba(127, 127, 127, 0.07)',
   color: 'var(--dsw-alias-label-secondary, #61666B)',
   boxSizing: 'border-box',
 }
@@ -1020,7 +1038,7 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
           ) : creationTab === 'video' ? (
             <>
               {STUDIO_GROUPS.map(group => (
-                <section key={group.title} style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 960 }}>
+                <section key={group.title} style={hubGroupCardStyle}>
                   <h3 style={groupTitleStyle}>{group.title}</h3>
                   <div style={studioGridStyle}>
                     {STUDIO_CARDS.filter(card => group.modules.includes(card.moduleId)).map(card => (
@@ -1049,7 +1067,7 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
                             }))
                           /* O44 交互重构：模块卡点击=浏览态（右栏换网格，
                            * 不切会话不关创作中心）；点右栏模板才开创作会话。 */
-  window.dispatchEvent(new CustomEvent('hl:open-console'))
+                          window.dispatchEvent(new CustomEvent('hl:open-console'))
                           window.dispatchEvent(new CustomEvent('hl:open-module-console', {
                             detail: { moduleId: card.moduleId, name: card.name, desc: card.desc, icon: '', templates },
                           }))
@@ -1089,7 +1107,7 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
       ) : page === 'lab' ? (
         <div style={hubPageStyle}>
           {LAB_SECTIONS.map(section => (
-            <section key={section.title} style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 960 }}>
+            <section key={section.title} style={hubGroupCardStyle}>
               <h3 style={groupTitleStyle}>{section.title}</h3>
               <div style={studioGridStyle}>
                 {section.items.map(item => (

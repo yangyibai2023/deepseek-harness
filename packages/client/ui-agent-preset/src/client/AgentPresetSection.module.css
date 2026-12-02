@@ -51,38 +51,54 @@
   gap: 12px;
 }
 
+/* ── O211（2026-12-03）预设卡套用一级页设计规范 ────────────────────────
+ *
+ * 依 docs/70-PLANS/2026-11-29-HeightLab一级页设计规范.md：
+ *   §三.1「无边框」→ 0.5px 描边删除
+ *   §三.2「灰底圆角区分层次」→ 用 rgba(127,127,127,.07)
+ *
+ * ⛔ 原填充 token `--dsw-alias-settings-card-fill` = `--dsw-alias-bg-layer-2`，
+ *   浅色主题≈纯白 —— 正是规范点名不许当灰底的那个值（O170 实测不可见），
+ *   所以必须换成 0.07 叠加。
+ *
+ * 选中态改写：原来靠 border-color 变蓝表达选中；边框删掉后改用
+ *   更深灰底 + 柔和阴影（O207 已验证「不用描边也能看出选中」的手法）。 */
 .card {
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border: none;
   border-radius: var(--dsw-radius-xl);
   display: flex;
   flex-direction: column;
-  background: var(--dsw-alias-settings-card-fill);
-  transition: border-color .16s, background .16s;
+  background: rgba(127, 127, 127, 0.07);
+  transition: background .16s, box-shadow .16s;
 }
 
 
 .card:hover:not(.cardActive) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: rgba(127, 127, 127, 0.11);
 }
 
 /* The default preset reads as selected exactly like the Appearance cubes:
    platform fill + the bluish-400 border (static token — the bluish-400 step
    has no alias-layer name). */
 .cardActive {
-  background: var(--dsw-alias-bg-module-platform);
-  border-color: var(--dsw-static-neutral-bluish-400);
+  background: rgba(127, 127, 127, 0.14);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.06);
 }
 
 /* Mode selection is off, not the preset itself: mute only the selectable
    body while the independent view/copy/location actions stay fully usable. */
 /* A broken preset reads as damaged before anything else: the card cannot be
    picked, so its border carries the warning the disabled body cannot. */
+/* O211（1203）：边框已删 → 损坏警告不能再靠 border-color，改用
+ * 红色淡底 + 内阴影环（语义色属规范 §四.6 允许的「功能色」）。
+ * 这是「修一个不能坏一个」的现场：删边框时必须回头找出所有依赖边框语义的规则。 */
 .cardBroken {
-  border-color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, rgba(127, 127, 127, 0.07));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);
 }
 
 .cardBroken:hover {
-  border-color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, rgba(127, 127, 127, 0.07));
 }
 
 .brokenBadge {
@@ -360,18 +376,20 @@
   justify-content: center;
   gap: 6px;
   height: 44px;
-  border: 1px dashed var(--dsw-alias-border-l3);
+  /* O211（1203 规范 §三.1「无边框」）：原 1px dashed 虚线框 → 灰底无边框。
+   * 虚线框正是 O210 在运营面板里清掉的那一类「装饰性边框」。 */
+  border: none;
   border-radius: var(--dsw-radius-lg);
   font: inherit;
   font-size: 14px;
   line-height: 22px;
-  background: transparent;
+  background: rgba(127, 127, 127, 0.07);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
 }
 
 .creatorButton:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: rgba(127, 127, 127, 0.12);
 }
 
 .creatorButton:disabled {
@@ -395,7 +413,10 @@
   justify-content: center;
   width: 48px;
   height: 48px;
-  border: 0.5px solid var(--dsw-alias-border-l3, rgba(0, 0, 0, 0.12));
+  /* O211（1203 一级页设计规范 §三.1「无边框」）：0.5px 描边 → 灰底块
+   * （与更多能力页 studioIconWrapStyle 同一手法：用灰底表达容器感）。 */
+  border: none;
+  background: rgba(127, 127, 127, 0.07);
   border-radius: var(--dsw-radius-lg, 12px);
   color: var(--dsw-alias-label-secondary);
 }
