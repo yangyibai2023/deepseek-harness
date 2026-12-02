@@ -634,7 +634,7 @@
   gap: 24px;
   /* 2026-11-08：与 header 的 48px 左内距对齐（原 24 会与大标题错位）。 */
   /* O213：padding-top 12 → 4（与 .opsTabsModern 同口径，分页上移到折叠按钮水平线）。 */
-  padding: 4px clamp(24px, 4vw, 48px) 0;
+  padding: 4px clamp(24px, 4vw, 48px) 20px;
   /* O211：⛔ 原 border-bottom 分割线已删（规范 §二.1「贴顶无分割线」）。 */
 }
 
@@ -1702,8 +1702,12 @@
   /* O213（2026-12-03 用户令「所有页面的分页都上移，与左侧边栏折叠按钮在
    * 一个水平线」）：拖拽条已改为 position:absolute（不占布局高度），
    * 所以这里 padding-top 从 12 → 4，让首 tab 中心落在 y≈22（折叠按钮中心）。
-   * 实测：4 + tab 高 34/2 = 21 ≈ 折叠按钮 centerY 22。 */
-  padding: 4px clamp(24px, 4vw, 48px) 0;
+   * 实测：4 + tab 高 34/2 = 21 ≈ 折叠按钮 centerY 22。
+   *
+   * O214（2026-12-03 用户补充）：「分页的标签与下方内容之间需要保持一定的距离，
+   * 不然 UI 分布太丑了」——实测 tab 行底到内容顶 gap=0（完全贴死）。
+   * 故 padding-bottom 0 → 20px。三处（opscs/library/pageTabs）同步。 */
+  padding: 4px clamp(24px, 4vw, 48px) 20px;
   flex: 0 0 auto;
 }
 

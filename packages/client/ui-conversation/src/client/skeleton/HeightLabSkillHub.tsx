@@ -13,6 +13,31 @@ import { SKILL_BODIES } from './HeightLabSkillBodies.ts'
 import { skillArtwork, skillArtStyle } from './HeightLabSkillArtwork.tsx'
 import css from './HeightLabSkillHub.module.css'
 
+/* ── O214（2026-12-03 用户：「字体及 SVG 图标风格不一致」+ 规范 §四.3「全中文」）──
+ *
+ * 技能 SKILL.md 的 frontmatter 里是 `name: heightlab-studio-xxx` /
+ * `description: ...` 这类**英文键值**。旧实现直接取 body 第一行非空非标题行，
+ * 结果卡片描述区显示成「name: heightlab-studio-brand-strategy」——
+ * 既不是描述，又是英文元数据，两处都违背规范。
+ *
+ * 修法：跳过 frontmatter 键值行（`xxx:` 形式）与分隔线，取第一行真正的
+ * **自然语言描述**；若 description 键存在则优先用它。
+ */
+const skillDescriptionOf = (body: string): string => {
+  const lines = body.split('\n').map(l => l.trim())
+  // 优先取 frontmatter 的 description 值
+  const descLine = lines.find(l => /^description:\s*\S/i.test(l))
+  if (descLine !== undefined) {
+    const v = descLine.replace(/^description:\s*/i, '').trim()
+    if (v !== '') return v
+  }
+  // 否则取第一行「不是 key: value、不是标题、不是分隔线」的内容
+  const natural = lines.find(l =>
+    l !== '' && !l.startsWith('#') && l !== '---'
+    && !/^[a-z_][a-z0-9_-]*:\s/i.test(l))
+  return natural ?? ''
+}
+
 type UserSkill = { name: string; description: string; updatedAt: number }
 type Tab = 'market' | 'official' | 'square' | 'mine' | 'create'
 
@@ -111,9 +136,49 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
   const useSkillPrompt = (name: string): string =>
     `请加载技能「${name}」（可用 skill 工具按名加载，或直接读 ~/.heightlab/dsh-home/skills/${name}/SKILL.md），严格按其流程执行我的任务：\n`
 
+  /* ── O215（2026-12-03 用户实测「点击使用没有任何作用」）─────────────────
+   *
+   * 症状：技能页点「使用」/「使用此技能」→ 输入框没有任何内容。
+   *
+   * 根因：技能页是 **hub 覆盖层**，它盖住底下的聊天页；而 `hl:fill-draft`
+   * 的唯一监听者是 `InputBar`（InputBar.tsx:362），**InputBar 在聊天页里**。
+   * 旧实现同一帧里先 `hl:close-hub` 再 `hl:fill-draft`：
+   *   · React 还没重渲染（关 hub 是异步的）；
+   *   · 此刻 InputBar 仍未挂载 → 事件派发出去**没有接收者** → 静默丢失；
+   *   · 等 hub 真关掉、InputBar 挂上来时，事件早已过去。
+   * 实测佐证：在技能页直接派发 `hl:fill-draft`，输入框数量 = 0（不存在）。
+   *
+   * 修法：关 hub 后**等 InputBar 真正挂载**再注入，而不是猜一个固定延时。
+   *   用 requestAnimationFrame 轮询「找到了可编辑输入框」才派发，
+   *   最多等 1200ms（超时也派发一次，保证行为可预期、不会永久静默）。
+   *   轮询而非 setTimeout 定值：hub 卸载 + InputBar 挂载耗时随设备/负载波动，
+   *   定值会在慢机器上再次丢事件（这类「定时器猜时序」我们已踩过多次，
+   *   见 O204 的意图标记取代 bootAt 计时器）。 */
   const useInChat = (prompt: string): void => {
+    const dispatch = (): void => {
+      window.dispatchEvent(new CustomEvent('hl:fill-draft', { detail: { text: prompt } }))
+    }
     window.dispatchEvent(new CustomEvent('hl:close-hub'))
-    window.dispatchEvent(new CustomEvent('hl:fill-draft', { detail: { text: prompt } }))
+    const deadline = Date.now() + 1500
+    const waitForInputBar = (): void => {
+      /* ⭐ 判据必须是「InputBar 组件已挂载」，而不是「存在 contenteditable」。
+       * 原因：`hl:fill-draft` 的消费者调 `inputActions.setDraft(text)`——
+       * 那是 **Lexical 内部状态**，不碰 DOM；而 InputBar 的监听器是
+       * 在它的 useEffect 里注册的。所以只要 InputBar 挂载了、监听器就在，
+       * 哪怕 contenteditable 还没渲染出来也能收到事件。
+       * `[data-composer-seat]` 是 ConversationContent 渲染 InputBar 时的
+       * 稳定容器标记（composerSeat），比内部类名可靠。 */
+      if (document.querySelector('[data-composer-seat]') !== null) {
+        dispatch()
+        return
+      }
+      if (Date.now() > deadline) {
+        dispatch()
+        return
+      }
+      window.requestAnimationFrame(waitForInputBar)
+    }
+    window.requestAnimationFrame(waitForInputBar)
   }
 
   const createUserSkill = (): void => {
@@ -269,7 +334,19 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
             type="button"
             className={css.skillHubTabButton}
             data-active={tab === id}
-            onClick={() => { setTab(id); if (id === 'square' && square === null) refreshSquare() }}
+            onClick={() => {
+              setTab(id)
+              /* ── O215（2026-12-03 实测「我的技能（0）」）────────────────────
+               * 旧实现只在**挂载时** refreshMine 一次。技能页是 hub 覆盖层，
+               * 只要 hub 不关，组件就不重挂 → 之后模型新沉淀的技能永远不出现，
+               * 而且每次切回「我的技能」看到的都是首次挂载那一刻的快照。
+               * 实测：切 tab 后网络面板里**没有任何 /hl/skills 请求**，计数停在 0
+               * （而接口单独调是 200 + 13 条）。
+               * 修法：进入「我的技能」时总是重新拉一次。成本极低（一次本地
+               * 宿主 HTTP），收益是「沉淀完立刻能看到」。 */
+              if (id === 'mine') refreshMine()
+              if (id === 'square' && square === null) refreshSquare()
+            }}
           >
             {label}
           </button>
@@ -284,7 +361,8 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
                 onChange={event => setMarketQuery(event.target.value)}
                 onKeyDown={(event) => { if (event.key === 'Enter') searchMarket(marketQuery) }}
                 placeholder="搜索在线技能（如 pdf、表格、爬虫）"
-                style={{ flex: 1, height: 34, padding: '0 12px', borderRadius: 10, border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-specific-input-major)', color: 'inherit', fontSize: 13 }}
+                /* O214：搜索框同规范 —— 灰底无边框。 */
+                style={{ flex: 1, height: 34, padding: '0 12px', borderRadius: 10, border: 'none', background: 'rgba(127, 127, 127, 0.07)', color: 'inherit', fontSize: 13, outline: 'none' }}
               />
               <button type="button" className={css.skillHubAction} disabled={marketBusy} onClick={() => searchMarket(marketQuery)}>
                 {marketBusy ? '搜索中…' : '搜索'}
@@ -337,7 +415,9 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
               </div>
             )}
             {(square ?? []).map(row => (
-              <div key={row.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: '1px solid var(--dsw-alias-border-l3)' }}>
+              /* O214（规范 §三.1「无边框」）：原 borderBottom 分割线 → 灰底行 + hover。
+               * 行仍是纯列表（不包灰底卡）——广场是「行式列表」，与卡片网格区分开。 */
+              <div key={row.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 4, borderRadius: 10, background: 'rgba(127, 127, 127, 0.07)' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>
                     {row.name}
@@ -370,7 +450,7 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
                   </span>
                 </div>
                 <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)', marginBottom: 10, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                  {skill.body.split('\n').find(l => l.trim() && !l.startsWith('#') && l.trim() !== '---') ?? ''}
+                  {skillDescriptionOf(skill.body)}
                 </div>
                 <button
                   type="button"

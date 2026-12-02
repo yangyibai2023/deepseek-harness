@@ -1504,7 +1504,9 @@ label.registryOption {
    * padding-top 12 → 4，与运营面板/资产空间同口径。
    * 本页原需 28px 拖拽条占位（原生 panel 不在 HubPage 内）——现在改成
    * 绝对定位占位（见 PluginManagerPage.tsx），不再吃布局高度。 */
-  padding: 4px clamp(24px, 4vw, 48px) 0;
+  /* O214（1203 用户：「分页标签与下方内容之间需要保持一定距离，不然 UI 分布太丑」）：
+   * 实测 gap=0 → padding-bottom 0 → 20px，与运营面板/资产空间同步。 */
+  padding: 4px clamp(24px, 4vw, 48px) 20px;
 
   /* O44（2026-11-09 用户拍板）：页签行冻结——页面滚动时页签吸顶。 */
   position: sticky;

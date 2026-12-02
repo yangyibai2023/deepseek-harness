@@ -14,9 +14,9 @@ import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-re
 import {
   Button, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
   IconChevronRightOutlineRegular, IconCloseOutlineMedium,
-  IconDownloadOutlineRegular, IconInfoOutlineRegular, IconLinkOutlineRegular,
-  IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSparkleRegular, IconTrashOutlineRegular,
-  IconUserOutlineRegular,
+  IconDownloadOutlineRegular, IconInfoOutlineRegular, IconLinkOutlineMedium,
+  IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSparkleMedium, IconTrashOutlineRegular,
+  IconUserOutlineMedium,
   IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
   StateDot, Switch, Tag, TerminalBlock, Toast, Tooltip, useAnchoredPosition, useDismissOnOutsidePointer,
@@ -1478,6 +1478,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   /* O44（2026-11-08 用户拍板）：三分页「智能体 | 技能 | 插件」（顺序=用户
    * 指定），智能体页签=内置能力配置卡组（子智能体/Agent 循环/终端/网页
    * 搜索——即设置页「内置插件配置」同源内容，至此挪入本页）。 */
+  /* ⛔ O214（2026-12-03 用户令）「关于连接，暂时隐藏先不要删除，到时候还会开启」。
+   * 连接（MCP 外部连接）功能留在代码里，只把页签隐藏。
+   * 回滚：把 HIDE_CONNECTIONS_TAB 改成 false。
+   * ⚠️ 与下面的 pageTab state 配合：若用户之前停在 connections 页，
+   *    隐藏后会自动回落到 agents（见下）——否则会出现「无选中页签但内容是连接」的鬼态。 */
+  const HIDE_CONNECTIONS_TAB: boolean = true
   const [pageTab, setPageTab] = useState<'agents' | 'skills' | 'connections'>('agents')
   useEffect(() => { ensure() }, [ensure])
   // Installation highlights visible cards without changing the user's current page.
@@ -1607,7 +1613,13 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       {/* O212（2026-12-03 用户指出）：分页标题要带 SVG 图标（运营面板同款）。
        * 规范 §二.3：图标 16px、与文字间距 6px、color: inherit（跟随状态色）。
        * 用 ui-primitives 原生图标集（自有 strokeWidth 常量与 currentColor），
-       * ⛔ 不手写 SVG —— 本包已有 20+ 图标在使用，手绘会与原生线宽不一致。 */}
+       * ⛔ 不手写 SVG —— 本包已有 20+ 图标在使用，手绘会与原生线宽不一致。
+       *
+       * O214（2026-12-03 用户：「专家与技能里面那三个分页的标签文字和 Logo，
+       * 与运营面板、资产空间的字体及 SVG 图标风格不一致」）：
+       * 实测根因 —— Regular 档 stroke-width=1，运营面板手绘图标是 1.3~1.4，
+       * 视觉上专家页明显偏细。改用 **Medium 档（1.3）** 即落进规范区间，
+       * 且仍是原生图标集（保持与全站其他图标同源，不引入手绘不一致）。 */}
       <div className={css.pageTabs} role="tablist" aria-label={t('title')}>
         <button
           type="button"
@@ -1615,21 +1627,25 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           aria-selected={pageTab === 'agents'}
           className={clsx(css.pageTab, pageTab === 'agents' && css.pageTabActive)}
           onClick={() => { setPageTab('agents') }}
-        ><span className={css.pageTabIcon}><IconUserOutlineRegular size={16} /></span>专家</button>
+        ><span className={css.pageTabIcon}><IconUserOutlineMedium size={16} /></span>专家</button>
         <button
           type="button"
           role="tab"
           aria-selected={pageTab === 'skills'}
           className={clsx(css.pageTab, pageTab === 'skills' && css.pageTabActive)}
           onClick={() => { setPageTab('skills') }}
-        ><span className={css.pageTabIcon}><IconSparkleRegular size={16} /></span>{t('pageTabSkills')}</button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={pageTab === 'connections'}
-          className={clsx(css.pageTab, pageTab === 'connections' && css.pageTabActive)}
-          onClick={() => { setPageTab('connections') }}
-        ><span className={css.pageTabIcon}><IconLinkOutlineRegular size={16} /></span>连接</button>
+        ><span className={css.pageTabIcon}><IconSparkleMedium size={16} /></span>{t('pageTabSkills')}</button>
+        {/* O214（1203 用户：「连接暂时隐藏先不要删除，到时候还会开启」）：
+         * 保留整段按钮代码，仅由 HIDE_CONNECTIONS_TAB 控制渲染。 */}
+        {!HIDE_CONNECTIONS_TAB && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={pageTab === 'connections'}
+            className={clsx(css.pageTab, pageTab === 'connections' && css.pageTabActive)}
+            onClick={() => { setPageTab('connections') }}
+          ><span className={css.pageTabIcon}><IconLinkOutlineMedium size={16} /></span>连接</button>
+        )}
       </div>
       {pageTab === 'connections'
         ? (

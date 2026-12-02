@@ -142,6 +142,8 @@ export const skillArtStyle: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   borderRadius: 12,
-  border: '1px solid var(--dsw-alias-border-l2, #e8e8e8)',
-  background: 'var(--dsw-alias-bg-base, #fff)',
+  /* O214（规范 §三.1「无边框」）：1px 描边 → 灰底块。
+   * 与「更多能力」图标框、专家卡图标同一手法（灰底表达容器感，不用描边）。 */
+  border: 'none',
+  background: 'rgba(127, 127, 127, 0.07)',
 }
