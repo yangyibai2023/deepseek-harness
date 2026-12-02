@@ -823,6 +823,12 @@ const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
         + `${characterAsset.audioUrl !== null ? 'audio_urls 里的人物音色锁定嗓音' : '声音以 prompt 里的台词为准'}。`
         + '⛔ 不要再用原片（source.mp4）的音轨——那是别人的声音；'
         + '⛔ 也不要去调 voice_studio 单独合成音轨再拼接（会与口型脱节）。'
+        /* ⭐O176l：合成时必须用 voice=segment（保留每段自身音轨）。
+         * 否则 assemble 会用 original（盖原片声音）或 none（静音）——
+         * 人物声音就白生成了。 */
+        + '⛔ 合成时 `heightlab_video_assemble` **必须传 voice=segment**'
+        + '（保留每段自身的音轨，即人物逐段说出来的声音）；'
+        + '⛔ 绝不能用 voice=original（会盖上原片别人的声音）或 voice=none（会把人物声音静音）。'
     : voiceMode === 'asset' && voiceAsset !== null
       ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与两段画面拼接对齐原片时长。${voiceHardRule}`
       : voiceMode === 'ai'
@@ -866,6 +872,14 @@ const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
        *   · 原片里没人的镜头（表格/图标/机柜）→ 照原片视觉生成，⛔ 不许凭空造人
        *   · 人物出镜的镜头（含配角、含圆形小窗）→ 必须换成用户选定的人物
        *   · 段数 ≤ 拆解出的段数（允许小幅合并，不许增加） */
+      /* ⭐⭐O176n（1202 费用审计）：**分段时长必须落在生成档位内**。
+       * 实测：上一轮 seg2 计划 5.2 秒 → H3 只有 5/10/15 三档，被抬到 **10 秒**，
+       * 单段白烧 4.8 秒（占该轮额外消耗的 47%）。 */
+      '- ⭐⭐**分段时长必须落在生成档位内（省钱的硬要求）**：',
+      '  · 本模型可选时长只有 **5 / 10 / 15 秒**三档；',
+      '  · 每段时长必须 ≤ 档位，跨档会被**抬到上一档**（5.2 秒 → 按 10 秒计费）；',
+      '  · 所以切段时：尽量让每段 ≤5 秒；在镜头边界附近微调切点即可，⛔ 不要留 5.1~5.5 这种「刚超一档」的段；',
+      '  · 调 `heightlab_seg_plan`（action=segments）时必须传 `tier_seconds: [5,10,15]`——它会拦下跨档分段。',
       '- ⭐⭐⭐**克制原则（最重要，违反即返工）**：',
       '  · 段数**不得超过**拆解出的段数（允许把相邻短镜合并，⛔不许增加新镜头）；',
       '  · ⛔ 不许为了「丰富画面」自行加转场、加特效、加人物、加场景——原片没有的都不要加；',
