@@ -9,7 +9,19 @@
    * 不自愈）。clip 让框架彻底不是滚动容器，scrollIntoView 会跳过它找真正的
    * 滚动祖先；框架本来就从不合法横向滚动，语义不变。 */
   overflow: clip;
-  background: var(--dsw-alias-bg-base);
+  /* ── O221（2026-12-03 用户）：「以左侧边栏开始，就是以现在的灰开始。是铺满
+   * 整个三个页面的一个底色的感觉。中间页面和右侧边栏是两个有圆角的块儿嵌在
+   * 这个就悬浮在这个底色上」。
+   *
+   * 原来：frame 是白色 bg-base，sidebar 自己带灰底 + 0.5px 右分割线
+   *       → 观感是「白底上贴一块灰，中间一条线」。
+   * 现在：**整个 frame 铺灰**（= 侧栏那个灰），中列与右列各包一层白色圆角块
+   *       浮在上面 → 灰不再是「侧栏的属性」，而是**三层共享的底色**。
+   * ⛔ 用 --dsw-specific-sidebar-fill（与侧栏同源），不要另造灰值。 */
+  background: var(--dsw-specific-sidebar-fill);
+  /* 圆角块需要四周留一点边距才能「浮」起来 */
+  padding: var(--hl-frame-gap, 8px);
+  gap: var(--hl-frame-gap, 8px);
 }
 
 /* Only a discrete collapse/expand toggle eases the tracks (the TSX holds
@@ -60,11 +72,14 @@
   }
 }
 
+/* O221：⛔ 去掉了 `background`（灰已由 .frame 铺满）与
+ *      `border-right: 0.5px solid`（用户：「我们的 UI 规范就是去掉所有的分割线，
+ *      因为颜色不同，用颜色、色块去区分就可以了」）。
+ * 侧栏现在是「直接坐在共享灰底上」，不再是一个独立色块。 */
 .sidebarCol {
   min-width: 0;
   overflow: hidden;
-  background: var(--dsw-specific-sidebar-fill);
-  border-right: 0.5px solid var(--dsw-alias-border-l3);
+  background: transparent;
 }
 
 /* HeightLab：折叠后侧边栏列不再涂灰/描边，图标直接落在背景面板上
@@ -75,11 +90,17 @@
   border-right: none;
 }
 
+/* O221：中列 = 浮在灰底上的白色圆角块。
+ * ⛔ overflow 必须是 hidden（不是 clip）：圆角要裁掉子元素直角，
+ *    clip 在部分 WKWebView 版本下裁不到 border-radius 外的内容。 */
 .centerCol {
   min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: var(--dsw-alias-bg-base);
+  border-radius: var(--hl-frame-radius, 12px);
+  box-shadow: var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06));
 }
 
 /* macOS desktop: the frame goes transparent so window vibrancy reaches the
@@ -277,10 +298,25 @@
  * centre from a zero-width column, and while the track animates the panel stays
  * where it is. The occupant draws its own left border.
  */
+/* O221：右列 = 第二个悬浮圆角块。
+ * ⚠️ overflow 保持 visible —— 右栏内部有自己的滚动容器与浮层
+ *    （文档预览的缩放层、tab 下拉），裁掉会截断浮层。
+ *    圆角靠内部容器自己贴边（右栏根节点是 bg-base + 100% 高），
+ *    这里只负责背景、圆角与投影。 */
 .rightbarCol {
   position: relative;
   min-width: 0;
   overflow: visible;
+  background: var(--dsw-alias-bg-base);
+  border-radius: var(--hl-frame-radius, 12px);
+  box-shadow: var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06));
+}
+
+/* O221：右栏折叠（宽度 0）时不显示圆角与投影，否则会看到一条白边。 */
+.frame[data-rightbar-collapsed] .rightbarCol {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .bottomRow {
