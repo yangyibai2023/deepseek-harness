@@ -37,6 +37,37 @@ interface FaceItem {
   image_url?: string | null
 }
 
+/* ── ⭐O234 配音价格（展示积分口径，⛔ 不写钱）
+ *
+ * 换算链（全部来自服务端权威定义，不在前端另算）：
+ *   `DISPLAY_CREDITS_PER_CNY = 1000`（¥1 = 1000 展示积分）
+ *   `UNITS_PER_CNY = 500000/7.03 ≈ 71123.8`
+ *   ⇒ 1 积分 = 71.12 units
+ *
+ * 上游成本（MiniMax 国内站官方价，1 汉字 = 2 字符）：
+ *   hd    ¥3.50/万字符 = ¥7.00/万汉字
+ *   turbo ¥2.00/万字符 = ¥4.00/万汉字
+ * 售价 = 成本 × 3 倍加价（与 New API fork 里的
+ *   HEIGHTLAB_MINIMAX_VOICE_QUOTA_PER_KCHAR / _CLONE_QUOTA 同源）：
+ *   hd    → 150,000 units/千字符 = 2,109 积分/千字符
+ *   turbo →  90,000 units/千字符 = 1,265 积分/千字符
+ *   克隆  → 2,250,000 units/个   = 31,635 积分/个（首次合成时一次性）
+ *
+ * ⛔ 这些数字改动必须同步 `scripts/verify-minimax-voice-pricing.mjs`
+ *   （门禁会两路互证 units 与人民币路径）。
+ * ⛔ 1 个汉字按 2 字符计 —— 中文用户的真实感受是「每万汉字 x 积分」。 */
+const VOICE_PRICE: Record<'speech-2.8-hd' | 'speech-2.8-turbo', { perKChar: number; label: string; desc: string }> = {
+  'speech-2.8-hd': { perKChar: 2109, label: '高保真', desc: '音质最好（2,109 积分/千字符）' },
+  'speech-2.8-turbo': { perKChar: 1265, label: '快速', desc: '更快更省（1,265 积分/千字符）' },
+}
+
+/** 文案 → 计费字符数（与上游同口径：汉字 2、字母/标点/空格各 1）。 */
+function billableChars(input: string): number {
+  let n = 0
+  for (const ch of input) n += /[\u4e00-\u9fff]/.test(ch) ? 2 : 1
+  return n
+}
+
 const panelStyle: React.CSSProperties = {
   padding: '16px',
   display: 'flex',
@@ -44,14 +75,22 @@ const panelStyle: React.CSSProperties = {
   gap: '14px',
 }
 
+/* ── ⭐O234（2026-12-03 用户）「这个页面的规范也要用无边框的，就像我们刚刚改过
+ * 的那种子页面那种感觉，保持无边框、简洁。」
+ *
+ * ⛔ 原来这里是 `border: 1px solid ...` —— 违反全站「无边框、用灰底色块区分」
+ * 规范（用户 2026-11-22 起多次强调，与 O228 的模式切换胶囊同族修正）。
+ * ✅ 改成灰底色块：rgba(127,127,127,0.055)（比 0.07 略浅，因为这里卡片较多，
+ * 0.07 叠三层会显脏）。
+ */
 const cardStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: '10px',
   padding: '14px',
-  border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.22))',
+  border: 'none',
   borderRadius: 'var(--dsw-radius-lg, 12px)',
-  background: 'var(--dsw-alias-bg-l1, transparent)',
+  background: 'rgba(127,127,127,0.055)',
 }
 
 const labelStyle: React.CSSProperties = {
@@ -84,7 +123,8 @@ function textFieldStyle(): React.CSSProperties {
     lineHeight: 1.5,
     resize: 'vertical',
     borderRadius: 'var(--dsw-radius-md, 8px)',
-    border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.28))',
+    /* O234：输入控件同样遵守「无边框」规范 —— 用灰底 + 圆角区分，不画线。 */
+    border: 'none',
     background: 'transparent',
     color: 'var(--dsw-alias-label-primary)',
     fontFamily: 'inherit',
@@ -242,6 +282,9 @@ export function VoiceClonePanel() {
   const [busy, setBusy] = useState(false)
   const [cloning, setCloning] = useState(false)
   const [voiceName, setVoiceName] = useState('')
+  /* ⭐O234（2026-12-03 用户）音质档位：高保真 / 快速（价格不同，必须让用户选）。
+   * 默认 hd —— 与后端 voice_studio 工具的默认一致。 */
+  const [ttsModel, setTtsModel] = useState<'speech-2.8-hd' | 'speech-2.8-turbo'>('speech-2.8-hd')
 
   const loadVoices = useCallback(async (): Promise<void> => {
     try {
@@ -322,7 +365,12 @@ export function VoiceClonePanel() {
       const response = await fetch('/api/content-tools/audio/tts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text: body, ...(selected !== '' ? { voice_reference: selected } : {}) }),
+        /* O232：把用户选的音质档位真正传给后端（不传=网关卡死在 hd，等于没选）。 */
+        body: JSON.stringify({
+          text: body,
+          model: ttsModel,
+          ...(selected !== '' ? { voice_reference: selected } : {}),
+        }),
       })
       if (!response.ok) { setNotice(await errorText(response)); return }
       const data = (await response.json().catch(() => ({}))) as {
@@ -353,7 +401,16 @@ export function VoiceClonePanel() {
       {/* ① 克隆声音 */}
       <div style={cardStyle}>
         <div style={labelStyle}>克隆我的声音</div>
-        <p style={hintStyle}>上传一段 10 秒～5 分钟的录音（mp3 / wav / m4a，不超过 8MB）。克隆免费。</p>
+        <p style={hintStyle}>上传一段 10 秒～5 分钟的录音（mp3 / wav / m4a，不超过 8MB）。</p>
+        {/* ⭐O234（2026-12-03 用户）「关于'首次克隆多少钱'以及'高保真'或'快速'是
+         * 多少钱的内容，全部把'钱'换成'积分'，这样用户就能明白了，不用写钱。」
+         *
+         * ⛔ 原文案「克隆免费」是**误导**：克隆本身不收，但首次用它合成时会收
+         *   31635 积分（= 上游 $1.5 克隆费 × 3 倍加价）。用户第一次点朗读
+         *   突然被扣三万多积分会觉得被骗，所以必须提前说清。 */}
+        <p style={{ ...hintStyle, color: 'var(--dsw-alias-label-secondary)' }}>
+          创建声音不扣积分；首次用这个声音朗读时一次性扣 <strong>31,635 积分</strong>（之后不再扣此项）。
+        </p>
         <input
           style={singleLineStyle()}
           value={voiceName}
@@ -384,7 +441,8 @@ export function VoiceClonePanel() {
                 padding: '6px 8px',
                 fontSize: '12px',
                 borderRadius: 'var(--dsw-radius-md, 8px)',
-                border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.28))',
+                /* O234：输入控件同样遵守「无边框」规范 —— 用灰底 + 圆角区分，不画线。 */
+                border: 'none',
                 background: 'var(--dsw-alias-bg-base, transparent)',
                 color: 'var(--dsw-alias-label-primary)',
               }}
@@ -398,6 +456,35 @@ export function VoiceClonePanel() {
             </select>
           </div>
         )}
+        {/* ⭐O234 音质档位（无边框灰底胶囊，与全站规范一致） */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {(Object.keys(VOICE_PRICE) as Array<keyof typeof VOICE_PRICE>).map((key) => {
+            const active = ttsModel === key
+            const price = VOICE_PRICE[key]
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTtsModel(key)}
+                style={{
+                  flex: '1 1 140px',
+                  textAlign: 'left',
+                  padding: '8px 10px',
+                  border: 'none',
+                  borderRadius: 'var(--dsw-radius-md, 8px)',
+                  background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'rgba(127,127,127,0.055)',
+                  boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
+                  color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: active ? 600 : 500 }}>{price.label}</div>
+                <div style={{ fontSize: 11, marginTop: 2, opacity: 0.75 }}>{price.desc}</div>
+              </button>
+            )
+          })}
+        </div>
         <textarea
           style={textFieldStyle()}
           value={text}
@@ -405,6 +492,25 @@ export function VoiceClonePanel() {
           onChange={event => setText(event.target.value)}
           disabled={busy}
         />
+        {/* ⭐O234 字数 + 本次预计消耗积分（实时算，用户点之前就知道要花多少） */}
+        {(() => {
+          const chars = billableChars(text)
+          const credits = Math.ceil((chars / 1000) * VOICE_PRICE[ttsModel].perKChar)
+          /* ⚠️ 这里只算「字符费」。克隆费（31,635 积分）是**首次用某个克隆声音
+           * 合成时**由 New API fork 内部一次性扣的，`/hl/voices` 列表里没有
+           * 「是否已收过克隆费」字段，前端无从判断是不是首次 ⇒ 不做真假判断，
+           * 统一用一句说明提示，避免显示错误数字（那会比不显示更糟）。 */
+          const usingClone = selected !== ''
+          return (
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span style={hintStyle}>{chars.toLocaleString()} 字符（{text.length.toLocaleString()} 字）</span>
+              <span style={{ ...hintStyle, color: 'var(--dsw-alias-label-secondary)' }}>
+                预计消耗 <strong>{credits.toLocaleString()} 积分</strong>
+                {usingClone ? '（若首次用该克隆声音，另扣 31,635 积分）' : ''}
+              </span>
+            </div>
+          )
+        })()}
         <div style={rowStyle}>
           <Button variant="primary" size="md" disabled={busy} onClick={() => void speak()}>
             {busy ? '正在合成…' : '开始朗读'}
@@ -841,7 +947,7 @@ export function CharacterClonePanel() {
             我的人物
             <span style={{ ...hintStyle, marginLeft: '8px' }}>已用 {items.length} 个</span>
           </div>
-          {items.map(item => {
+          {items.map((item) => {
             const poster = (item.frame_urls ?? [])[0]
             return (
               <div key={item.character_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
