@@ -147,12 +147,32 @@ export async function* translate(events: AsyncIterable<Record<string, unknown>>,
     } else {
       if (reason === undefined || [...blocks.values()].some(block => !block.closed)) return malformed('message_stop without settled blocks and stop reason')
       if (blocks.size === 0 && reason.kind === 'stop') throw new LlmError('DeepSeek Messages returned no content', 'EMPTY_RESPONSE')
-      // Truncated tool JSON is retained in the stream, then pruned by the shared assembler.
+      /* ⭐⭐O243（1201 真实客户实证）—— 不再因单个工具参数 JSON 坏掉就判死整轮。
+       *
+       * 旧实现在这里 `return malformed('tool input is invalid JSON')`：任何**非
+       * max-tokens** 的 stop_reason 下，只要有一个 tool-call 的 arguments 不是
+       * 合法 JSON，整个流函数就返回 → **整轮失败**，重试也一样（上下文不变、模型
+       * 倾向不变）→ 用户彻底卡死。真实案例：Windows 客户「舞蹈招生海报制作」连续
+       * 3 轮全失败。
+       *
+       * 为什么可以直接放行（不是绕过保护）：
+       *   `packages/core/agent-loop/src/tool-calls.ts:122 parseArguments()` 本来就是
+       *   `try { JSON.parse } catch { return raw }` —— 把非法 JSON **原文当文本保留**，
+       *   交给工具自己处理/让模型看到错误后自我修正。上游契约本就容忍。
+       *   ⇒ 这层 JSON.parse 校验既没带来保护，又把可恢复的小异常升级成整轮判死。
+       *
+       * 保留的合法校验：arguments 必须是字符串、且能是对象（`object()` 检查）。
+       * 非法 JSON 一律**放行**，由下游 parseArguments 兜。
+       * ⛔ 不要再退回 `return malformed(...)` —— 那是把概率事件变成稳定死锁。 */
       if (reason.kind !== 'max-tokens') {
         for (const { content } of blocks.values()) {
           if (content.type !== 'tool-call') continue
+          /* 只在**能解析**时校验形状；坏 JSON 交给下游 parseArguments 当文本保留。 */
           let parsed: unknown
-          try { parsed = JSON.parse(content.arguments) } catch (_invalidProviderToolJson) { return malformed('tool input is invalid JSON') }
+          try { parsed = content.arguments ? JSON.parse(content.arguments) : {} } catch {
+            /* 非法 JSON：放行（下游 parseArguments 会原样保留给工具）。 */
+            continue
+          }
           object(parsed)
         }
       }
