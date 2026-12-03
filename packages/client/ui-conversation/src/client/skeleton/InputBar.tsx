@@ -523,8 +523,10 @@ export const InputBar = memo(function InputBar({
     {
       id: 'mention', label: '引用对话', icon: <PlusIconMention />,
       submenu: [
-        { id: 'mention.file', label: plusSubHint('引用文件', '在消息中引用工作区文件') },
-        { id: 'mention.chat', label: plusSubHint('引用对话', '在消息中引用其他会话') },
+        /* O133 v2：两条 runner 都只插 `@`（见下方 plusMenuRunners 注释）——
+         * 所以副标题必须说清「去 @ 浮层哪个分组找」，不能让用户以为点了就直接选中。 */
+        { id: 'mention.file', label: plusSubHint('引用文件', '插入 @ 后在「文件」分组里选') },
+        { id: 'mention.chat', label: plusSubHint('引用对话', '插入 @ 后在「对话」分组里选') },
       ],
     },
     {
@@ -539,10 +541,35 @@ export const InputBar = memo(function InputBar({
       ],
     },
   ]
+  /* ── O133 v2 现状（2026-12-03 核实后如实记录）─────────────────────────
+   *
+   * ## 事实：`mention.file` 与 `mention.chat` 这两条 runner 行为**完全相同**
+   * 都只是 `insertSlashFromPlus('@')`。这不是偷懒，是上游契约决定的：
+   * `ui-reference` 的 `@` 补全把同一个 `query` **并行**发给
+   * `fileReferences.list()` 和 `sessionReferenceResolver.candidates()`
+   * （见 `packages/client/ui-reference/src/client/index.ts:64-105`），
+   * 结果按「文件 → 子会话 → 其它会话」拼接，**没有任何分区预筛入参**。
+   * ⇒ 从 `+` 菜单这一层无法让两条产生不同行为。
+   *
+   * ## v2 做了什么（诚实版）
+   * 只做**期望管理**：两条的副标题改成「插入 @ 后在『文件/对话』分组里选」
+   * （见上方 submenu 定义）。用户因此知道 @ 浮层里有分组、该去哪个分组找，
+   * 不会以为点完就已经选中了文件/会话。
+   *
+   * ## 真正能区分的那一版 = O133 v3（已登记 BACKLOG）
+   * 需要给 `@` 补全加一个「初始分组偏好」入参（改上游 ui-reference 契约），
+   * 或者客户端在插入 `@` 后自己把浮层滚到对话分组。
+   * ⛔ 不要在 `+` 菜单里硬塞一个自绘清单浮层 —— 会丢掉原生 Menu 的
+   *   键盘导航与无障碍，得不偿失。
+   * ⛔ 不要让注释声称「已区分」—— 代码没区分就是没区分，注释撒谎比没注释更坏。 */
   const plusMenuRunners: ReadonlyMap<string, () => void> = new Map([
     ['file.local', () => { fileInputRef.current?.click() }],
+    /* 使用技能：关掉 + 菜单，再开斜杠菜单（斜杠菜单里按 /skill 可搜技能）。 */
     ['skill.open', () => { onToggleCommandMenu() }],
+    /* 引用文件：插 @ → @ 浮层里「文件」分组在**最前**，直接可点。 */
     ['mention.file', () => { insertSlashFromPlus('@') }],
+    /* 引用对话：同样插 @（无法预筛，见上方注释）→ 用户需自行选「对话」分组，
+     * 或直接输入会话名让 query 筛掉文件。副标题已把这个动作写清。 */
     ['mention.chat', () => { insertSlashFromPlus('@') }],
     ['command.plan', () => { insertSlashFromPlus('/plan ') }],
     ['command.goal', () => { insertSlashFromPlus('/goal ') }],
