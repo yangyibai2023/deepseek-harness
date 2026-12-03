@@ -509,9 +509,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  /* ⭐O257：active 态的 .composerSeat 已改为 position:absolute，需要这里做
-   * 定位祖先（否则会往上找到 .root 导致偏移）。hero 态不受影响（它用 sticky）。 */
-  position: relative;
+  /* ⛔ O257 回滚：composerSeat 已回 sticky，不再需要定位祖先。 */
   /* The product-wide 2px scrollbar offset (ui-workspace WorkspaceBrowser
      `.list`, ui-sidebar-files FilesBody `.body`): the bar sits 2px clear of
      the column's edge instead of flush against it. */
@@ -564,10 +562,7 @@
    * 高度由 ConversationRoot.tsx 用 ResizeObserver 实测 seat 高度后写入该变量
    * （不用魔法数字；输入框长高/多行时自动跟随）。
    * 变量缺失时回落 150px ≈ 单行输入卡实测高度，保证 JS 没跑到也不盖内容。 */
-  /* ⭐O257：优先用已有的 --dsh-composer-height（ConversationContent.tsx:389
-   * 的 ResizeObserver 已在写，带取整防抖），无需再加观察器。
-   * 兜底链：--dsh-composer-height → --hl-composer-reserve → 150px。 */
-  padding-bottom: var(--dsh-composer-height, var(--hl-composer-reserve, 150px));
+  /* ⛔ O257 回滚：sticky 下 composer 仍在流内已占位，padding-bottom 会多出空白，已删。 */
 }
 
 .root[data-phase='active'] .composerSeat {
@@ -600,10 +595,31 @@
    * 回滚：把 position/bottom/left/right 换回 `position: sticky; bottom: 0;`
    *   并删掉 .scrollBody 的 position:relative 与 .viewArea 的 padding-bottom。
    */
-  position: absolute;
+  /* ⛔⛔ O257 回滚（2026-12-04 用户实测「打开以前的对话，输入框没有了，
+   * 文字跑到上面去了」）─────────────────────────────────────────────
+   *
+   * ## 我做错了什么
+   * 我把这里从 `sticky` 改成 `absolute; bottom:0`，理由是「sticky 会先跟
+   * 内容走一段再粘住 = 弹簧感」。**但 absolute 的定位基准是 `.scrollBody`
+   * 的 padding box（整个内容区），不是可视区**：
+   *   · 新会话（内容不溢出）→ bottom:0 恰好在视口底 → 看起来正常
+   *   · **旧对话（内容好几屏）→ bottom:0 = 内容最底部 → 输入框滚出视野**
+   * 用户看到的正是「输入框没有了、文字跑到上面」。
+   *
+   * ## 我的测试为什么没抓到（方法论缺陷）
+   * 我用**新会话**测「滚动前后 bounds 一致」—— 但新会话内容不够高，
+   * 根本触发不了滚动，等于零信息。**必须用内容溢出的旧会话测**。
+   *
+   * ## 正确修法（要解决弹簧感，得换结构而不是换定位）
+   * 把 composerSeat 移出 `.scrollBody`、变成 `.root` 的直接子项（flex 列
+   * 布局的最后一行）—— 那样它天然不参与滚动，也不需要 sticky。
+   * 这要改 ConversationContent.tsx 的 JSX 层级，属结构性改动，
+   * 需要单独一轮验证（含旧会话 + 右栏开合 + hero/active 切换）。
+   * ⛔ 在那之前，先回滚到 sticky 保证可用（弹簧感是体验问题，
+   *    输入框消失是可用性问题 —— 后者绝不可接受）。
+   */
+  position: sticky;
   bottom: 0;
-  left: 0;
-  right: 0;
   /* 2026-10-19 用户实测（团队模式点 BOT）：空会话（active 但没有任何消息）
    * 时 viewArea 高度为 0，sticky 元素的静态位置就在容器顶部——输入框因此
    * 贴在页面最上方、下方全空白。margin-top:auto 在内容不足时吸收剩余空间
