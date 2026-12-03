@@ -388,6 +388,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   }
 
   const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
+  /* ⭐O265（2026-12-04）：派发标记的 **state 镜像**。
+   * 为什么需要：stepDone（决定快照落不落盘）是 useMemo，ref 置位不会触发
+   * 重算——若用户在 workflow 轮询推进 visited 之前就停止，「派发过」这个
+   * 事实进不了 stepDone，快照仍被清。state 镜像让派发立即触发重算。 */
+  const [dispatched, setDispatched] = useState<'analyze' | 'generate' | null>(null)
   /* O175 v6 终修：派发时刻——轮询只认此之后的完成汇报（旧汇报不误触发）。 */
   const dispatchTimeRef = useRef(0)
 
@@ -589,8 +594,24 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     if (visited.some(s => engineScreens.includes(s))) return true
     if (completedAt !== null) return true
     /* 有真实产物（原片/成片/文案草案）同样算一步完成。 */
-    return deliverable !== null || sourceVideo !== null || copyDraft.trim() !== ''
-  }, [visited, completedAt, deliverable, sourceVideo, copyDraft])
+    if (deliverable !== null || sourceVideo !== null || copyDraft.trim() !== '') return true
+    /* ⭐⭐O265（2026-12-04 用户拍板）：「必须它运行过，所谓运行过，就是对话进行过；
+     * 哪怕停止才记录，而不是所有的点开就记录。」
+     *
+     * 原判据要求「一步跑完」——但**运行中停止**（还停在 analyzing/generating
+     * 瞬时屏）时一步都没跑完 → stepDone=false → 主动清快照 → 精确进度全丢。
+     * 恢复端只能靠 workflow-state 兜底，显示「正在拆解 0%」的假进度
+     * （1204 真机实测：拆解 18% 时停止 → 切回显示 0%）。
+     *
+     * 「派发过」= 对话真实运行过（dispatchedRef 已标 'analyze'/'generate'），
+     * 与「纯填表」是两回事——O175b 用户否决的是「填了一半也存」，
+     * 不是「跑了但中途停」。所以：派发过就存，停止不丢。
+     *
+     * 时序：派发时 goNext 会把瞬时屏推进 visited → 本 memo 因 visited
+     * 变化重算 → 读到已置位的 ref → true → 落盘。 */
+    if (dispatched !== null) return true
+    return false
+  }, [visited, completedAt, deliverable, sourceVideo, copyDraft, dispatched])
   const saveTimerRef = useRef<number | null>(null)
   const lastSavedRef = useRef('')
   useEffect(() => {
@@ -708,6 +729,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       const url = extractedLink
       if (url === null) return
       dispatchedRef.current = 'analyze'
+      setDispatched('analyze')
       void sendTask([
         '【视频复刻 · 向导第一步：获取并拆解原片（链接模式）】',
         '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话，换了会话=进度永久丢失）',
@@ -725,6 +747,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     }
     if (source?.path === undefined) return
     dispatchedRef.current = 'analyze'
+    setDispatched('analyze')
     void sendTask([
       '【视频复刻 · 向导第一步：拆解原片】',
       '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话）',
@@ -740,6 +763,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const dispatchGenerate = (): void => {
     if (dispatchedRef.current === 'generate') return
     dispatchedRef.current = 'generate'
+    setDispatched('generate')
     const markers: string[] = []
     if (source?.path !== undefined) markers.push(`[用户上传了一个视频，本地路径：${source.path}]`)
     /* ⭐O175v（1130 用户拍板「封面产品一定是我们视频里的产品」）：三类图必须**各自标注**。
