@@ -77,6 +77,22 @@ const AGENT_WIZARDS: Record<string, typeof ReplicationWizard> = {
 }
 import css from './console.module.css'
 
+/* ── ⭐O235（2026-12-03）模块态广播给 ConsoleTitle ─────────────────────
+ *
+ * 标题是**兄弟组件**（都注册在 `sidebar.right.pane.tab` 上），拿不到本组件的
+ * state。原来只有 agentId 有广播（hl:console-agent-changed），模块态
+ * （声音克隆/形象定制/人物）**没有任何通知机制** ⇒ 标题永远停在旧模板名
+ * （用户看到「标签页显示电商图片，内容却是声音克隆」）。
+ *
+ * 这里统一补上：模块态一变就广播，标题侧据此把优先级切成「模块名 > 模板名」。
+ * ⛔ 只广播**名称**，不带 moduleId —— 标题只需要显示，不需要业务逻辑，
+ *   少传一个字段就少一处可能不一致的地方。 */
+const announceModule = (name: string): void => {
+  try {
+    window.dispatchEvent(new CustomEvent('hl:console-module-changed', { detail: { name } }))
+  } catch { /* 非致命 */ }
+}
+
 export interface ConsoleBodyProps extends PropsRuntime<'sidebar.right.pane.tab'> {}
 
 interface SlotEntry {
@@ -242,7 +258,10 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       const restoreModule = localStorage.getItem('hl-console-mode') === 'module'
         || sessionStorage.getItem('hl-module-console-browse') === '1'
       if (savedModule !== null && restoreModule) {
-        setModuleConsole(JSON.parse(savedModule) as ModuleConsoleState)
+        const restored = JSON.parse(savedModule) as ModuleConsoleState
+        setModuleConsole(restored)
+        /* O235：恢复模块态时也要广播，否则重新打开 tab 标题又回到旧模板名。 */
+        announceModule(restored.name ?? '')
       }
     } catch { /* 非致命 */ }
     const onOpen = (e: Event): void => {
@@ -282,6 +301,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         sessionStorage.removeItem('hl-template-console')
         sessionStorage.removeItem('hl-module-console')
       } catch { /* 非致命 */ }
+      /* O235：清掉模块态后标题回落到模板名/兜底名。 */
+      announceModule('')
     }
     const onModuleOpen = (e: Event): void => {
       const detail = (e as CustomEvent<ModuleConsoleState>).detail ?? null
@@ -297,6 +318,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         sessionStorage.setItem('hl-module-console', JSON.stringify(detail))
         sessionStorage.removeItem('hl-template-console')
       } catch { /* 非致命 */ }
+      /* O235：通知标题跟着换成模块名（声音克隆/形象定制/人物） */
+      announceModule(detail.name)
     }
     /* 显式进入爆款复刻（hl:mode-change replication）时收掉模块/模板模式——
      * ConsoleBody 跨会话不重挂，不收会残留上一个流程的面板。
@@ -425,6 +448,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * **默认接管者就是复刻向导**，没有 agentId 概念。开始页点任何非模板卡，
    * 右侧弹的就是复刻向导的**全新状态**（这是 O172 已验收的原有行为）。
    * agentId 只是在这之上加的「多模板分流」：默认 replication，绝不默认 none。 */
+
   const [agentId, setAgentId] = useState<string>('replication')
   /* ⭐O206（2026-12-03 用户令「右栏标题按模板显示」）：
    * 把当前 agentId 广播给 ConsoleTitle。标题是**兄弟组件**（都注册在
