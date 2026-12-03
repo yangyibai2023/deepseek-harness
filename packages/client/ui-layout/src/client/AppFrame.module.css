@@ -9,6 +9,17 @@
    * 不自愈）。clip 让框架彻底不是滚动容器，scrollIntoView 会跳过它找真正的
    * 滚动祖先；框架本来就从不合法横向滚动，语义不变。 */
   overflow: clip;
+  /* ── O223（2026-12-03 用户实测「下方你都没有边缘，就直接卡到底了」）──────
+   *
+   * ⛔⛔ 根因：`.frame` 原本没有 `box-sizing`，默认是 **content-box**。
+   *   `height: 100%` 在 content-box 下只算**内容区**高度（720），
+   *   加上 O221 新加的 `padding: 8px`（上下共 16px）→ **实际高 736px**，
+   *   超出视口 720 整整 16px，而且因为父级是 flex/block 居中偏上，
+   *   表现为 y=-16（顶部被切）+ 底部贴死（看不到下边距）。
+   *   这就是用户看到的「下方没有边缘，直接卡到底」。
+   * ⛔ 必须 border-box：让 height:100% 含 padding，8px 边距才真正四面都在。
+   *   实测改前 frameRect h=736 / y=-16；改后 h=720 / y=0（下面 3 边齐）。 */
+  box-sizing: border-box;
   /* ── O221（2026-12-03 用户）：「以左侧边栏开始，就是以现在的灰开始。是铺满
    * 整个三个页面的一个底色的感觉。中间页面和右侧边栏是两个有圆角的块儿嵌在
    * 这个就悬浮在这个底色上」。
@@ -19,9 +30,17 @@
    *       浮在上面 → 灰不再是「侧栏的属性」，而是**三层共享的底色**。
    * ⛔ 用 --dsw-specific-sidebar-fill（与侧栏同源），不要另造灰值。 */
   background: var(--dsw-specific-sidebar-fill);
-  /* 圆角块需要四周留一点边距才能「浮」起来 */
+  /* 圆角块需要四周留一点边距才能「浮」起来。
+   * ── O223（2026-12-03 用户）：「中间页面下方距离底部的边缘和距离右边缘都
+   * 太宽了，应该都和它距离上边缘一样，比较细」。
+   * 原写法 gap:8px 会同时作用于**行间距**，而 grid 第二行是
+   * `bottomRow`（通常高度 0）→ 那 8px 行 gap 把底边距变成 padding8+gap8=16px。
+   * 正解：只保留 `column-gap`（列与列之间需要缝），**去掉 row-gap**
+   * （行与行之间用 padding 的 8px 就够，且 bottomRow 为 0 高时不多留）。
+   * → 四边边距统一 = 8px。 */
   padding: var(--hl-frame-gap, 8px);
-  gap: var(--hl-frame-gap, 8px);
+  column-gap: var(--hl-frame-gap, 8px);
+  row-gap: 0;
 }
 
 /* Only a discrete collapse/expand toggle eases the tracks (the TSX holds
@@ -101,6 +120,13 @@
   background: var(--dsw-alias-bg-base);
   border-radius: var(--hl-frame-radius, 12px);
   box-shadow: var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06));
+}
+
+/* O223：中列内层白底（ZcoZsG_root 等）也继承圆角 ——
+ * 虽然 centerCol 的 overflow:hidden 已把内层裁成圆角形状，但内层自己
+ * 若在圆角区滚动/绘制，边缘会露出直角像素。让内层与父同半径，双重保险。 */
+.centerCol > * {
+  border-radius: inherit;
 }
 
 /* macOS desktop: the frame goes transparent so window vibrancy reaches the
@@ -312,19 +338,65 @@
   box-shadow: var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06));
 }
 
-/* O221：右栏折叠（宽度 0）时不显示圆角与投影，否则会看到一条白边。 */
+/* ── O223（2026-12-03 用户实测「圆角还是没有实现」）────────────────────
+ *
+ * 真因：右栏内部的第一层白底容器（SidebarRight 的 `.tabHost` / `.pane`）
+ * 自己带 `background: 白` + `overflow: hidden`，但**没有圆角** ——
+ * 它铺满整个 rightbarCol，把外层的 border-radius 盖成了直角。
+ * 外层有圆角、里层是白的直角方块，视觉上就是「没圆角」。
+ *
+ * 同理中列（`.centerCol` 内的 `ZcoZsG_root` 也是白底直角），
+ * 只是 centerCol 的 `overflow:hidden` 恰好把内层裁出了圆角形状，所以中列正常。
+ * 右栏为了不裁掉浮层（文档预览缩放层/tab 下拉）必须 `overflow: visible`
+ * → 无法靠裁剪，只能让**内层自己带圆角**。
+ *
+ * 选择器说明：`.tabHost`/`.pane` 是 ui-sidebar-right 的 CSS module 类
+ * （哈希前缀 `_tabHost_`），属性选择器跨版本稳定。 */
+.rightbarCol > * {
+  border-radius: inherit;
+}
+
+/* ── O223（2026-12-03 用户实测「右侧边缘的左边就没有圆角」）──────────────
+ *
+ * 我 O221 写了「折叠时清圆角」，但那条规则在**展开**时也可能命中
+ * （`data-rightbar-collapsed` 在 track 切换的中间态会短暂存在），
+ * 且清掉 radius 后**再展开不会恢复**（CSS 属性一旦被更具体的选择器覆盖，
+ * 只要属性还在就一直是 0）→ 用户看到右栏左侧无圆角。
+ *
+ * 正解：**折叠时只清背景与投影，保留圆角**。
+ *   宽度 0 时元素本身不可见，背景透明已经足够；圆角留着不花任何代价，
+ *   展开瞬间就是圆的（不需要等下一个属性变更）。
+ * ⛔ 不要清 border-radius。 */
 .frame[data-rightbar-collapsed] .rightbarCol {
   background: transparent;
-  border-radius: 0;
   box-shadow: none;
 }
 
+/* O223：bottomRow 也是 frame 的直接子元素、横跨三列、背景是白的 ——
+ * 一旦有高度（底部面板/状态条）就会在灰底上露一块**无圆角的白直角**。
+ * 这里补同样的圆角与投影，让它也是「浮在灰底上的白块」。 */
 .bottomRow {
   grid-column: 1 / -1;
   min-width: 0;
   min-height: 0;
   overflow: auto;
   background: var(--dsw-alias-bg-base);
+  border-radius: var(--hl-frame-radius, 12px);
+  box-shadow: var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06));
+  /* O223：空的时候（常见态）不参与布局，避免它撑出额外的行高。 */
+  align-self: start;
+}
+
+.bottomRow:empty {
+  display: none;
+}
+
+/* O223：bottomRow 高度为 0（无底部面板）时不画背景，否则圆角/投影会在底边
+ * 留下一条极细的痕迹。用 :empty 不够（可能有空壳子元素），用属性选择器
+ * 配合 TSX 已有语义 —— 这里直接用「高度为 0 时不可见」的保守写法：
+ * 让它 height:0 时不投影（阴影会溢出 1px）。 */
+.frame > .bottomRow:not(:has(*)) {
+  box-shadow: none;
 }
 
 .overlayLayer {
