@@ -858,7 +858,7 @@
 }
 
 /* 全部子元素收缩安全（flex min-width:auto 是溢出根因族）。 */
-.wizTutorial, .wizTutorialText, .wizTutorialSteps, .wizTop, .wizStepBar,
+.wizTop, .wizStepBar,
 .wizTitle, .wizSub, .wizFieldBlock, .wizSegCtrl, .wizDrop, .wizPreview,
 .wizFileRow, .wizSummary, .wizStatRow, .wizCompare, .wizCompareCard,
 .wizCompareMedia, .wizActions, .wizLoadingBar, .wizLinkArea, .wizLinkInput,
@@ -1383,50 +1383,12 @@
   cursor: not-allowed;
 }
 
-/* O172 终版：顶部教程预览占位（后续换真实教程图/视频；高度=向导内容行
- * 与中间「高能实验室」标题齐平的定准值，随实测微调）。暗卡+播放角标，
- * 无边框（设计规范）。 */
-.wizTutorial {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 148px;
-  padding: 16px 18px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, rgba(17, 17, 17, 0.94), rgba(58, 58, 58, 0.94));
-  color: #fff;
-}
+/* ✅ O266（2026-12-04 用户拍板）：「30 秒看懂视频复刻」教程卡取消 ——
+ * 「当时是测试用的，现在可以取消了，然后下面页面整体上移就行。」
+ * 四条 .wizTutorial* 样式随卡片一并删除（卡片是 O172 的静态占位，从未换过真内容）。
+ * 删除后 WizardShell 的 top 行直接顶到 shell 顶部，下面内容整体上移。
+ * 回滚：从 git 历史恢复本段 + ReplicationWizard 的 tutorialCard。 */
 
-.wizTutorialText {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.wizTutorialTitle {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.wizTutorialSteps {
-  font-size: 12px;
-  line-height: 19px;
-  color: rgba(255, 255, 255, 0.62);
-}
-
-.wizTutorialPlay {
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: #fff;
-}
 
 /* O172 布局终版 v2（1130 用户）：撤掉 205px 下移——右侧内容与中间一样
  * 从面板顶部开始从上往下，底部留白（中间上移由 data-console-open 承担）。 */

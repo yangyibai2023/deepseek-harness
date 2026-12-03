@@ -41,6 +41,21 @@
   pointer-events: none;
 }
 
+/* ⭐O266（2026-12-04 用户）：「右侧边栏的折叠按钮这一排应该整体往上移……
+ * 和中间以及左侧保持在同一水平线上。」
+ *
+ * 实测（dev DOM getBoundingClientRect）：左品牌行视觉中心 y=22
+ * （logoRow top 8 + 28/2）、中间标题 ~22-25、右 tab 行 y=32
+ * （tabStrip top 8 + padding-top 10 + 28/2）——差值正是 dockkit
+ * tabStrip 的 10px padding-top。
+ *
+ * 修法：docked 形态把 dockkit 发布的纵向 inset 变量覆盖为 0
+ * （fullscreen 保留默认 10px 顶部避让，见 dockkit.module.css O266 注释）。
+ * ⛔ 不要直接改 dockkit 的默认值——浮动面板和 fullscreen 都依赖它。 */
+.panel :global([data-dockkit-host='dock']) {
+  --dsh-dockkit-strip-block-start: 0;
+}
+
 /* Only docked Grid items slide. Their common ancestor remains untransformed,
    unclipped and without a stacking context, so fixed floating children escape. */
 .panel :global([data-dockkit-host='dock']),

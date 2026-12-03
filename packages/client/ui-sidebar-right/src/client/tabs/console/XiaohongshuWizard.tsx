@@ -109,6 +109,10 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
 
   const dispatchTimeRef = useRef(0)
   const dispatchedRef = useRef<'plan' | 'generate' | null>(null)
+  /* ⭐O266（2026-12-04 用户拍板「只是点开没启动对话就不算，点了退出还保存状态是错误的」）：
+   * 派发标记的 state 镜像 —— useWizardSnapshot 的落盘门槛要用它，
+   * 而 ref 置位不触发重渲染，必须 state。与复刻向导 O265 同构。 */
+  const [dispatched, setDispatched] = useState<'plan' | 'generate' | null>(null)
   const restoredRef = useRef(false)
 
   const goNext = (s: Screen): void => {
@@ -225,7 +229,10 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
       v: SNAP_VERSION, screen, topic, style, count, copyDraft, imagePaths, failureNote, visited,
     } satisfies XhsSnapshot,
   }
-  useWizardSnapshot(sessionId, snapshot, hydrated)
+  useWizardSnapshot(sessionId, snapshot,
+    /* O266：派发过（对话真实运行过）才落盘 —— 只点开向导不启动对话不记录，
+     * 否则「点了之后退出，它还保存状态」（用户 1204 原话，判定为错误）。 */
+    hydrated && dispatched !== null)
 
   /* ══ 卡死兜底 ══ */
   const [stalled, setStalled] = useState<'idle' | 'timeout' | null>(null)
@@ -301,6 +308,7 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
     setFailureNote('')
     dispatchTimeRef.current = Date.now() - 5000
     dispatchedRef.current = 'plan'
+    setDispatched('plan')
     goNext('planning')
 
     const styleName = STYLES.find(s => s.id === style)?.name ?? style
@@ -354,6 +362,7 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
     setFailureNote('')
     dispatchTimeRef.current = Date.now() - 5000
     dispatchedRef.current = 'generate'
+    setDispatched('generate')
     setImagePaths([])
     goNext('generating')
 

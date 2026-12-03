@@ -221,6 +221,8 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   const [visited, setVisited] = useState<Screen[]>(['upload'])
   const [hydrated, setHydrated] = useState(false)
   const [busy, setBusy] = useState(false)
+  /* ⭐O266（2026-12-04）：派发标记 —— 海报此前没有；落盘门槛要用（同 O265/O266）。 */
+  const [dispatched, setDispatched] = useState<'generate' | null>(null)
   /* ⭐O175bj（1201 用户实测「点击生成没有进度」）：进度必须来自**真实状态机**，
    * 不是界面自己编一个假进度条。轮询 `/hl/workflow-state`（精确 session），
    * 读 agent 通过 `workflow_stage` 上报的 stage/status/detail。 */
@@ -389,7 +391,9 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       sizes, trioMode, count, posterPaths, failureNote, visited,
     } satisfies PosterSnapshot,
   }
-  useWizardSnapshot(sessionId, snapshot, hydrated)
+  useWizardSnapshot(sessionId, snapshot,
+    /* O266：派发过才落盘 —— 只点开向导不启动对话不记录（用户 1204）。 */
+    hydrated && dispatched !== null)
 
   /* ══ 生成中的真实进度轮询（O175bj）══
    *
@@ -663,6 +667,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
      *
      * 下面这句是"人话"，只是触发通道用的占位——真正的任务参数全在文件里，
      * 界面上不会出现提示词原文（合规红线：界面只显示这一句）。 */
+    setDispatched('generate')
     window.dispatchEvent(new CustomEvent('hl:send-template', {
       detail: { text: '请按「海报图片」继续（任务参数已由右侧创作控制台下发）。' },
     }))

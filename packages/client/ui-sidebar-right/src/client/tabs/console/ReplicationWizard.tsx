@@ -1744,21 +1744,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   }
 
   /* —— 各屏渲染 —— */
-  /* O172 终版交互（1129 用户拍板）：顶部空间放「教程预览占位」（先静态卡，
-   * 后续换真实教程图/视频），向导内容行与中间「高能实验室」标题齐平；
-   * 最终结果只在最后一步结果页整页出现。加载/结果屏不显示教程卡（聚焦）。 */
-  const showTutorial = screen !== 'analyzing' && screen !== 'generating' && screen !== 'result'
-  const tutorialCard: ReactNode = showTutorial ? (
-    <div className={css.wizTutorial} title="复刻教程">
-      <div className={css.wizTutorialText}>
-        <span className={css.wizTutorialTitle}>30 秒看懂视频复刻</span>
-        <span className={css.wizTutorialSteps}>① 上传对标原片&ensp;② AI 拆解脚本分镜&ensp;③ 选改造点，一键生成</span>
-      </div>
-      <span className={css.wizTutorialPlay} aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z" /></svg>
-      </span>
-    </div>
-  ) : null
+  /* ✅ O266（2026-12-04 用户拍板）：「30 秒看懂视频复刻」教程卡取消 ——
+   * 用户原话：「当时是测试用的，现在可以取消了，然后下面页面整体上移就行。」
+   * 该卡是 O172（1129）的「教程预览占位」（先静态卡，后续换真实教程图/视频），
+   * 一直没有换过真内容。删除后 WizardShell 的 top 行（‹ › + 第 N 步）直接
+   * 顶到 shell 顶部，下面内容自然整体上移。
+   * ⛔ WizardShell 的 `tutorial` 参数保留（骨架能力，其它模板将来要用再传）；
+   *    复刻这里不再传。
+   * 回滚：恢复 tutorialCard 定义并给 WizardShell 传 `tutorial={tutorialCard}`。 */
 
   /* ══ O175 v21：回退导航（用户令「模板是可回退的，操作完成后可以继续回退
    * 查看每一页」）══
@@ -1811,7 +1804,6 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   // {/* <button type="button" className={css.wizClassicBtn} onClick={onExit}>经典控制台</button> */}
   const shell = (children: ReactNode): ReactNode => (
     <WizardShell
-      tutorial={tutorialCard}
       navSeq={navSeq}
       navIdx={navIdx}
       reached={visited}

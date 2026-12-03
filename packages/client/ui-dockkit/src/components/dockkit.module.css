@@ -242,8 +242,12 @@
   height: 28px;
   /* The start inset is a published variable so a host that pins the surface
      against window chrome (the right sidebar fullscreen under macOS traffic
-     lights) can widen it per pane; the fallback is the design's own 10px. */
-  padding: 10px 6px 0 var(--dsh-dockkit-strip-inline-start, 10px);
+     lights) can widen it per pane; the fallback is the design's own 10px.
+     ⭐O266（2026-12-04）：纵向 inset 同样变量化 —— 右侧栏 docked 形态要求
+     tab 行与左栏品牌行/中间标题同一水平线（左 22 / 中 ~22 / 右原 32，
+     差值正是这 10px padding-top），宿主按形态覆盖为 0；
+     fullscreen 形态保留 10px 默认（顶部避让）。 */
+  padding: var(--dsh-dockkit-strip-block-start, 10px) 6px 0 var(--dsh-dockkit-strip-inline-start, 10px);
   touch-action: none;
 }
 
