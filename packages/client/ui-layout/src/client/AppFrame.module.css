@@ -85,10 +85,19 @@
   left: 0;
   top: 0;
   bottom: 0;
-  width: 10px;
+  /* ── ② O232（2026-12-03 用户）感应带加宽到侧栏的 1/3 ──────────────────
+   *
+   * 用户原话：「当用户触到边缘悬浮时，这个边缘应该再往中间来一点点，
+   * 不需要太多，大概位置在左，占据左侧边栏的 1/3 就可以。不然用户只能去
+   * 最边上才能碰到。」
+   *
+   * 10px → **93px**（展开态侧栏 280px 的 1/3 ≈ 93）。这样鼠标稍微往中间
+   * 挪一点就能唤出，不用精确贴边。
+   * ⛔ 不要再加宽（>1/3 会盖住中间区的可点区域，用户点正文时误触）。
+   * ⚠️ 感应带只在**折叠态**渲染，展开态不存在（见 AppFrame.tsx 的条件）。 */
+  width: 93px;
   z-index: 20;
-  /* 完全不可见：不可见但可命中（⛔ 不用 opacity:0 —— 那也能命中，但这条
-     感应带本来就该看不见，给透明背景更直白） */
+  /* 完全不可见：不可见但可命中 */
   background: transparent;
 }
 
@@ -109,6 +118,50 @@
   transition: transform 200ms var(--ds-ease-in-out), box-shadow 200ms var(--ds-ease-in-out);
   /* 浮层自己是个卡片：裁圆角，但内部滚动交给子元素 */
   overflow: hidden;
+}
+
+/* ── ① O232（2026-12-03 用户）折叠后保留一个**常驻折叠钮** ─────────────
+ *
+ * 用户原话：「折叠之后应该有一个折叠按钮，在 macOS 第三个按钮的右侧，
+ * 这样用户比较容易打开。」
+ *
+ * 为什么需要：悬浮唤出虽然能用，但那是「知道有这东西才找得到」的交互。
+ * 一个可见的按钮 = 明确的发现路径。
+ *
+ * 位置：macOS 三个红绿灯右侧。实测三灯占 0~约 76px，所以按钮 left 取 82px
+ * （留 6px 间距），垂直居中与红绿灯同线（top 约 8px、高 28px → 中心 22）。
+ * ⛔ 不要放在左侧栏宽度内 —— 折叠时那一列宽 0，放进去看不见。
+ * ⛔ 不要用 fixed 到右下角之类的位置 —— 用户明确要求「红绿灯右侧」。 */
+.sidebarReopenBtn {
+  position: fixed;
+  left: 82px;
+  top: 8px;
+  width: 28px;
+  height: 28px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  /* 与右侧栏折叠钮同款 hover */
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sidebarReopenBtn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 浮层打开时把它藏起来（浮层里有完整的折叠按钮，两个钮会打架） */
+.frame[data-sidebar-flyout] .sidebarReopenBtn {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .frame[data-sidebar-flyout] .sidebarCol {

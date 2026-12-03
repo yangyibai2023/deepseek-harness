@@ -20,6 +20,7 @@ import type {
   PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots'
 import { CENTER_MIN, clampWidth, computeColumns, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT } from './columns.ts'
+import { IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { DocumentTitle } from './DocumentTitle.tsx'
 import type { createLayoutStore } from './stores.ts'
 import css from './AppFrame.module.css'
@@ -389,11 +390,33 @@ export function AppFrame({
           ⛔ 只在折叠态渲染 —— 展开态它的 z-index 会挡住侧栏里的按钮。
           ⛔ 宽度 10px：够好命中，又不至于盖住中间区内容（中间区贴着窗口左缘时）。 */}
       {sidebarCollapsed && (
-        <div
-          className={css.sidebarFlyoutZone}
-          data-hl-sidebar-flyout-zone=""
-          aria-hidden="true"
-        />
+        <>
+          {/* O232 ②：感应带加宽到侧栏 1/3（93px），鼠标稍微往中间就唤出。 */}
+          <div
+            className={css.sidebarFlyoutZone}
+            data-hl-sidebar-flyout-zone=""
+            aria-hidden="true"
+          />
+          {/* ⭐⭐O232 ①（2026-12-03 用户）「折叠之后应该有一个折叠按钮，
+           * 在 macOS 第三个按钮的右侧，这样用户比较容易打开。」
+           *
+           * 悬浮唤出是「知道才找得到」的交互，需要一个**可见的**发现路径。
+           * 这个钮常驻在红绿灯右侧（left 82 / top 8，与灯同线），
+           * 点它 = 真正展开并钉住（走既有 toggleSidebar，不新建路径）。
+           * ⛔ 不在浮层里放第二个 —— 浮层内有完整折叠钮，两个会打架
+           *   （CSS 里浮层打开时把它 opacity:0 + pointer-events:none）。 */}
+          <button
+            type="button"
+            className={css.sidebarReopenBtn}
+            data-hl-sidebar-reopen=""
+            aria-label="展开侧边栏"
+            title="展开侧边栏"
+            onClick={() => { actions.toggleSidebar() }}
+          >
+            {/* 与侧栏/右栏折叠钮**同一个图标组件**（同源=永不漂移） */}
+            <IconPanelLeftOutlineRegular />
+          </button>
+        </>
       )}
       <div className={css.sidebarCol} data-hl-sidebar-left="">
         {sidebar}
