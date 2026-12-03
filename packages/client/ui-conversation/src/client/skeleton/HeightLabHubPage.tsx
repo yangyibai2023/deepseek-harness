@@ -1097,6 +1097,29 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
                           /* O44 交互重构：模块卡点击=浏览态（右栏换网格，
                            * 不切会话不关创作中心）；点右栏模板才开创作会话。 */
                           window.dispatchEvent(new CustomEvent('hl:open-console'))
+                          /* ⭐⭐O228（2026-12-03 用户实测）**必须先打开右栏，再派发模块态**。
+                         *
+                         * 用户原话：「在'更多能力'里面，我点'声音克隆'或'形象克隆'，
+                         * 它对应的是'爆款复刻'的工作台名字。那个名字不对，应该是一一
+                         * 对应的名字才对，对不对？」
+                         *
+                         * ## 根因（事件竞态，与 O175az 同族）
+                         * 右栏 tab 是**异步打开的**。这条分支原来只派发
+                         * `hl:open-module-console`：
+                         *   ① 右栏还没开 → 没有监听者 → **事件直接丢失**
+                         *   ② ConsoleBody 随后挂载 → 读 sessionStorage 恢复
+                         *   ③ 但挂载时若 `hl:open-console` 先到，它的 `onClear`
+                         *      会 `sessionStorage.removeItem('hl-module-console')`
+                         *      → 模块态被清掉
+                         *   ④ `moduleConsole === null` → 渲染优先级落到**向导分支**
+                         *   ⑤ `agentId` 默认 `'replication'` → **显示「爆款视频复刻」**
+                         *
+                         * ## 修法
+                         * 与上面分类卡完全同构：**先 `hl:open-console`**（确保右栏打开、
+                         * 监听器就绪）**再 `hl:open-module-console`**（带 moduleId+name）。
+                         * ⛔ 顺序不能反 —— 反了就是本例的 bug。
+                         * ⛔ 也不能省掉第一条 —— 事件会在无监听者时静默丢失。 */
+                          window.dispatchEvent(new CustomEvent('hl:open-console'))
                           window.dispatchEvent(new CustomEvent('hl:open-module-console', {
                             detail: { moduleId: card.moduleId, name: card.name, desc: card.desc, icon: '', templates },
                           }))

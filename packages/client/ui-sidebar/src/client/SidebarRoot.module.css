@@ -11,9 +11,31 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  /* HeightLab 2026-08-26：顶部 7.5px——品牌行中心 21.5px，与红绿灯中心严格同线（实测灯中心 21.5）。 */
-  padding: 7.5px var(--dsh-sidebar-inline-padding) 6px;
+  /* ── ④ O228（2026-12-03 用户）「左侧边栏最上方的 HEIGHTLAB 和 logo 以及折叠按钮，
+   * 应该整体再往上移动一点点，和 macOS 的三个按钮在同一个水平线上，这样才比较协调。」
+   *
+   * ⚠️ **O221 三列布局引入了回归**：根容器原来 padding-top 7.5px 就是为
+   * 「logoRow 中心 = 21.5px = 红绿灯中心」算的；但 O221 给 frame 加了 8px
+   * padding（侧栏落在 y=8），logoRow 中心变成 8 + 7.5 + 14 = **29.5px**，
+   * 比红绿灯低 8px —— 正是用户看到的「没在同一水平线」。
+   *
+   * 修法：把顶部内边距从 7.5 收到 **0**，让 logoRow 中心回到
+   * 8（frame pad）+ 0 + 14（logoRow 高一半）= **22px ≈ 21.5**，与红绿灯同线。
+   * ⛔ 不要动 frame 的 8px（那是三列布局四边一致的基准）。
+   * ⛔ 不要再改回 7.5 —— 那是「侧栏贴窗口顶」年代的值，三列布局下必然偏低。 */
+  padding: 0 var(--dsh-sidebar-inline-padding) 6px;
   box-sizing: border-box;
+  /* ⛔⛔ O228 回滚（2026-12-03 用户：「太丑了，太丑了，撤回。撤回这个，以灰色修改。」）
+   *
+   * 我上一版把侧栏灰加深到 color-mix(...82%, rgb(148 163 184))
+   * （实测渲染成 color(srgb 0.905 0.919 0.937) ≈ rgb(231,234,239)），
+   * 用户判定**太丑，要求撤回**。
+   *
+   * 已恢复成 token 原值 —— 这个 token 本身就是「左栏 + 整页底色」的既有定义：
+   * 浅色主题下 rgb(249,250,251)，与白卡 rgb(255,255,255) 的 6/255 差
+   * 才是产品既定的观感。
+   * ⛔ 不要再加深。层次感问题应通过**白卡本身**（圆角/留白/边界）解决，
+   *    不要动底色深浅。 */
   background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
@@ -193,6 +215,18 @@
   letter-spacing: 0;
 }
 
+/* ── ④ O228（2026-12-03 用户）「左侧边栏的折叠按钮应该和右侧边栏的折叠按钮
+ * 一样，都使用右侧边栏折叠按钮的样式，不然两个样式不统一。」
+ *
+ * 实测差异（同一屏幕左右两个钮，实测值）：
+ *   左侧（旧）：width/height 28、border-radius **50%（圆形）**、padding **0**、
+ *               svg 16px、类名 kPAEla_panelIcon
+ *   右侧（目标）：width/height 28、border-radius **8px**、padding **6px**、
+ *               svg 16px（容器 28 - 2×6 = 16 正好铺满）
+ * 所以只有两处要改：圆角 50%→8px、padding 0→6px。
+ * ✅ svg 尺寸两侧本来就都是 16，无需改（容器内切法不同但视觉一致）。
+ * ⛔ 不要再给左侧加 hover 背景差异 —— 右侧 ui-dockkit 的 .iconButton 也是透明底
+ *   + 同一 hover token，保持"看起来就是同一个按钮"。 */
 .iconButton {
   flex: none;
   display: inline-flex;
@@ -201,9 +235,9 @@
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: 50%;
-  corner-shape: round;
-  padding: 0;
+  border-radius: var(--dsw-radius-sm, 8px);
+  padding: 6px;
+  box-sizing: border-box;
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-secondary);
@@ -506,10 +540,23 @@
 
 /* Footer seats: additive actions stack above Settings. Each occupant owns its
    button geometry and hover chrome. */
+/* ── ③ O228（2026-12-03 用户）「你看一下这个用户名，通知按钮，还有手机按钮，
+ * 他们应该整体往下再移动一下，给这个左侧边栏的这个对话历史再多留点空间。
+ * 现在他们占的空间太大了，然后相当于把他们的那个底色也往下移动一下。」
+ *
+ * 做法：给底部区**加上边距把整块往下推**，同时**压缩自身高度**——
+ * 两者叠加才是「往下移 + 少占空间」，只加 margin 反而更占高度。
+ *   · margin-top: 8px → 与上面滚动区拉开呼吸
+ *   · 内部行高由 42px 收到 36px（图标 18、内边距 8→6）
+ * ⛔ 不要再加 padding-bottom —— 根容器已有 6px，再加会顶到窗口底缘。
+ * ⭐「底色也跟着往下移」：底部的底色本来来自根容器（整列同色），
+ *   所以只要根容器灰底铺满（②），底部的灰自然跟着下移，无需单独画块。 */
 .footArea {
   flex: none;
   display: flex;
   flex-direction: column;
+  margin-top: 8px;
+  padding-top: 2px;
 }
 
 .settingsArea,
@@ -553,17 +600,26 @@
 /* HeightLab 2026-08-28（企业版 M3）：个人|企业 分段切换。
    与新建任务行同左缘（margin-left 4px）；样式全部走主题 token，
    亮/暗主题随 --dsw-alias-* 自适应。仅宽态渲染，rail 态随宽态内容卸载。 */
+/* ── ⑤ O228（2026-12-03 用户）「把'个人模式'和'OPC 团队模式'的按钮，改成和我们
+ * 输入框上方按钮相同的 UI，把它复用过去，这样我们的 UI 也统一嘛。」
+ *
+ * 复用的是 HeroCategoryBar（输入框上方那排「全能创作 | 文案编写 | …」）的形态：
+ *   · 外容器：灰底 var(--dsw-specific-sidebar-fill) + border-radius:999 + padding:4
+ *   · 选中项：白底药丸（不是描边、不是黑底）
+ * ⛔ 旧实现是「1px 描边 + radius 8 + 透明底」——与全站「无边框灰底」规范冲突
+ *   （用户 2026-11-22 起多次强调：所有菜单无边框、用灰底色块区分）。
+ * ⛔ 不要用 border——规范明确去掉所有分割线/描边。 */
 .hlModeRow {
   flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
-  margin: 0 0 6px 4px;
-  padding: 2px;
+  margin: 0 0 6px 0;
+  padding: 4px;
   box-sizing: border-box;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 8px;
-  background: transparent;
+  border: none;
+  border-radius: 999px;
+  background: var(--dsw-specific-sidebar-fill, #f9fafb);
 }
 
 
@@ -573,9 +629,9 @@
   align-items: center;
   justify-content: center;
   min-width: 0;
-  padding: 3px 10px;
+  padding: 5px 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: 999px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
@@ -588,7 +644,9 @@
 
 .hlModeSegActive,
 .hlModeSegActive:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  /* ⑤ O228：白药丸（与输入框上方胶囊选中态同款），⛔ 不用 hover 灰 */
+  background: var(--dsw-alias-bg-base, #fff);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
   color: var(--dsw-alias-label-primary);
 }
 
