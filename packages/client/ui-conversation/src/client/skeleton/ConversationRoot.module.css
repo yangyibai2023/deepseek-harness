@@ -414,6 +414,28 @@
   overscroll-behavior: contain;
 }
 
+/* ── O220（2026-12-03 用户）：「我要的是聊天页面顶部标题那个地方，复用我给你的
+ * 截图最底部『展开剩余 94 个会话』那一行的效果，把它变到聊天页面顶部标题处」。
+ *
+ * 现状：header 高 40px、背景透明，scrollBody 从它下面开始 —— 消息滚到顶部时
+ * **直接顶到标题栏**，硬切、没有过渡（用户截图里的观感）。
+ *
+ * 修法：把「展开剩余 N 个会话」那行的渐隐手法**搬到 scrollBody 的顶部** ——
+ * 同一个 mask-image 思路（O219 验证过：mask 渐隐的是元素自身绘制的内容，
+ * 露出真实背景，不引入任何颜色，也不会像 background 渐变那样在半透明底上糊）。
+ *
+ * `#000` = 完全不遮 / `transparent` = 全透明（内容消失）。方向 to bottom：
+ *   顶部 16px 从透明渐变到实色 → 内容向上滚出时在标题栏下方**渐隐消失**。
+ *
+ * ⛔ 高度取 16px：用户要「比较细」；比 O219 侧栏的 14px 略大 2px，因为这里
+ *   是正文区、行高更大，14 会显得太急。
+ * ⚠️ 只在会话态（data-phase='active'）生效 —— hero 态的 scrollBody 里装着
+ *   输入卡与模板网格，加顶部遮罩会把输入框上沿吃掉。 */
+.root[data-phase='active'] .scrollBody {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 16px);
+}
+
 /* The bar also stops 2px short of the scroller's ends, matching its 2px edge
    offset. WebKit-only: the Firefox path has no track to inset. */
 .scrollBody::-webkit-scrollbar-track {
