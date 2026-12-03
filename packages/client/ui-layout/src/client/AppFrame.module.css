@@ -468,6 +468,23 @@
   left: 12px;
 }
 
+/* ── ⭐⭐O257（2026-12-04 用户）最大化/全屏时折叠按钮贴左上角 ──────────────
+ *
+ * 问题：`.leadingSeat` 的 `left: 88px` 是**给 macOS 红绿灯让位**的
+ *   （普通窗口红绿灯在左上 3 个圆点，占 ~76px）。
+ *   但最大化/全屏后红绿灯消失 → 88px 变成纯空白，按钮孤零零悬在中间，
+ *   用户原话：「自己空在那很难受」。
+ *
+ * 修法：宽屏形态（data-wide，判据见 AppFrame.tsx）下 left 收到 12px
+ *   —— 与 frame 的 8px 圆角内边距 + 4px 呼吸对齐。
+ *   ⛔ 只改 left，不动 top（O257 刚校准的垂直 12px 对所有形态通用）。
+ *   ⛔ 不影响普通窗口（无 data-wide 时不命中）。
+ *
+ * 回滚：删掉这条规则。 */
+.frame[data-wide] .leadingSeat {
+  left: 12px;
+}
+
 /* The frame declares no window drag of its own: every chrome row owns the drag
    over its own box (ui-web base.css holds the one rule; the ui-theme app-region
    gate lists the rows). The ordering rule that replaces the old "band first"
@@ -482,7 +499,24 @@
    window drag row beneath (Electron app-regions are geometry, not stacking). */
 .leadingSeat {
   position: absolute;
-  top: 11px;
+  /* ── ⭐O257（2026-12-04 用户「左侧边栏的折叠按钮再往下移动一点点，
+   * 现在还是稍稍有点偏上，感觉没有完全对齐」）──────────────────────
+   *
+   * ## 这次不是估算，是像素测量（@2x 截图逐像素扫描）
+   * 基准：同一张截图的窗口内容顶 y=0
+   *   · macOS 红绿灯圆心      = 41.5 / 2 = **20.75px**
+   *   · 折叠按钮图标中心      = 39.5 / 2 = **19.75px**
+   *   ⇒ 按钮比红绿灯**偏高 1px**（@2x 即 2 物理像素，高分屏上肉眼可见）
+   *
+   * 这与用户「稍稍有点偏上」的描述吻合（O233 那次是按标题文字算的，
+   * 按钮图标本身没单独量过 —— 所以之前标「已对齐」但观感仍差一点）。
+   *
+   * 改：top 11 → 12（+1px），图标中心 19.75 → 20.75 = 与红绿灯同心。
+   *
+   * ⛔ 只改 top，不碰 height/padding —— O233 已把展开/折叠两态统一
+   *   （折叠态只覆盖 padding-left），这里加 1px 对两态同时生效，不会破一致性。
+   * 回滚：top 改回 11px。 */
+  top: 12px;
   left: 88px;
   z-index: 15;
   display: flex;

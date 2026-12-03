@@ -32,6 +32,40 @@
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
   --dsh-composer-side-clearance: 16px;
   --dsh-composer-dock-inset: 8px;
+  /* ── ⭐⭐O257（2026-12-04 用户「最大化时中间整个页面……是不是应该整体
+   * 放大个 10% 或者 20%，不让页面那么空？」）──────────────────────────
+   *
+   * ## 为什么现在会「空」
+   * `--dsh-chat-content-width` 的上限写死 **920px**（为阅读行宽舒适）。
+   * 13" 屏幕最大化后对话列 ~1200px → 920 封顶 → 左右各空 140px；
+   * 外接 2560 屏更夸张。用户看到的空白就是这 140px×2 + 上下留白。
+   *
+   * ## 放大量（15%）
+   * 用户给的是「10% 或者 20%」，取中间 15%：
+   *   920 × 1.15 = **1058px**
+   * 缩放因子统一成 `--hl-hero-scale: 1.15`，所有尺寸都乘它（一处改全改）。
+   *
+   * ## 这一条同时放大的东西（都读 --dsh-chat-content-width 或其派生）
+   *   · 输入卡宽（--dsh-composer-card-max-width = 内容宽 + 32）
+   *   · 8 张模板卡的网格可用宽（HeroCategoryDock 按内容宽排版）
+   *   · 5 个创作分类胶囊的横向分布
+   *   · 消息气泡的最大宽（.userStack 用 0.702 × 内容宽）
+   *   · logo/标题的字号在 EmptyHero.tsx 里另有变量（见同名补丁）
+   *
+   * ⛔ 只在宽屏（ColumnRoot 上加的 data-wide）生效 —— 普通窗口保持 920，
+   *    否则 1300 宽的窗口内容会顶到边缘，反而难看。
+   * ⛔ 不用 transform: scale() —— 会让文字发虚、坐标点击错位（CUA 实测过）。
+   * 回滚：删掉下面这条 [data-wide] 规则即可。 */
+}
+
+/* 宽屏（最大化/全屏）内容区放大 15%：上限 920 → 1058，同时抬高中段下限，
+   保证「列宽×0.64」不会因为列变宽而算出比上限更大的怪值。 */
+.root[data-wide] {
+  --hl-hero-scale: 1.15;
+  --dsh-chat-content-width: var(
+    --dsh-chat-user-width,
+    clamp(680px, calc(var(--dsh-conversation-column-width, 0px) * 0.64), 1058px)
+  );
 }
 
 /* 76px with its rule: the height of the Sidebar's tab strip and header row
@@ -98,6 +132,38 @@
   flex-direction: column;
   justify-content: center;
   /* O218：⛔ 底边分割线已删（规范 §三.1「无边框」）。 */
+}
+
+/* ── ⭐⭐O257（2026-12-04 用户实测「我正在对话的时候标题已经被挤出页面了」）──
+ *
+ * ## 根因（与「画布复活」是同一个 bug 的两个面）
+ * O218 把 header 固定成 `height:40px` 的前提是**「对话/画布」页签已下线**
+ * （见上方 O218 note：`showTabs=false` → tab 条整行不渲染 → 40px 够用）。
+ * 但 O214 只关掉了自研那套画布，`@heightlab/dsh-client-canvas`（profile 级插件）
+ * 一直在注册 → **tabs 又出现了** → 内容变成
+ *   `.titleRow(30px) + .tabs(margin-top:10px + 25px) ≈ 65px`
+ * 而盒子只有 40px、`flex-direction:column` + `justify-content:center`
+ * → 上下溢出，**标题被顶出可视区**（用户截图顶边那截被裁的文字就是它）。
+ *
+ * ## 修法（两层，都不破坏 O218）
+ * ① 根因侧：下线第二套画布（O257，见 cordis.patch.yml）—— tabs 消失，
+ *    header 回到「只有 titleRow」的 40px 形态，O218 的省空间收益**保留**。
+ * ② 防御侧：万一以后又有 tabs（或上游加了视图片签），header 必须能长高。
+ *    用 `:has()` 只在**真有 tab 条时**放开高度，无 tabs 时仍是 40px。
+ *    ⛔ 不要直接把 height 改成 auto —— 会破坏 O218 的 40px 紧凑与 O233 的对齐
+ *    （O218 注释明说「保留 min-height 不用 auto：拖拽区几何锚在 header 上」）。
+ *    所以这里只做「有 tabs 时 height:auto + min-height:auto」，其余不动。
+ *
+ * 回滚：删掉下面这条 `:has()` 规则即可（并恢复画布注册）。
+ */
+.header:has(.tabs) {
+  /* 有 tab 条时按内容撑高：30 标题 + 10 margin + 25 tab + 底部 0 = auto 足够。
+     保留 margin-top:-8 与水平 padding（不动 O233 的对齐基准）。 */
+  height: auto;
+  min-height: auto;
+  /* 有 tabs 时不需要垂直居中（会让 titleRow 远离顶部），改为顶部起排。 */
+  justify-content: flex-start;
+  padding-bottom: 6px;
 }
 
 /* 空白/hero 会话不画头部底边，也不占垂直空间（保持原语义） */
@@ -443,6 +509,9 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  /* ⭐O257：active 态的 .composerSeat 已改为 position:absolute，需要这里做
+   * 定位祖先（否则会往上找到 .root 导致偏移）。hero 态不受影响（它用 sticky）。 */
+  position: relative;
   /* The product-wide 2px scrollbar offset (ui-workspace WorkspaceBrowser
      `.list`, ui-sidebar-files FilesBody `.body`): the bar sits 2px clear of
      the column's edge instead of flush against it. */
@@ -490,11 +559,51 @@
 .root[data-phase='active'] .viewArea {
   flex: 1 0 auto;
   min-height: auto;
+  /* ⭐O257（2026-12-04）：composerSeat 改 absolute 后脱离文档流 →
+   * 转写区必须自己让出底部空间，否则最后一条消息会被输入框盖住。
+   * 高度由 ConversationRoot.tsx 用 ResizeObserver 实测 seat 高度后写入该变量
+   * （不用魔法数字；输入框长高/多行时自动跟随）。
+   * 变量缺失时回落 150px ≈ 单行输入卡实测高度，保证 JS 没跑到也不盖内容。 */
+  /* ⭐O257：优先用已有的 --dsh-composer-height（ConversationContent.tsx:389
+   * 的 ResizeObserver 已在写，带取整防抖），无需再加观察器。
+   * 兜底链：--dsh-composer-height → --hl-composer-reserve → 150px。 */
+  padding-bottom: var(--dsh-composer-height, var(--hl-composer-reserve, 150px));
 }
 
 .root[data-phase='active'] .composerSeat {
-  position: sticky;
+  /* ── ⭐⭐⭐O257（2026-12-04 用户「整个对话页面上下滑动时，输入框会像弹簧
+   * 一样跟着动，这是不对的，输入框应该不能跟着滑动」）────────────────────
+   *
+   * ## 原实现（为什么会「像弹簧」）
+   * `position: sticky; bottom: 0` —— sticky 的元素**平时在流内**，
+   * 只有当它要滚出视口时才「粘」在底部。于是：
+   *   · 一开始滚：它会先**跟着内容往上走一小段**，直到触到 bottom:0 才粘住
+   *   · 惯性滚动/回弹时：这个「先跟后粘」的切换被放大成弹簧感
+   * ⇒ 用户看到的正是「像弹簧一样跟着动」。
+   *
+   * ## 修法：对话态改成「绝对定位锚在 scrollBody 底部」
+   * `position: absolute; bottom: 0; left: 0; right: 0` ——
+   * 它**完全脱离文档流**，任何滚动都不会移动它一个像素。
+   *
+   * 为什么用 absolute 而不是 fixed：
+   *   · fixed 相对**视口**定位，右栏展开/三列布局变化时会算错边界
+   *     （O221/O223 的 8px 圆角内边距由 .root 提供，fixed 会跑出去）
+   *   · absolute 相对最近的定位祖先 → 自动跟随列宽、圆角、右栏开合
+   *
+   * ## 必须配套（缺一就会遮挡内容）
+   * ① `.scrollBody` 需 `position: relative`（见下方同名补丁）
+   * ② 转写区（.viewArea）底部要留出 composer 高度，否则最后一条消息被盖住
+   *    —— 由 ConversationRoot.tsx 写入 `--hl-composer-reserve` 变量实现。
+   *
+   * ⛔ 只改 active 态 —— hero 态（首页模板区）仍用原 sticky 收起动画
+   *    （O142/O152/O173 已验收，⛔ 绝不在这里动）。
+   * 回滚：把 position/bottom/left/right 换回 `position: sticky; bottom: 0;`
+   *   并删掉 .scrollBody 的 position:relative 与 .viewArea 的 padding-bottom。
+   */
+  position: absolute;
   bottom: 0;
+  left: 0;
+  right: 0;
   /* 2026-10-19 用户实测（团队模式点 BOT）：空会话（active 但没有任何消息）
    * 时 viewArea 高度为 0，sticky 元素的静态位置就在容器顶部——输入框因此
    * 贴在页面最上方、下方全空白。margin-top:auto 在内容不足时吸收剩余空间

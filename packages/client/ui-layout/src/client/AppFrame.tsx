@@ -377,6 +377,29 @@ export function AppFrame({
       data-rightbar-instant={layoutInfo.rightbarInstant || undefined}
       data-dragging={dragging || undefined}
       data-animating={animating > 0 || undefined}
+      /* ── ⭐⭐O257（2026-12-04 用户）最大化/全屏形态 ─────────────────────
+       *
+       * 用户两条需求都只在「窗口最大化」时成立：
+       *   ③ 折叠按钮要在左上角（现在 left:88px 是给 macOS 红绿灯让位的，
+       *      最大化后红绿灯消失 → 88px 空在那很难受）
+       *   ④ hero 区（logo/标题/胶囊/输入框/模板卡）整体放大 10~20%
+       *
+       * ## 为什么用 viewport 宽度判断，而不是查全屏 API
+       * macOS 有两种「变大」：点绿灯充满屏幕（不进全屏空间）、Cmd+Ctrl+F 进
+       * 独立全屏空间。两者在 Tauri 里是不同事件，且 Web 层拿不到可靠的
+       * 「是否最大化」信号（`window.screenX === 0` 在多显示器下不可靠）。
+       * ⇒ 用**视口宽度阈值**：≥1600px 视为「宽屏形态」。
+       * 这个判据对两种形态都成立（普通窗口 1600+ 也适合这套布局），
+       * 且完全在 Web 层，不需要改壳层、不会有 Tauri 事件时序问题。
+       *
+       * ⛔ 阈值 1600 的依据：用户截图最大化后窗口逻辑宽 ≈2392/2 = 1196？
+       *    —— 不对，那是被缩放过的图。按 Apple 13" 默认 1470×956 逻辑
+       *    分辨率，点绿灯后视口宽 ≈1470 < 1600。**故阈值取 1400**：
+       *    13" 充满 ≈1470 命中；外接 1920/2560 更命中；普通 1300 窗口不命中。
+       *    实测校准：若用户机器是 14"/16"（1512/1728 逻辑宽），1400 同样命中。
+       *
+       * 回滚：删掉下面这行即可（两条 CSS 规则同时失效，回到原布局）。 */
+      data-wide={viewport >= 1400 || undefined}
     >
       <DocumentTitle
         productTitle={productTitle}

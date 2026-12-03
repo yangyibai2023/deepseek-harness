@@ -276,8 +276,31 @@ body {
   --dsw-alias-tooltip-key-bg: color-mix(in srgb, var(--dsw-alias-tooltip-bg), white 18%);
   --dsw-alias-turn-trigger-bg: var(--dsw-alias-markdown-code-block);
   --dsw-alias-turn-trigger-bg-hover: var(--dsw-alias-interactive-bg-hover);
-  --dsw-specific-bubble-highlight: var(--dsw-static-deepseek-200);
-  --dsw-specific-bubble: var(--dsw-static-deepseek-50);
+  /* ── ⭐O257（2026-12-04 用户「气泡我想改成浅灰色（类似 ChatGPT 的浅灰），
+   * 因为我觉得蓝色不好看」）───────────────────────────────────────────
+   *
+   * 原值：highlight = deepseek-200（品牌蓝 200）／ bubble = deepseek-50
+   *       = rgb(237,243,254) —— 淡蓝底。
+   * 现值：中性浅灰（≈ ChatGPT 的气泡灰 #F4F4F5），**不再是品牌蓝**。
+   *
+   * 影响面（这 3 处共用同一 token，视觉统一）：
+   *   · ui-chat MessageItem `.bubble`（对话里的用户气泡）
+   *   · ui-goal GoalCommandInputView（/goal 指令输入）
+   *   · ui-user-questions QuestionReplyView（问卷回复）
+   *
+   * ⛔ 不用 var(--dsw-static-neutral-bluish-50)（rgb(249,250,251)）——
+   *    太浅，在白底上几乎看不出是气泡（用户正是嫌「层次感不强」才要改）。
+   * ⛔ 不用 neutral-bluish-100（rgb(235,238,242)）—— 偏蓝灰，仍带冷色调。
+   * ✅ 用中性灰 rgb(244,245,246)，与规范里的 rgba(127,127,127,0.055~0.07)
+   *    灰底同一族，但这里用实色避免叠色偏差。
+   *
+   * 回滚（一行）：把这两行换回
+   *   --dsw-specific-bubble-highlight: var(--dsw-static-deepseek-200);
+   *   --dsw-specific-bubble: var(--dsw-static-deepseek-50);
+   * ⚠️ 暗色主题（下文 data-ds-dark-theme 段）**未改** —— 用户当前是浅色模式，
+   *    暗色下 neutral-bluish-850 是深灰本来就对；若以后也要改，同法替换即可。 */
+  --dsw-specific-bubble-highlight: rgb(235, 237, 239);
+  --dsw-specific-bubble: rgb(244, 245, 246);
   --dsw-specific-input-major: var(--dsw-static-neutral-bluish-00);
   --dsw-specific-login-input: var(--dsw-static-neutral-bluish-50);
   --dsw-menu-surface-fill: rgba(248, 249, 250, 0.58);

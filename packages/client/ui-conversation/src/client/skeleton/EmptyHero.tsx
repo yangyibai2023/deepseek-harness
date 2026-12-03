@@ -298,8 +298,14 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
           <span className={css.fishHitbox}>
             {/* HeightLab 2026-08-26：黑色胶囊 PNG（透明底）替代上游鱼形 logo，
                 随 build:web 进 public→dist；暗色主题由 CSS invert 转白。 */}
-            {renderSlot('conversation.hero.brand.mark', { size: 34, className: css.fish }, {
-              fallback: <img src="/heightlab-logo.png" alt="" className={css.fish} draggable={false} />,
+            {/* ⭐O257（2026-12-04 用户「最大化时 logo……整体放大 10~20%」）：
+                `size: 34` 是给 slot 渲染方（BrandMarkIcon）的像素提示，走 JS 无法
+                感知 CSS 变量。这里改用 `css.fishScaled`（见 HeroShell.module.css），
+                由 `--hl-hero-scale` 控制 width/height —— 宽屏 1.15 倍。
+                slot 的 size 仍传 34（普通窗口就是 34，宽屏由 CSS 覆盖）。
+                回滚：把 className 换回 `css.fish`。 */}
+            {renderSlot('conversation.hero.brand.mark', { size: 34, className: css.fishScaled }, {
+              fallback: <img src="/heightlab-logo.png" alt="" className={css.fishScaled} draggable={false} />,
             })}
           </span>
           <span className={css.titleGroup}>

@@ -46,10 +46,25 @@
   min-width: 0;
   /* 字号随视口宽度收敛：窄窗口（或右侧栏展开后）自动缩小整块，
      保证标题单行放得下。26px 是设计基准，15px 是可读下限。 */
-  font-size: clamp(15px, 1.9vw, 26px);
-  line-height: 32px;
+  font-size: clamp(
+    calc(15px * var(--hl-hero-scale, 1)),
+    calc(1.9vw * var(--hl-hero-scale, 1)),
+    calc(26px * var(--hl-hero-scale, 1))
+  );
+  line-height: calc(32px * var(--hl-hero-scale, 1));
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
+  /* ── ⭐⭐O257（2026-12-04 用户）宽屏整体放大 15% ─────────────────────
+   *
+   * `--hl-hero-scale` 由 ConversationRoot.module.css 的 `[data-wide]` 规则写入
+   * （1.15）。普通窗口该变量不存在 → 回落 1 → **完全无变化**。
+   *
+   * ⛔ 为什么用 calc 乘变量，而不是另外写一条 [data-wide] 覆盖：
+   *    字号是 clamp() 三参联动（15/1.9vw/26），覆盖要重复整条表达式，
+   *    以后改基准值就有两处要同步。乘一个变量只改一处。
+   * ⛔ 不要用 transform: scale() —— 文字会发虚、CUA 坐标点击会错位。
+   *
+   * 回滚：把三处 hero-scale 乘法删掉即恢复原 clamp。 */
 }
 
 /* Title text + badge as one wrap unit so the title never breaks mid-text with
@@ -111,8 +126,30 @@
   transform-origin: 50% 60%;
 }
 
+/* ── ⭐O257（2026-12-04 用户「最大化时 logo 也整体放大」）─────────────
+ * `.fish` 是普通窗口的 68×68（原值，⛔ 不改它 —— O131 视觉已验收）。
+ * `.fishScaled` 复制 .fish 全部声明，只把 width/height 乘 --hl-hero-scale。
+ * 普通窗口该变量不存在 → 回落 1 → 68px（与原值完全一致）；
+ * 宽屏（data-wide）→ 1.15 → 78.2px。
+ *
+ * ⛔ 不能用 CSS Modules 的 composes 继承语法 —— 本仓管道（lightningcss
+ *    dsh-css-modules-inline）不支持，实测报未知 at-rule。
+ *    实测踩过，所以这里是**逐条复制**。
+ * 回滚：EmptyHero.tsx 把 className 换回 css.fish（本规则留着无害）。 */
+.fishScaled {
+  display: block;
+  overflow: visible;
+  width: calc(68px * var(--hl-hero-scale, 1));
+  height: calc(68px * var(--hl-hero-scale, 1));
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform-origin: 50% 60%;
+}
+
 /* 暗色主题：黑胶囊反转为白胶囊（等价白色logo.png）。 */
-:global(body[data-ds-dark-theme]) .fish {
+:global(body[data-ds-dark-theme]) .fish,
+:global(body[data-ds-dark-theme]) .fishScaled {
   filter: invert(1);
 }
 
