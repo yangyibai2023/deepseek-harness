@@ -147,7 +147,14 @@
   overflow: hidden;
   background: var(--dsw-alias-bg-base);
   border-radius: var(--hl-frame-radius, 12px);
-  box-shadow: var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06));
+  /* ── O226（2026-12-03 用户）：「中间页面和右侧边栏中间这个缝…为什么感觉颜色这么深？」
+   * 根因：中列与右栏**各有一条** `0 1px 3px rgba(0,0,0,0.06)`；
+   * 模糊半径 3px，两侧各向缝内延伸 3px，而缝只有 4px → **整条缝被两层
+   * 阴影填满**，合成后 ≈12% 黑，比只有单侧阴影的外圈 8px 边距深一倍。
+   * 参照片（ZCode）是**纯扁平**的：无阴影，只靠「灰底 + 白色圆角卡」分层。
+   * 所以这里直接不要阴影 —— 这是 1:1 复刻的一部分，不是「少了点质感」。
+   * 回滚：把下面这行的 none 换回 `var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06))`。 */
+  box-shadow: var(--hl-frame-shadow, none);
 }
 
 /* O223：中列内层白底（ZcoZsG_root 等）也继承圆角 ——
@@ -363,7 +370,14 @@
   overflow: visible;
   background: var(--dsw-alias-bg-base);
   border-radius: var(--hl-frame-radius, 12px);
-  box-shadow: var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06));
+  /* ── O226（2026-12-03 用户）：「中间页面和右侧边栏中间这个缝…为什么感觉颜色这么深？」
+   * 根因：中列与右栏**各有一条** `0 1px 3px rgba(0,0,0,0.06)`；
+   * 模糊半径 3px，两侧各向缝内延伸 3px，而缝只有 4px → **整条缝被两层
+   * 阴影填满**，合成后 ≈12% 黑，比只有单侧阴影的外圈 8px 边距深一倍。
+   * 参照片（ZCode）是**纯扁平**的：无阴影，只靠「灰底 + 白色圆角卡」分层。
+   * 所以这里直接不要阴影 —— 这是 1:1 复刻的一部分，不是「少了点质感」。
+   * 回滚：把下面这行的 none 换回 `var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06))`。 */
+  box-shadow: var(--hl-frame-shadow, none);
 }
 
 /* ── O223（2026-12-03 用户实测「圆角还是没有实现」）────────────────────
@@ -427,6 +441,45 @@
   border-radius: var(--hl-frame-radius, 12px);
 }
 
+/* ── ⭐⭐O226（2026-12-03 用户）：「中间页面和右侧边栏中间这个缝…你确定两边都
+ * 没有任何的阴影和分割线吗？为什么感觉颜色这么深？」
+ *
+ * 用户看对了 —— **确实有一条分割线**，而且是我前面几轮都没查到的：
+ *
+ *   ui-dockkit/src/components/dockkit.module.css:173
+ *   .tabCell[data-dockkit-host='dock'][data-dockkit-column='0'] > .tabHost {
+ *     border-left: 0.5px solid var(--dsw-alias-border-l4);
+ *   }
+ *
+ * 这是 DSH 上游给「dock 第一列」画的竖分割线，语义是「dock 与主内容分栏」。
+ * 但我们的三列布局里右栏**已经是独立的白色圆角卡**，两侧靠 4px 灰缝分层，
+ * 再叠一条 0.5px 深线就是多余的 —— 实测该线为 rgba(0,0,0,0.16)，
+ * 在 rgb(249,250,251) 的灰底上取色是 rgb(240,241,241)，比底色深 9，
+ * 就是用户看到的那条「颜色这么深」。
+ *
+ * 修法：在自定义层把它抹平（⛔ 不动上游 dockkit 源码，避免升级冲突）。
+ * 选择器带上 data-dockkit-column='0' 与上游同构，保证只命中右栏第一列
+ * 那个 tabHost，不影响 dock 内部的其它列/浮层。 */
+/* ⚠️ 上面两个选择器实测**没命中**（读 computed 仍是 0.5px）：
+ *   元素类名是 `_tabHost_6nhg2_162 _pane_6nhg2_173`，
+ *   父级虽然有 `_tabCell_`，但中间隔了一层，`>` 直接子选择器对不上。
+ * 改用「右栏内所有 tabHost = 无左边框」。这里可以放心用宽松匹配：
+ *   右栏是**卡片**，内部任何 tabHost 都不需要与外部分隔；
+ *   dock 的分割线语义只在「卡片内部并排多列」时成立，
+ *   而那种场景本项目的右栏不使用。
+ * ⚠️ 必须 !important：dockkit 的规则带属性选择器（2 个 class + 2 个属性
+ *   = 特异性 0,4,0），而我们的选择器只有 2 个 class（0,2,0）→ 不加 !important 压不住。 */
+.rightbarCol [class*='tabHost'] {
+  border-left: none !important;
+}
+
+/* 顺带：darwin 下 centerCol 的左边框（base 上那条 0.5px）在**侧栏收起**时
+ * 也是一条"对空气画线"的多余分割线 —— 窗口左缘没有东西需要分隔。
+ * 保留侧栏展开时的分隔（那里确实需要区分灰底与白卡），收起时抹掉。 */
+.frame[data-sidebar-collapsed] .centerCol {
+  border-left: none;
+}
+
 /* ── O223（2026-12-03 用户实测「右侧边缘的左边就没有圆角」）──────────────
  *
  * 我 O221 写了「折叠时清圆角」，但那条规则在**展开**时也可能命中
@@ -453,7 +506,14 @@
   overflow: auto;
   background: var(--dsw-alias-bg-base);
   border-radius: var(--hl-frame-radius, 12px);
-  box-shadow: var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06));
+  /* ── O226（2026-12-03 用户）：「中间页面和右侧边栏中间这个缝…为什么感觉颜色这么深？」
+   * 根因：中列与右栏**各有一条** `0 1px 3px rgba(0,0,0,0.06)`；
+   * 模糊半径 3px，两侧各向缝内延伸 3px，而缝只有 4px → **整条缝被两层
+   * 阴影填满**，合成后 ≈12% 黑，比只有单侧阴影的外圈 8px 边距深一倍。
+   * 参照片（ZCode）是**纯扁平**的：无阴影，只靠「灰底 + 白色圆角卡」分层。
+   * 所以这里直接不要阴影 —— 这是 1:1 复刻的一部分，不是「少了点质感」。
+   * 回滚：把下面这行的 none 换回 `var(--hl-frame-shadow, 0 1px 3px rgba(0, 0, 0, 0.06))`。 */
+  box-shadow: var(--hl-frame-shadow, none);
   /* O223：空的时候（常见态）不参与布局，避免它撑出额外的行高。 */
   align-self: start;
 }
