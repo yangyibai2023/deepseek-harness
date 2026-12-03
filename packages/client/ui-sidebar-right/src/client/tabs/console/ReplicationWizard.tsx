@@ -383,11 +383,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
  * ⛔ 只在「本轮派发过任务」（dispatchedThisTurn）时用 ②，
  *   否则打开历史会话会被旧清单误判成「还在跑」。
  * ⛔ 两者都没有才真的算结束——比只看 DOM 更保守（宁可多等，不误解锁）。 */
-function isTurnRunningByDom(): boolean {
-  return document.querySelector('[data-chat-running]') !== null
-}
+  function isTurnRunningByDom(): boolean {
+    return document.querySelector('[data-chat-running]') !== null
+  }
 
-const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
+  const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
   /* O175 v6 终修：派发时刻——轮询只认此之后的完成汇报（旧汇报不误触发）。 */
   const dispatchTimeRef = useRef(0)
 
@@ -829,11 +829,11 @@ const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
         + '⛔ 合成时 `heightlab_video_assemble` **必须传 voice=segment**'
         + '（保留每段自身的音轨，即人物逐段说出来的声音）；'
         + '⛔ 绝不能用 voice=original（会盖上原片别人的声音）或 voice=none（会把人物声音静音）。'
-    : voiceMode === 'asset' && voiceAsset !== null
-      ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与两段画面拼接对齐原片时长。${voiceHardRule}`
-      : voiceMode === 'ai'
-        ? `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`
-        : `- 语音：**保留原片原声**——直接把原片音轨（source.mp4 的 audio stream）复用到成片，**不要生成任何新的人声**、不要调 TTS、不要用系统 say 命令；需要压长度时用 atempo 微调原声。${voiceHardRule}`
+      : voiceMode === 'asset' && voiceAsset !== null
+        ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与两段画面拼接对齐原片时长。${voiceHardRule}`
+        : voiceMode === 'ai'
+          ? `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`
+          : `- 语音：**保留原片原声**——直接把原片音轨（source.mp4 的 audio stream）复用到成片，**不要生成任何新的人声**、不要调 TTS、不要用系统 say 命令；需要压长度时用 atempo 微调原声。${voiceHardRule}`
     const text = [
       '【视频复刻 · 向导执行】一切工作必须在当前会话执行（禁止新建/切换会话）。拆解已完成（上一轮），请按以下参数执行复刻，以下参数为用户在创作向导的指定：',
       '- 模型：MiniMax-H3',
@@ -1423,21 +1423,42 @@ const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
     })()
   }, [sessionId])
 
-  /* 声音资产清单（经典资产弹窗同端点 /hl/assets，只取声音类）。 */
+  /* ── ⭐⭐O227（2026-12-03 用户实测「选了等于没选」）声音资产清单 ──────
+   *
+   * ⛔ 旧实现读 `/hl/assets` 再筛 `kind === '声音'` —— **这个筛法永远是空的**。
+   *   实测：`/hl/assets` 返回 302 条（产品 7 / 其他 117 / 视频 178），
+   *   `kind:"声音"` **0 条**。因为声音资产住在 `voice_meta`（`/hl/voices`），
+   *   通用 registry 里根本没有声音条目 —— 全仓没有任何代码把 `/hl/voices`
+   *   写进 registry。
+   *   即使 registry 里真有声音条目也不能用：registry id 形如
+   *   `asset-<时间戳>-<随机>`（heightlab-host-api.ts:3700），而云端只认
+   *   `/^hlvoice-[A-Za-z0-9_-]+$/`（audio.ts:64）→ 会被 400 拒绝。
+   *
+   * ✅ 改读 `/hl/voices`（声音资产的唯一真源），id 直接用 `voice_reference`
+   *   （形如 `hlvoice-xxxx`），正好是 `voice_studio` 和云端校验要的那个值。
+   *   与经典控制台 ConsoleBody 的做法保持一致（那里本来就是 `/hl/voices`）。
+   *
+   * 只收 `status === 'ready'` 的：克隆中的声音拿去合成必然失败，
+   * 列出来只会让用户选到一个「选了报错」的项。 */
   useEffect(() => {
     if (voiceMode !== 'asset' || assetList.length > 0) return
     void (async () => {
       try {
-        const res = await fetch('/hl/assets')
-        const j = (await res.json()) as { assets?: Array<Record<string, unknown>> }
+        const res = await fetch('/hl/voices')
+        if (!res.ok) return
+        const j = (await res.json()) as {
+          items?: Array<Record<string, unknown>>
+          data?: { items?: Array<Record<string, unknown>> }
+        }
         const rows: VoiceAssetRow[] = []
-        for (const a of j.assets ?? []) {
-          if (String(a.kind ?? '') !== '声音') continue
-          rows.push({
-            id: String(a.id ?? ''),
-            name: String(a.name ?? ''),
-            ...(typeof a.path === 'string' ? { path: a.path } : {}),
-          })
+        for (const it of j.data?.items ?? j.items ?? []) {
+          const ref = String(it.voice_reference ?? it.id ?? '')
+          /* ⛔ 必须 hlvoice- 前缀：这是云端 VOICE_REF_PATTERN 的唯一合法形态，
+           *   不合规的条目传下去只会 400，不如不显示。 */
+          if (!/^hlvoice-[A-Za-z0-9_-]+$/.test(ref)) continue
+          const status = String(it.status ?? '')
+          if (status !== '' && status !== 'ready') continue
+          rows.push({ id: ref, name: String(it.title ?? it.name ?? ref) })
         }
         setAssetList(rows)
       } catch { /* 静默 */ }
@@ -2067,7 +2088,7 @@ const dispatchedRef = useRef<'analyze' | 'generate' | null>(null)
         {/* ⭐O176e：现成人物资产（一段视频 = 形象+声音）。选中后优先于上传的照片。 */}
         {characterList.length > 0 ? (
           <div className={css.wizChoices}>
-            {characterList.map(a => {
+            {characterList.map((a) => {
               const on = characterAsset?.ref === a.ref
               return (
                 <button

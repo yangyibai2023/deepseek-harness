@@ -94,12 +94,45 @@ type VoiceId = (typeof VOICES)[number]['id']
 
 const SNAP_VERSION = 1
 
+/* ── ⭐⭐O227（2026-12-03 用户实测）「用我的形象 / 用我的音色」原来是**悬空档位** ──
+ *
+ * 现象：口播向导的 `FIGURES` / `VOICES` 里有 `id: 'asset'`（用我的形象/音色），
+ * 但全文件 `hl/characters`、`hl/voices` 引用都是 **0 次** —— 用户选了这一档，
+ * 任务文本里只有一句「优先使用资产库里的那个形象作为参考」（见下方 figure==='asset'
+ * 分支），**没有任何具体资产信息**，模型只能猜或走默认音色。
+ *
+ * 修法：选中 asset 档时**必须再选到具体那一个**（下拉），并把它的引用/URL
+ * 写进任务文本 —— 与爆款复刻的做法保持一致（ReplicationWizard 就是这么做的）。
+ *
+ * 数据源与合法性：
+ *  · 人物 `/hl/characters`（`character_meta`）→ 自带 video_url/audio_url/frame_urls
+ *    （都是公网 URL，H3 能直接吃）
+ *  · 声音 `/hl/voices`（`voice_meta`）→ id 必须是 `hlvoice-` 前缀
+ *    （云端 VOICE_REF_PATTERN），并且只收 status=ready
+ */
+interface CharacterPick {
+  ref: string
+  name: string
+  videoUrl: string
+  audioUrl: string
+  frameUrls: string[]
+}
+
+interface VoicePick {
+  ref: string
+  name: string
+}
+
 interface KouboSnapshot {
   v: number
   screen: Screen
   topic: string
   figure: FigureId
   voice: VoiceId
+  /** ⭐O227：用户在「用我的形象」下选中的具体人物资产（null=还没选）。 */
+  characterAsset?: CharacterPick | null
+  /** ⭐O227：用户在「用我的音色」下选中的具体声音资产（null=还没选）。 */
+  voiceAsset?: VoicePick | null
   duration: DurationId
   /** AI 产出的口播稿（用户可编辑）。 */
   copyDraft: string
@@ -119,6 +152,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [topic, setTopic] = useState('')
   const [figure, setFigure] = useState<FigureId>('ai')
   const [voice, setVoice] = useState<VoiceId>('ai')
+  /* O227：asset 档下的具体资产选择（选不到具体那一个 = 选了等于没选）。 */
+  const [characterAsset, setCharacterAsset] = useState<CharacterPick | null>(null)
+  const [voiceAsset, setVoiceAsset] = useState<VoicePick | null>(null)
+  const [characterList, setCharacterList] = useState<CharacterPick[]>([])
+  const [voiceList, setVoiceList] = useState<VoicePick[]>([])
   const [duration, setDuration] = useState<DurationId>('15')
   const [copyDraft, setCopyDraft] = useState('')
   const [deliverable, setDeliverable] = useState<string | null>(null)
@@ -153,6 +191,56 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const stepLabel = navIdx >= 0
     ? `第 ${String(navIdx + 1)} 步 · 共 ${String(totalSteps)} 步${isLookingBack ? ' · 回看中' : ''}`
     : ''
+
+  /* ── O227：进入 asset 档时按需加载资产清单（只加载一次，且只收形状正确的） ── */
+  useEffect(() => {
+    if (figure !== 'asset' || characterList.length > 0) return
+    void (async () => {
+      try {
+        const res = await fetch('/hl/characters')
+        if (!res.ok) return
+        const j = (await res.json()) as { items?: Array<Record<string, unknown>> }
+        const rows: CharacterPick[] = []
+        for (const it of j.items ?? []) {
+          const ref = String(it.character_reference ?? '')
+          if (ref === '') continue
+          const frames = Array.isArray(it.frame_urls)
+            ? (it.frame_urls as unknown[]).filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u))
+            : []
+          const videoUrl = typeof it.video_url === 'string' && /^https?:\/\//.test(it.video_url) ? it.video_url : ''
+          const audioUrl = typeof it.audio_url === 'string' && /^https?:\/\//.test(it.audio_url) ? it.audio_url : ''
+          /* 一条都没有 = 对生成没用，列出来只会让用户选到空项 */
+          if (frames.length === 0 && videoUrl === '') continue
+          rows.push({ ref, name: String(it.name ?? '') || '未命名人物', videoUrl, audioUrl, frameUrls: frames.slice(0, 3) })
+        }
+        setCharacterList(rows)
+      } catch { /* 静默：清单拿不到不影响「AI 生成人物 / 不要人物」这两档 */ }
+    })()
+  }, [figure, characterList.length])
+
+  useEffect(() => {
+    if (voice !== 'asset' || voiceList.length > 0) return
+    void (async () => {
+      try {
+        const res = await fetch('/hl/voices')
+        if (!res.ok) return
+        const j = (await res.json()) as {
+          items?: Array<Record<string, unknown>>
+          data?: { items?: Array<Record<string, unknown>> }
+        }
+        const rows: VoicePick[] = []
+        for (const it of j.data?.items ?? j.items ?? []) {
+          const ref = String(it.voice_reference ?? it.id ?? '')
+          /* 云端只认 hlvoice- 前缀（audio.ts:64），不合规的传下去只会 400 */
+          if (!/^hlvoice-[A-Za-z0-9_-]+$/.test(ref)) continue
+          const status = String(it.status ?? '')
+          if (status !== '' && status !== 'ready') continue
+          rows.push({ ref, name: String(it.title ?? it.name ?? ref) })
+        }
+        setVoiceList(rows)
+      } catch { /* 静默 */ }
+    })()
+  }, [voice, voiceList.length])
 
   const shell = (children: ReactNode): ReactNode => (
     <WizardShell
@@ -226,6 +314,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (typeof snap.topic === 'string') setTopic(snap.topic)
         if (FIGURES.some(x => x.id === snap.figure)) setFigure(snap.figure)
         if (VOICES.some(x => x.id === snap.voice)) setVoice(snap.voice)
+        /* O227：资产选择也要跟着快照走，否则刷新/回退一步就丢了，
+         * 用户得重选，而"下一步"又会被拦住 → 看起来像卡死。 */
+        if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset)
+        if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset)
         if (DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
         if (typeof snap.copyDraft === 'string') setCopyDraft(snap.copyDraft)
         if (typeof snap.deliverable === 'string') setDeliverable(snap.deliverable)
@@ -245,7 +337,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   /* ══ 快照落盘（骨架统一实现：去抖 + 精确 session + draft 包装）══ */
   const snapshot: Record<string, unknown> = {
     hlKouboWizard: {
-      v: SNAP_VERSION, screen, topic, figure, voice, duration, copyDraft, deliverable, failureNote, visited,
+      v: SNAP_VERSION, screen, topic, figure, voice, characterAsset, voiceAsset, duration, copyDraft, deliverable, failureNote, visited,
     } satisfies KouboSnapshot,
   }
   useWizardSnapshot(sessionId, snapshot, hydrated)
@@ -408,11 +500,34 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       voice !== 'none'
         ? '3. 声音必须用 `voice_studio` 合成，**全程同一个 voice**（⛔ 一段一个声会被立刻听出来）。'
           + '⛔**禁止用系统 TTS 冒充人声**（macOS say / 系统朗读）。'
+          /* ⭐⭐O227：同上——「用我的音色」原来没有 voice_reference，
+           * 模型只能走默认音色（用户听出来「不是我的声音」）。 */
+          + (voice === 'asset' && voiceAsset !== null
+            ? `\n   ⭐**用户已选定音色「${voiceAsset.name}」**：调 \`voice_studio\` 时`
+              + `\`action="synthesize"\` 且 **\`voice_reference="${voiceAsset.ref}"\`**（原样传入，⛔ 不要换成默认音色）。`
+            : '')
         : '3. 本次不合成配音，只保留现场声/环境音。',
       figure !== 'none'
         ? '4. **人物一致性**：所有段落的 prompt 必须**重复同一段人物描述**'
           + '（脸型/发型/肤色/年龄段/服装），⛔ 换段不许换人。'
-          + (figure === 'asset' ? '优先使用资产库里的那个形象作为参考。' : '')
+          /* ⭐⭐O227（1203 用户实测）：原来这里只写「优先使用资产库里的那个形象
+           * 作为参考」——**没有任何具体资产信息**，模型只能猜，等于选了没用。
+           * 现在把用户选中的那条人物资产的**公网 URL 显式写出来**，
+           * 并明确告诉模型往哪个参数塞（与爆款复刻的逐参数硬令同构）。 */
+          + (figure === 'asset' && characterAsset !== null
+            ? `\n\n   ⭐**用户已选定人物资产「${characterAsset.name}」**，必须原样使用，⛔ 不要自己造人：`
+              + (characterAsset.videoUrl !== ''
+                ? `\n   - 参考视频（人物外观+动作+口型来源）：\`${characterAsset.videoUrl}\``
+                : '')
+              + (characterAsset.audioUrl !== ''
+                ? `\n   - 人物原声（若要沿用其音色可作参考）：\`${characterAsset.audioUrl}\``
+                : '')
+              + (characterAsset.frameUrls.length > 0
+                ? `\n   - 参考关键帧（可作 image_urls）：${characterAsset.frameUrls.map(u => `\`${u}\``).join('、')}`
+                : '')
+              + '\n   - 用法：把这些**公网 URL** 直接传进 `heightlab_video_generate` 的 '
+              + '`video_urls` / `image_urls` / `audio_urls`（⛔ 不要放进 `*_paths`，那是本地路径参数）。'
+            : '')
         : '4. 本次无人物，画面只做产品与场景。',
       '5. **少切镜**：口播忌讳频繁换机位——切镜就破口型的连续性。'
         + '尽量用**一个机位说完**；确实需要分段时，段与段之间保持同一机位与光线。',
@@ -479,9 +594,28 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </button>
         ))}
       </div>
+      {/* ⭐O227：选了「用我的形象」就必须选到**具体哪一个**，否则等于没选 */}
+      {figure === 'asset' ? (
+        characterList.length === 0 ? (
+          <div className={css.wizSub} style={{ color: '#b45309' }}>
+            还没有可用的人物资产。去「资产空间 → 形象与声音」上传一段 2~15 秒说话视频即可创建。
+          </div>
+        ) : (
+          <label className={css.field}>
+            <span>选择人物资产</span>
+            <select
+              value={characterAsset?.ref ?? ''}
+              onChange={e => setCharacterAsset(characterList.find(c => c.ref === e.target.value) ?? null)}
+            >
+              <option value="">请选择人物</option>
+              {characterList.map(c => <option key={c.ref} value={c.ref}>{c.name}</option>)}
+            </select>
+          </label>
+        )
+      ) : null}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook('topic'))}
-        {primaryBtn('下一步', false, () => goNext('voice'))}
+        {primaryBtn('下一步', figure === 'asset' && characterAsset === null, () => goNext('voice'))}
       </div>
     </>)
   }
@@ -504,9 +638,28 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </button>
         ))}
       </div>
+      {/* ⭐O227：选了「用我的音色」就必须选到**具体哪一个**（与人物同理） */}
+      {voice === 'asset' ? (
+        voiceList.length === 0 ? (
+          <div className={css.wizSub} style={{ color: '#b45309' }}>
+            还没有可用的克隆音色。去「资产空间 → 形象与声音」录一段 10 秒以上的音即可创建。
+          </div>
+        ) : (
+          <label className={css.field}>
+            <span>选择音色</span>
+            <select
+              value={voiceAsset?.ref ?? ''}
+              onChange={e => setVoiceAsset(voiceList.find(v => v.ref === e.target.value) ?? null)}
+            >
+              <option value="">请选择音色</option>
+              {voiceList.map(v => <option key={v.ref} value={v.ref}>{v.name}</option>)}
+            </select>
+          </label>
+        )
+      ) : null}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook('figure'))}
-        {primaryBtn('下一步', figure === 'none' && voice === 'none', () => goNext('duration'))}
+        {primaryBtn('下一步', voice === 'asset' && voiceAsset === null, () => goNext('duration'))}
       </div>
       {figure === 'none' && voice === 'none' ? (
         <div className={css.wizSub} style={{ color: '#b45309' }}>

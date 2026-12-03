@@ -92,6 +92,17 @@ const CASTS = [
 ] as const
 type CastId = (typeof CASTS)[number]['id']
 
+/* ── ⭐O227（2026-12-03）带货向导的「用我的形象」原来也是**悬空档位**：
+ * 只输出一句「用资产库里的真人形象」，没有任何具体资产引用，模型只能猜。
+ * 这里给它接上与口播相同的「选到具体哪一个」下拉 + 任务文本注入。 */
+interface CharacterPick {
+  ref: string
+  name: string
+  videoUrl: string
+  audioUrl: string
+  frameUrls: string[]
+}
+
 /** 上传的图片（与海报/复刻同构）。 */
 interface PickedFile {
   name: string
@@ -171,6 +182,9 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
   const [duration, setDuration] = useState<DurationId>('15')
   const [style, setStyle] = useState<StyleId>('handheld')
   const [cast, setCast] = useState<CastId>('ai')
+  /* O227：asset 档下的具体人物资产 */
+  const [characterAsset, setCharacterAsset] = useState<CharacterPick | null>(null)
+  const [characterList, setCharacterList] = useState<CharacterPick[]>([])
   const [copyDraft, setCopyDraft] = useState('')
   const [storyboardNote, setStoryboardNote] = useState('')
   const [deliverable, setDeliverable] = useState<string | null>(null)
@@ -487,6 +501,31 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
     window.setTimeout(() => setBusy(false), 60_000)
   }
 
+  /* ── O227：进入 asset 档时按需加载人物资产（只加载一次） ── */
+  useEffect(() => {
+    if (cast !== 'asset' || characterList.length > 0) return
+    void (async () => {
+      try {
+        const res = await fetch('/hl/characters')
+        if (!res.ok) return
+        const j = (await res.json()) as { items?: Array<Record<string, unknown>> }
+        const rows: CharacterPick[] = []
+        for (const it of j.items ?? []) {
+          const ref = String(it.character_reference ?? '')
+          if (ref === '') continue
+          const frames = Array.isArray(it.frame_urls)
+            ? (it.frame_urls as unknown[]).filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u))
+            : []
+          const videoUrl = typeof it.video_url === 'string' && /^https?:\/\//.test(it.video_url) ? it.video_url : ''
+          const audioUrl = typeof it.audio_url === 'string' && /^https?:\/\//.test(it.audio_url) ? it.audio_url : ''
+          if (frames.length === 0 && videoUrl === '') continue
+          rows.push({ ref, name: String(it.name ?? '') || '未命名人物', videoUrl, audioUrl, frameUrls: frames.slice(0, 3) })
+        }
+        setCharacterList(rows)
+      } catch { /* 静默 */ }
+    })()
+  }, [cast, characterList.length])
+
   /* ══ 派发②：开始生成（含用户改过的口播文案）══ */
   const dispatchGenerate = async (): Promise<void> => {
     setBusy(true)
@@ -514,7 +553,19 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
       '1. ⭐**第一个动作**先调 `workflow_stage`（template=带货视频, action=update, stage=生成, status=start）'
         + '——右侧靠它判断任务真的启动了；漏调=界面只能等 45 秒兜底。',
       '2. 按方案逐段调 `heightlab_video_generate` 生成画面。每段一次独立调用，'
-        + '**每段 prompt 都必须重复连续性账本**（同一人/同款产品/同一场景光线/同一机位语言）。',
+        + '**每段 prompt 都必须重复连续性账本**（同一人/同款产品/同一场景光线/同一机位语言）。'
+        /* ⭐⭐O227：把用户选中的那条人物资产的公网 URL 显式写出来，
+         * 否则「用我的形象」在任务文本里只是一句话，模型只能猜。 */
+        + (cast === 'asset' && characterAsset !== null
+          ? `\n   ⭐**用户已选定人物资产「${characterAsset.name}」**，每段都必须带同一条参考，⛔ 不要自己造人：`
+            + (characterAsset.videoUrl !== '' ? `\n   - 参考视频：\`${characterAsset.videoUrl}\`` : '')
+            + (characterAsset.audioUrl !== '' ? `\n   - 人物原声：\`${characterAsset.audioUrl}\`` : '')
+            + (characterAsset.frameUrls.length > 0
+              ? `\n   - 参考关键帧：${characterAsset.frameUrls.map(u => `\`${u}\``).join('、')}`
+              : '')
+            + '\n   - 把这些**公网 URL** 传进 `heightlab_video_generate` 的 `video_urls` / `image_urls` / `audio_urls`'
+            + '（⛔ 不要放进 `*_paths`）。'
+          : ''),
       cast !== 'none' ? '3. 声音必须用 `voice_studio` 合成口播。⛔**禁止用系统 TTS 冒充人声**（1130 事故）。'
         : '3. 本次不要人物，用字幕承载信息（无口播或仅环境音）。',
       '4. 每段生成完调 `workflow_stage`（template=带货视频, status=update, detail="第 N 段完成"）。',
@@ -726,9 +777,28 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
           </button>
         ))}
       </div>
+      {/* ⭐O227：选了「用我的形象」必须选到具体哪一个 */}
+      {cast === 'asset' ? (
+        characterList.length === 0 ? (
+          <div className={css.wizSub} style={{ color: '#b45309' }}>
+            还没有可用的人物资产。去「资产空间 → 形象与声音」上传一段 2~15 秒说话视频即可创建。
+          </div>
+        ) : (
+          <label className={css.field}>
+            <span>选择人物资产</span>
+            <select
+              value={characterAsset?.ref ?? ''}
+              onChange={e => setCharacterAsset(characterList.find(c => c.ref === e.target.value) ?? null)}
+            >
+              <option value="">请选择人物</option>
+              {characterList.map(c => <option key={c.ref} value={c.ref}>{c.name}</option>)}
+            </select>
+          </label>
+        )
+      ) : null}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook('style'))}
-        {primaryBtn('生成方案', false, () => { void dispatchPlan() })}
+        {primaryBtn('生成方案', cast === 'asset' && characterAsset === null, () => { void dispatchPlan() })}
       </div>
     </>)
   }
