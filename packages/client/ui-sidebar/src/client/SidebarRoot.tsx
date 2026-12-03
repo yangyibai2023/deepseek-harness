@@ -196,9 +196,27 @@ export function SidebarRoot({
       selectPanel(panelId as never)
     }
     window.addEventListener('hl:open-panel', onOpenPanel)
+    /* ── O217（2026-12-03 用户实测「点击使用技能还是没有任何反应」的真根因）──
+     *
+     * 技能中心挂在「专家与技能」这个**原生 panel** 里（不是 hub 覆盖层）。
+     * 它的「使用」按钮原来派发 `hl:close-hub` —— 那个事件只清 hub 覆盖层，
+     * 对原生 panel 完全无效 → 面板不关 → 底下的聊天页 InputBar 不挂载
+     * → `hl:fill-draft` 派发了却没人接收（实测：窗口级监听器收到事件，
+     *   但 `[data-composer-seat]` 不存在、contenteditable 数量 = 0）。
+     *
+     * 修法：加一个语义明确的「关闭原生面板」事件，由本组件（唯一持有
+     * selectPanel 能力的地方）转成 selectPanel(null)。
+     * ⛔ 不复用 hl:open-panel 传空串 —— 那个 handler 会拒绝空值（守卫
+     *   `panelId === ''` 时 return），语义也不清晰。 */
+    const onClosePanel = (): void => {
+      setActiveHub(null)
+      selectPanel(null)
+    }
+    window.addEventListener('hl:close-panel', onClosePanel)
     return () => {
       window.removeEventListener('hl:close-hub', onCloseHub)
       window.removeEventListener('hl:open-panel', onOpenPanel)
+      window.removeEventListener('hl:close-panel', onClosePanel)
     }
   }, [])
 

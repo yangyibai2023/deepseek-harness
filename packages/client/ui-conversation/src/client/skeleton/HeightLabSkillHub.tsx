@@ -155,13 +155,20 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
    * prompt 只说「技能目录下 <name>/SKILL.md，可用 skill 工具读取」，Agent
    * 在发现根里找不到该技能，点了等于空转。现直接给绝对路径（fs 读取），
    * 并说明「不要等 skill 工具」。 */
+  /* ── O217（2026-12-03 实测）：原来这里硬编码 `~/.heightlab/yunj-skills/`，
+   * 而技能实际落在 `$DSH_HOME/skills/`（dev 是 ~/.heightlab-dev/dsh-home/skills）
+   * → 模型拿到的是**不存在的路径**，只能靠猜。
+   *
+   * 修法：不写死 home。让模型用 `skill` 工具按名加载（DSH 原生能力，
+   * 它自己知道技能发现根在哪），并附「找不到再用 fs 读」的兜底。
+   * ⛔ 不要再写任何绝对路径 —— home 会随 dev/正式/Windows 变化。 */
   const useOfficialPrompt = (name: string): string =>
-    `请先读取技能文件 ~/.heightlab/yunj-skills/${name}/SKILL.md（用 fs 工具直接读取，不要依赖 skill 工具枚举），严格按其流程执行我的任务：\n`
+    `请加载技能「${name}」（用 skill 工具按名加载；若该工具不可用，再用 fs 工具读取该技能目录下的 SKILL.md），严格按其流程执行我的任务：\n`
 
   /* 「我的技能」由 host 落到 $DSH_HOME/skills（DSH 发现根内），skill 工具
    * 可按名加载——保持原语义。 */
   const useSkillPrompt = (name: string): string =>
-    `请加载技能「${name}」（可用 skill 工具按名加载，或直接读 ~/.heightlab/dsh-home/skills/${name}/SKILL.md），严格按其流程执行我的任务：\n`
+    `请加载技能「${name}」（用 skill 工具按名加载；若该工具不可用，再用 fs 工具读取该技能目录下的 SKILL.md），严格按其流程执行我的任务：\n`
 
   /* ── O215（2026-12-03 用户实测「点击使用没有任何作用」）─────────────────
    *
@@ -185,8 +192,19 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
     const dispatch = (): void => {
       window.dispatchEvent(new CustomEvent('hl:fill-draft', { detail: { text: prompt } }))
     }
+    /* ── O217（2026-12-03 用户实测：O215 的修复没解决）────────────────────
+     * O215 只派发了 `hl:close-hub`，但技能中心挂在「专家与技能」这个
+     * **原生 panel** 里，不是 hub 覆盖层 —— `hl:close-hub` 对它无效。
+     * 实测：点「使用此技能」后窗口级监听器确实收到了 `hl:fill-draft`，
+     * 但技能页仍在、`[data-composer-seat]` 不存在、contenteditable 数量 = 0。
+     *
+     * 修法：**两个都派发**（幂等，互不干扰）——
+     *   · `hl:close-hub`   → 关 hub 覆盖层（技能中心作为 hub 页打开时）
+     *   · `hl:close-panel` → 关原生 panel（技能中心作为原生页打开时，即现状）
+     * 然后等 InputBar 真正挂载再注入。 */
     window.dispatchEvent(new CustomEvent('hl:close-hub'))
-    const deadline = Date.now() + 1500
+    window.dispatchEvent(new CustomEvent('hl:close-panel'))
+    const deadline = Date.now() + 2500
     const waitForInputBar = (): void => {
       /* ⭐ 判据必须是「InputBar 组件已挂载」，而不是「存在 contenteditable」。
        * 原因：`hl:fill-draft` 的消费者调 `inputActions.setDraft(text)`——
