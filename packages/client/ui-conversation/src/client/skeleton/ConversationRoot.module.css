@@ -39,12 +39,35 @@
    meet at the column edge. The rows add up to it — 10px top inset, the 30px
    title row, the tab strip's 10px margin, a 16px tab line, and its 9px bottom
    inset — so no row below may grow past its figure. */
+/* ── O218 note（2026-12-03）：上面这段上游对齐约束在本 fork 里已**不成立**。
+ *
+ * 它假设标题栏下面还有一条 tab 条（10px margin + 16px tab line + 9px inset
+ * = 35px）。但我们的「对话 / 画布」页签在 O214 已下线（showTabs=false）→
+ * tab 条整行不渲染 → 那 35px 根本不存在，76px 里有 36px 是纯留白 + 一条分割线。
+ *
+ * 所以 O218 把 min-height 降到 40px（= 10 上下内距 + 30 标题行）。
+ * ⛔ 上游若再升级并重写这段，需要重新核对：只要 showTabs 仍为 false，
+ *    76px 就是错的口径。 */
+/* ── O218（2026-12-03 用户）：「我不是说把这条线去掉，让对话的标题只变成
+ * 一行的高度，这样的话对话页面的空间就更大了。然后你直接把这条线去掉。」
+ *
+ * 原：`min-height: 76px` + `padding: 10px 28px 0 20px` + 0.5px 底边线
+ *   → 标题只占 30px（.titleRow），剩下 36px 是**纯留白**，再加一条分割线。
+ *
+ * 改：min-height 76 → 40（= 30 标题行 + 10 上下内距），padding 上下对称，
+ *     **底边线删除**（规范 §三.1「无边框」）。
+ * 效果：会话页顶部省出 ~36px 高度，且标题栏与内容之间不再有横线。
+ *
+ * ⛔ 保留 min-height（不用 auto）：窗口拖拽区 / 浏览器覆盖层的几何锚在
+ *   这条 header 上（见 tabs 的 data-conversation-tabs 注释），高度需要稳定。
+ * ⛔ 不要删 padding：给标题行留呼吸，否则文字贴顶。
+ * 空白/hero 态走 .headerBlank（min-height:0 + border:none），不受影响。 */
 .header {
   flex: none;
   box-sizing: border-box;
-  min-height: 76px;
-  padding: 10px 28px 0 20px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  min-height: 40px;
+  padding: 5px 28px 5px 20px;
+  /* O218：⛔ 底边分割线已删（规范 §三.1「无边框」+ 用户明确要求去掉这条线）。 */
 }
 
 /* 上游 0.2.1：空白/hero 会话不画头部底边（用户指认的「聊天区顶部横线」）。
