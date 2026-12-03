@@ -982,9 +982,38 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
             right: 0,
             height: 28,
             zIndex: 1,
-            /* ⛔ 不加 pointer-events:none —— 那会让拖拽条失去拖拽能力。
-             * 拖拽条本身在 Tauri 里只在空白处生效，有按钮/输入框的地方
-             * 子元素会先拿到事件（原生行为）。 */
+            /* ── ⭐⭐⭐O237（2026-12-03 用户实测）「我点击各个分页，有的时候
+             * 没有任何反应」——**我在 O213 引入的回归**。
+             *
+             * ## 我原来的错误假设（就写在这行注释里，现在推翻了）
+             * 「⛔ 不加 pointer-events:none —— 那会让拖拽条失去拖拽能力。
+             *   拖拽条本身在 Tauri 里只在空白处生效，有按钮/输入框的地方
+             *   子元素会先拿到事件（原生行为）。」
+             *
+             * **这是错的。** `data-tauri-drag-region` 只影响**拖动**行为的
+             * 判定，**不影响 Web 的点击命中**。一个
+             * `position:absolute; z-index:1` 的透明 DIV 在命中测试里就是
+             * 最上层元素，会吞掉下面所有点击。
+             *
+             * ## 实测证据（`elementsFromPoint` 逐层打印）
+             *   分页按钮 BUTTON.libraryTab  rect = {x:421, y:12, w:103, h:34}
+             *   遮挡层 DIV[drag=deep]        rect = {x:292, y:8,  w:980, h:28}
+             *   ⇒ 按钮的 **y=12~36 上半部分被完全盖住**，只有 y=36~46
+             *     那一小条能点中 —— 这正是「有时候有反应、有时候没有」。
+             *
+             * ## 修法
+             * 拖拽条 `pointer-events: none`：点击穿透到下面的真实控件。
+             * 拖拽能力不受影响 —— 因为**分页行自己就带
+             * `data-tauri-drag-region="deep"`**（见 HeightLabLibraryPage 的
+             * `libraryTabs`），窗口顶部整片区域仍是有效拖动把手。
+             * 对「更多能力」「创意灵感」这类无 tabs 的页：它们的内容根
+             * 也可以拖（EmptyHero 的 root 就带 drag region）。
+             *
+             * ⛔ 不要改回 `pointer-events: auto` —— 那会再次吞掉分页点击。
+             * ⛔ 也不要删掉这个 DIV —— 它给无 tabs 页保留拖拽落点。
+             * 🔑 教训：**透明 ≠ 可点击穿透**。绝对定位覆盖层必须显式
+             *   `pointer-events:none`，否则它就是一块吞事件的玻璃板。 */
+            pointerEvents: 'none',
           }}
         />
       )}

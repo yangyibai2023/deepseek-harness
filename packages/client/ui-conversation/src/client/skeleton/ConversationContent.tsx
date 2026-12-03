@@ -95,59 +95,76 @@ export function ConversationContent(props: ConversationContentProps) {
    * 判据用 ui-layout 的稳定属性 `[data-rightbar-col]`——⛔ 不要用 CSS module
    * 类名子串（那是构建哈希，改名就静默失效）。 */
   const [rightbarOpen, setRightbarOpen] = useState(false)
+  /* ── ⭐⭐⭐O237（2026-12-03 用户实测）右栏开合状态「自己会变」───────���──────
+   *
+   * ## 用户现象
+   * 「为什么我调了一下窗口大小，这个页面的布局就变了呢？我点新建任务，
+   *  它还会变回去，但一会儿又变回来，这是什么逻辑？」
+   * 布局变化的具体表现：首页 8 张模板卡在 **4 列 / 2 列** 之间跳。
+   * 4 列 = `compact=false`（右栏关），2 列 = `compact=true`（右栏开）。
+   *
+   * ## 真根因：**三条通道判据互相矛盾，在动画中间态上打架**
+   * 历史上这里有三个来源同时 setRightbarOpen：
+   *   ① `hl:rightbar-open` 事件 —— 只在 openRightbar/closeRightbar 派发，
+   *      用户点收起按钮走 toggleExpanded，**收不到**
+   *   ② `[data-sidebar-right-open]` 属性 —— 关闭时立刻消失（无中间态）✅
+   *   ③ `[data-rightbar-col]` 宽度 > 0 —— **关闭动画期间宽度从 410 逐步收到 0**
+   *      ⇒ 中途任何一次 ResizeObserver 回调都读到 >0 ⇒ 判成「打开」❌
+   *
+   * ②③ 一个说关一个说开，谁后触发谁赢 → 状态反复横跳。
+   * 再叠加 ② 的 MutationObserver 监听 `body` 的 `subtree: true` ——
+   * **整个 DOM 任何变化都会触发**，等于给这个抖动加了无限次触发源。
+   *
+   * ## 修法：**单一权威 = `[data-sidebar-right-open]` 属性**
+   * 它是 ui-sidebar-right 直接由 `expanded` 布尔渲染的（`expanded || undefined`），
+   * **没有任何动画中间态**，语义也最准：「右栏是否展开」。
+   *   · 保留 MutationObserver（它只在属性真的变化时回调），
+   *     但**去掉 `childList`/`subtree`** —— 只监听那一个 attributeFilter，
+   *     否则 DOM 噪声会把它变成高频触发器
+   *   · 删掉宽度判据（ResizeObserver）—— 动画中间态是错误信号的来源
+   *   · 保留事件通道作**加速**（它值正确，只是覆盖不全）
+   *
+   * ⛔ 不要再引入「宽度 > 0」之类的几何判据 —— 布局有过渡动画，
+   *   几何值在动画期间是**连续中间态**，不能当布尔用。
+   * ⛔ MutationObserver 不要开 `subtree/childList` —— 这个 state 只需
+   *   关心一个属性，范围开大只会带来误触发与性能损耗。 */
   useEffect(() => {
-    const sync = (event: Event): void => {
-      setRightbarOpen((event as CustomEvent<{ open?: boolean }>).detail?.open === true)
+    /* 唯一权威：右栏根节点上的 `data-sidebar-right-open`。 */
+    const readOpen = (): boolean => {
+      try { return document.querySelector('[data-sidebar-right-open]') !== null } catch { return false }
     }
-    window.addEventListener('hl:rightbar-open', sync)
-    /* ⭐O208（2026-12-03 用户实测「关闭右侧边栏后模板与输入框距离变大」）：
-     * `hl:rightbar-open` 只在 `layout.openRightbar/closeRightbar` 里派发，
-     * 而用户点**收起按钮**走的是 `controller.toggleExpanded()` —— 绕过包装
-     * → 本 state 可能卡在 true（卡片保持 2 列窄卡形态）。
-     * 补一条 DOM 权威观测：面板根节点的 `data-sidebar-right-open` 在/不在，
-     * 就是「右栏是否真的展开」的唯一事实来源，覆盖所有施动路径。 */
-    const syncFromDom = (): void => {
-      try { setRightbarOpen(document.querySelector('[data-sidebar-right-open]') !== null) } catch { /* 非致命 */ }
+    const syncEvent = (event: Event): void => {
+      const open = (event as CustomEvent<{ open?: boolean }>).detail?.open
+      /* 事件只作为「立即生效」的加速通道；仍以 DOM 属性为准做一次校正，
+       * 避免事件与真实状态不同步（toggleExpanded 绕过事件时）。 */
+      if (typeof open === 'boolean') setRightbarOpen(open)
+      setRightbarOpen(readOpen())
     }
-    syncFromDom()
-    const domObserver = new MutationObserver(syncFromDom)
+    window.addEventListener('hl:rightbar-open', syncEvent)
+    setRightbarOpen(readOpen())
+    /* 只监听属性变化（attributeFilter 已限定），不开 subtree/childList。 */
+    const observer = new MutationObserver(() => { setRightbarOpen(readOpen()) })
     try {
-      domObserver.observe(document.body, {
+      observer.observe(document.body, {
         attributes: true,
         attributeFilter: ['data-sidebar-right-open'],
-        childList: true,
-        subtree: true,
       })
     } catch { /* 非致命 */ }
-    /* 初值 + 宽度跟随：真实状态以「右栏列有没有占位」为准。 */
-    let ro: ResizeObserver | null = null
+    /* ui-sidebar-right 的根节点可能晚于本组件挂载：前 30 帧重探一次，
+     * 之后就完全靠 MutationObserver（不再周期性读几何）。 */
     let raf = 0
-    let observerTarget: HTMLElement | null = null
-    const probe = (): number => {
-      const el = document.querySelector<HTMLElement>('[data-rightbar-col]')
-      if (el === null) return -1
-      if (el !== observerTarget && typeof ResizeObserver !== 'undefined') {
-        ro?.disconnect()
-        ro = new ResizeObserver(() => {
-          setRightbarOpen((el.getBoundingClientRect().width) > 0)
-        })
-        ro.observe(el)
-        observerTarget = el
-      }
-      return el.getBoundingClientRect().width
-    }
-    /* 最多重试 30 帧（右栏列由 ui-layout 渲染，可能晚于本组件一两个提交）。 */
     const tick = (tries: number): void => {
-      const w = probe()
-      if (w >= 0) { setRightbarOpen(w > 0); return }
+      if (document.querySelector('[data-rightbar-col]') !== null) {
+        setRightbarOpen(readOpen())
+        return
+      }
       if (tries > 0) raf = window.requestAnimationFrame(() => { tick(tries - 1) })
     }
     tick(30)
     return () => {
-      window.removeEventListener('hl:rightbar-open', sync)
+      window.removeEventListener('hl:rightbar-open', syncEvent)
       if (raf !== 0) window.cancelAnimationFrame(raf)
-      ro?.disconnect()
-      domObserver.disconnect()
+      observer.disconnect()
     }
   }, [])
   useEffect(() => {
