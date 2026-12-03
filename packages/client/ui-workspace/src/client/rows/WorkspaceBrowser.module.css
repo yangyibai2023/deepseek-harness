@@ -324,23 +324,28 @@
   position: relative;
 }
 
-/* Bottom fade: compact overlay pinned to the visible bottom,
-   transparent -> sidebar fill so it tracks the theme. */
+/* ── O219（2026-12-03 用户）：「你加一个比较细的羽化边缘（不要太大），
+ * 能不能直接复用左侧边头像和对话那个地方的边缘？」
+ *
+ * 我一开始想直接复用原 `.fade` 覆盖层，实测**它做不了这件事**，两个硬原因：
+ *   ① macOS 那一路原本被 `display:none` 禁用（侧栏半透明，不透明填充渐变
+ *      会糊成一片实色）；
+ *   ② 它是个**空 <span>**，靠 background 渐变「盖」出羽化 ——
+ *      而 `mask-image` 只作用于**元素自身绘制的内容**，
+ *      空元素没有内容可遮，改成 mask 依然毫无效果（实测 height=0/display:inline）。
+ *
+ * 正解：**把 mask 加在滚动容器本身**（下面的 `.list`）——
+ *   让「列表内容」自己在底部渐隐，露出的是侧栏真实背景（vibrancy 下也干净，
+ *   不引入任何颜色）。这正是「复用那个边缘的手感」而不用它的实现方式。
+ *
+ * `.fade` 保留为无害占位（display:none）—— 上游模板仍在渲染这个 span，
+ * 删掉元素会动 tsx；留着不渲染零风险。
+ * ⛔ 不要再用「空覆盖层 + background 渐变」那条路（macOS 下必然糊）。 */
 .fade {
-  position: absolute;
-  left: 0;
-  right: var(--dsh-session-list-edge-inset);
-  bottom: 0;
-  height: 24px;
-  background: linear-gradient(to bottom, transparent, var(--dsw-specific-sidebar-fill));
-  pointer-events: none;
-}
-
-/* macOS desktop: the sidebar is translucent over window vibrancy, so the
-   opaque fill gradient would paint a solid smear instead of a fade. */
-:global([data-platform='darwin']) .fade {
   display: none;
 }
+
+
 
 /* Wide-only content fades back in on expand remount (mirrors the shell). */
 .wide {
@@ -367,8 +372,13 @@
     - var(--dsh-session-list-scrollbar-width)
     - var(--dsh-session-list-scrollbar-offset)
   );
-  /* Clears the compact bottom fade overlay: at scroll end the last row sits
-     above the gradient instead of under it. */
+  /* ── O219：底部细羽化 14px（用户：「比较细，不要太大」）──────────────
+   * mask 只作用于本元素**自身绘制的内容** → 渐隐的是列表内容本身，
+   * 露出的侧栏真实背景。这比原来那套「空覆盖层 + 不透明背景渐变」
+   * 在 macOS 半透明侧栏下干净得多（后者会糊成一块实色）。 */
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
+  /* 原有 padding-bottom 保留：滚到底时最后一行不被羽化吃掉。 */
   padding-bottom: 16px;
   scrollbar-gutter: stable;
 }
