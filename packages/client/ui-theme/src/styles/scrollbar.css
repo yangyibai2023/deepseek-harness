@@ -93,3 +93,63 @@ body {
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+
+/* ══ O222（2026-12-03 用户）：「滚动条全部隐藏，可以正常滚动，但是全部隐藏。
+ *    你自己截图一下当前页面就知道了…我要的是百分百复刻（ZCode）」══════════
+ *
+ * 做法：**宽度归零**，不是关掉滚动能力。
+ *   · `scrollbar-width: none`（标准属性，Firefox/Chromium 支持）
+ *   · `::-webkit-scrollbar { width: 0; height: 0 }`（WebKit/Chromium）
+ *
+ * ⚠️ 关键：必须用 `width: 0` 而不是 `display: none`。
+ *   `display: none` 在部分 Chromium 版本下会连带禁用该元素的**滚轮滚动**
+ *   （历史 bug），而 `width/height: 0` 只是把条画成 0 宽，滚动能力完全保留。
+ *
+ * ⚠️ 也不能只写 `scrollbar-width: none`：本文件上方注释已实测记录
+ *   「非 auto 的 scrollbar-width 会让 Chromium 丢弃所有 ::-webkit-scrollbar 规则」，
+ *   两个引擎各走一条路，必须都声明（这里恰好一致：都是隐藏）。
+ *
+ * 上方那套 token 与 l1/l2 描边规则**全部保留** —— 它们仍是「若将来恢复
+ * 滚动条」的唯一真源（把本段删掉即恢复原样，无需重写样式）。
+ *
+ * 覆盖范围：`*`（全站）——用户要「全部隐藏」。含弹窗/下拉/代码块。
+ * 为什么不加 `body`/`#root` 限定：滚动容器遍布各插件自己的 DOM，
+ * 逐个列举必漏（O219 已经踩过「以为只有列表要处理」的坑）。
+ */
+* {
+  scrollbar-width: none;          /* 标准属性 */
+  -ms-overflow-style: none;       /* 老 Edge/IE 兜底（无害） */
+}
+
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  /* ⛔ 不要加 `display: none` —— 部分 Chromium 版本会连带禁用该元素的滚轮
+   * 滚动（历史 bug）。宽度/高度归零已经完全不占位、不绘制，效果等价且安全。 */
+}
+
+/* 内联样式里显式声明了 scrollbar-width/color 的元素（少数滚动容器会这样做）
+ * 会以更高优先级覆盖上面的 `*` 规则 → 用 !important 兜住这一类。
+ * 只加重申同一意图的值，不改变行为。 */
+* {
+  scrollbar-width: none !important;
+}
+
+/* ── O222：`--dsh-scrollbar-width` 也必须归零 ──────────────────────────
+ *
+ * 这个变量原本是「滚动条占多宽」，有 4 类消费点拿它算对齐/内距：
+ *   · scrollbar.css 自身：::-webkit-scrollbar 的 width/height
+ *   · ui-primitives MarkdownText：`padding-bottom: var(--dsh-scrollbar-width, 5px)`
+ *     （给横向滚动条预留的位置）
+ *   · ui-input-trigger MenuView：局部覆盖 6px（下拉菜单）
+ *   · ui-schedule TaskManagerPage：局部覆盖 9px（3 处）
+ *
+ * 滚动条隐藏后不再占宽，这些预留就成了**空白** → 内容偏移几像素。
+ * 用 `*` + `!important` 统一归零，覆盖上面几处局部覆盖（它们的值已无意义）。
+ *
+ * ⛔ 不要保留任何非零值 —— 会表现为「某个弹窗底部多一条 5~9px 的白边」，
+ *    很难联想到是滚动条预留造成的。 */
+* {
+  --dsh-scrollbar-width: 0px !important;
+}
