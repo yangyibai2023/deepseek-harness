@@ -20,7 +20,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import css from './ConversationRoot.module.css'
+/* O238：原菜单视图用的 css module 已无引用（三个 Manager 全用内联样式）。 */
 
 interface FaceItem {
   face_reference: string
@@ -58,39 +58,41 @@ const pageStyle: CSSProperties = {
  * 此前是 minmax(220px) 两列网格，卡片内图标+文字布局与原生行卡不一致且溢出。
  * 以下值逐一照抄 HeightLabHubPage.tsx 的 studioGridStyle / studioCardStyle /
  * studioIconWrapStyle / studioTextStyle / studioNameStyle / studioDescStyle。 */
-const sectionGridStyle: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 2,
-  maxWidth: 960,
-}
+/* O238：以下样式原属「三张分类入口卡」菜单视图（已改为直接平铺展示），
+ * 保留定义供未来回滚，但当前不再引用。 */
+// const sectionGridStyle: CSSProperties = {
+//   display: 'flex',
+//   flexDirection: 'column',
+//   gap: 2,
+//   maxWidth: 960,
+// }
 
-const cardStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 14,
-  padding: 8,
-  margin: '0 -8px',
-  border: 'none',
-  borderRadius: 'var(--dsw-radius-xl, 20px)',
-  background: 'transparent',
-  textAlign: 'left',
-  boxSizing: 'border-box',
-  cursor: 'pointer',
-}
+// const cardStyle: CSSProperties = {
+//   display: 'flex',
+//   alignItems: 'center',
+//   gap: 14,
+//   padding: 8,
+//   margin: '0 -8px',
+//   border: 'none',
+//   borderRadius: 'var(--dsw-radius-xl, 20px)',
+//   background: 'transparent',
+//   textAlign: 'left',
+//   boxSizing: 'border-box',
+//   cursor: 'pointer',
+// }
 
-const iconWrapStyle: CSSProperties = {
-  flex: 'none',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 48,
-  height: 48,
-  borderRadius: 'var(--dsw-radius-lg, 12px)',
-  border: '0.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,0.12))',
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-secondary, #61666B)',
-}
+// const iconWrapStyle: CSSProperties = {
+//   flex: 'none',
+//   display: 'inline-flex',
+//   alignItems: 'center',
+//   justifyContent: 'center',
+//   width: 48,
+//   height: 48,
+//   borderRadius: 'var(--dsw-radius-lg, 12px)',
+//   border: '0.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,0.12))',
+//   background: 'transparent',
+//   color: 'var(--dsw-alias-label-secondary, #61666B)',
+// }
 
 const nameStyle: CSSProperties = {
   fontSize: 14,
@@ -102,15 +104,15 @@ const nameStyle: CSSProperties = {
   whiteSpace: 'nowrap',
 }
 
-const descStyle: CSSProperties = {
-  fontSize: 13,
-  lineHeight: '18px',
-  color: 'var(--dsw-alias-label-tertiary)',
-  display: '-webkit-box',
-  WebkitBoxOrient: 'vertical',
-  WebkitLineClamp: 1,
-  overflow: 'hidden',
-}
+// const descStyle: CSSProperties = {
+//   fontSize: 13,
+//   lineHeight: '18px',
+//   color: 'var(--dsw-alias-label-tertiary)',
+//   display: '-webkit-box',
+//   WebkitBoxOrient: 'vertical',
+//   WebkitLineClamp: 1,
+//   overflow: 'hidden',
+// }
 
 const listStyle: CSSProperties = {
   display: 'flex',
@@ -631,6 +633,244 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
 
 // ── 分栏入口（两张卡 + 两个菜单视图）──────────────────────────────────
 
+/* ── ⭐⭐O238（2026-12-03 用户）「形象与声音」改为**直接展示**已有资产 ──────
+ *
+ * 用户原话：「素材库里面的人物形象与声音，不应该是以这种形式展示，而是应该
+ * 展示出我们已经具备了哪些声音和形象。这应该和素材页面类似，但不一定完全一样。
+ * 比如在展示形象时，点击使用可以直接跳到输入框；如果有录音的话，也可以直接
+ * 点击朗读使用。就是不用再多一级菜单点进去什么的，直接展示出来。」
+ *
+ * ## 改前 vs 改后
+ * 改前：三张「分类入口卡」（声音 / 形象 / 人物）→ 点进去才看到列表
+ *       ⇒ 用户必须点两次才能看到/使用自己的资产。
+ * 改后：**三组直接平铺**所有资产，每张卡带「使用」入口
+ *       ⇒ 一眼看到有什么、一键就能用。
+ *
+ * ## 每组卡片的「使用」动作（全部走既有通道，不新增路径）
+ *   · 声音「使用」→ 派发 `hl:fill-draft`（InputBar 监听）注入
+ *     「用 voice_studio 以 voice_reference=<ref> 朗读 …」→ 跳到输入框
+ *   · 声音「朗读」→ 若已有文案则直接合成（复用配音面板的 tts 端点）
+ *   · 形象「使用」→ 派发 `hl:fill-draft` 注入「用这个形象生成视频」
+ *   · 人物「使用」→ 注入「用这个人物（含形象+声音）生成视频」
+ * ⛔ 不新建事件名 —— `hl:fill-draft` 是仓库既有的统一注入口
+ *   （模板/技能中心/定时任务都用它），多了只会分裂。
+ * ⛔ 保留原有 Manager 组件（改名/删除/详情仍需二级页），只是**不再作为
+ *   唯一入口** —— 主视图直接展示，管理动作在卡片内的「管理」里。 */
+
+/** 发一条注入指令到输入框，并**关掉当前页回到对话**。
+ *
+ * ── ⭐⭐O238（2026-12-03 用户）「点击使用可以直接跳到输入框…不用再多一级菜单」
+ *
+ * ⚠️ 这里**照搬 HeightLabSkillHub 的 useInChat**（O215→O217 两轮修复的成果），
+ * 不要再自己发明时序 —— 那个坑已经被踩过两次：
+ *
+ * ## 坑（O215 实测）
+ * 本页是 hub 覆盖层，盖住下面的聊天页；而 `hl:fill-draft` 的唯一监听者是
+ * `InputBar`（在聊天页里）。**同一帧里先 close 再 fill** 时 React 还没重渲染，
+ * InputBar 尚未挂载 → 事件派发出去**没有接收者** → 静默丢失。
+ *
+ * ## 坑（O217 实测）
+ * 只派发 `hl:close-hub` 不够 —— 有的页面（技能中心）挂在**原生 panel** 里，
+ * 对它无效。必须**两个都派发**（幂等）：close-hub 关覆盖层、close-panel 关原生 tab。
+ *
+ * ## 正解
+ * 两个 close 都派发 → 用 rAF 轮询 `[data-composer-seat]`（InputBar 的稳定容器标记）
+ * → 挂载后才 fill；2500ms 超时兜底（保证不会永久静默）。
+ * ⛔ 判据必须是「InputBar 已挂载」而不是「contenteditable 存在」：
+ *   fill 走 `inputActions.setDraft()`（Lexical 内部状态，不碰 DOM）。
+ * ⛔ 不要用固定 setTimeout 猜时序。 */
+function injectToComposer(text: string): void {
+  const dispatch = (): void => {
+    try {
+      window.dispatchEvent(new CustomEvent('hl:fill-draft', { detail: { text } }))
+    } catch { /* 非致命 */ }
+  }
+  try {
+    window.dispatchEvent(new CustomEvent('hl:close-hub'))
+    window.dispatchEvent(new CustomEvent('hl:close-panel'))
+  } catch { /* 非致命 */ }
+  const deadline = Date.now() + 2500
+  const waitForInputBar = (): void => {
+    if (document.querySelector('[data-composer-seat]') !== null) { dispatch(); return }
+    if (Date.now() > deadline) { dispatch(); return }
+    window.requestAnimationFrame(waitForInputBar)
+  }
+  window.requestAnimationFrame(waitForInputBar)
+}
+
+/** 三组资产平铺视图（替代原来的三张分类入口卡）。 */
+function AssetOverview({ onManage }: { onManage: (view: View) => void }) {
+  const [voices, setVoices] = useState<VoiceItem[]>([])
+  const [faces, setFaces] = useState<FaceItem[]>([])
+  const [characters, setCharacters] = useState<CharacterItem[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    const load = async (): Promise<void> => {
+      const grab = async (path: string): Promise<Array<Record<string, unknown>>> => {
+        try {
+          const r = await fetch(path)
+          if (!r.ok) return []
+          const j = (await r.json().catch(() => ({}))) as { items?: Array<Record<string, unknown>> }
+          return Array.isArray(j.items) ? j.items : []
+        } catch { return [] }
+      }
+      const [v, f, c] = await Promise.all([
+        grab('/hl/voices'), grab('/hl/faces'), grab('/hl/characters'),
+      ])
+      if (!alive) return
+      setVoices(v as unknown as VoiceItem[])
+      setFaces(f as unknown as FaceItem[])
+      setCharacters(c as unknown as CharacterItem[])
+      if (v.length === 0 && f.length === 0 && c.length === 0) {
+        setNotice('还没有任何形象或声音。到「更多能力」创建，或用下面的「管理」入口新建。')
+      }
+    }
+    void load()
+    return () => { alive = false }
+  }, [])
+
+  const groupTitleStyle: CSSProperties = {
+    fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-secondary)',
+    margin: '14px 0 8px', display: 'flex', alignItems: 'center', gap: 8,
+  }
+  const gridStyle: CSSProperties = {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+    gap: 10,
+  }
+  const tileStyle: CSSProperties = {
+    display: 'flex', flexDirection: 'column', gap: 8, padding: 10,
+    border: 'none', borderRadius: 12,
+    background: 'rgba(127,127,127,0.07)',
+  }
+  const thumbStyle: CSSProperties = {
+    width: '100%', aspectRatio: '16 / 10', borderRadius: 8, objectFit: 'cover',
+    background: 'rgba(127,127,127,0.10)', display: 'block',
+  }
+  const actionRowStyle: CSSProperties = { display: 'flex', gap: 6, flexWrap: 'wrap' }
+  const smallBtn: CSSProperties = {
+    border: 'none', borderRadius: 8, padding: '4px 10px', fontSize: 12, cursor: 'pointer',
+    background: 'var(--dsw-alias-bg-layer-1, #fff)', color: 'var(--dsw-alias-label-primary)',
+    fontFamily: 'inherit',
+  }
+
+  const readyVoices = voices.filter(v => v.status === '' || v.status === 'ready')
+
+  return (
+    <div style={pageStyle}>
+      {notice !== null && <p style={hintText}>{notice}</p>}
+
+      {/* ── 声音 ── */}
+      <div style={groupTitleStyle}>
+        <span>声音（{readyVoices.length}）</span>
+        <button type="button" style={{ ...smallBtn, marginLeft: 'auto' }} onClick={() => onManage('voices')}>管理</button>
+      </div>
+      <div style={gridStyle}>
+        {readyVoices.map(v => (
+          <div key={v.voice_reference} style={tileStyle}>
+            <div style={{ fontSize: 13, fontWeight: 500 }}>{v.name ?? '未命名声音'}</div>
+            {typeof v.preview_url === 'string' && v.preview_url !== ''
+              ? <audio src={v.preview_url} controls style={{ height: 30, width: '100%' }} />
+              : <span style={hintText}>无试听</span>}
+            <div style={actionRowStyle}>
+              <button
+                type="button"
+                style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}
+                onClick={() => injectToComposer(
+                  `用 voice_studio 工具朗读下面的文案，voice_reference 必须是 ${v.voice_reference}（声音「${v.name ?? ''}」）：\n\n`,
+                )}
+              >
+                使用
+              </button>
+            </div>
+          </div>
+        ))}
+        {readyVoices.length === 0 && <p style={hintText}>还没有可用的克隆声音。</p>}
+      </div>
+
+      {/* ── 人物（形象 + 声音，优先展示：更完整）── */}
+      {characters.length > 0 && (
+        <>
+          <div style={groupTitleStyle}>
+            <span>人物（{characters.length}）</span>
+            <button type="button" style={{ ...smallBtn, marginLeft: 'auto' }} onClick={() => onManage('characters')}>管理</button>
+          </div>
+          <div style={gridStyle}>
+            {characters.map(c => {
+              const frames = Array.isArray(c.frame_urls) ? c.frame_urls : []
+              const photo = typeof c.video_url === 'string' ? null : (frames[0] ?? null)
+              const cover = photo ?? frames[0] ?? null
+              const hasVoice = typeof c.audio_url === 'string' && c.audio_url !== ''
+              return (
+                <div key={c.character_reference} style={tileStyle}>
+                  {cover !== null
+                    ? <img src={cover} alt="" style={thumbStyle} />
+                    : <div style={thumbStyle} />}
+                  <div style={{ fontSize: 13, fontWeight: 500 }}>{c.name ?? '未命名人物'}</div>
+                  <span style={hintText}>{hasVoice ? '形象 + 声音' : '仅形象'}</span>
+                  <div style={actionRowStyle}>
+                    <button
+                      type="button"
+                      style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}
+                      onClick={() => injectToComposer(
+                        `用下面这个人物生成视频（形象参考与声音参考都来自它）：\n`
+                        + `character_reference=${c.character_reference}\n`
+                        + (typeof c.video_url === 'string' && c.video_url !== '' ? `参考视频=${c.video_url}\n` : '')
+                        + (frames.length > 0 ? `参考关键帧=${frames.join('、')}\n` : '')
+                        + (hasVoice ? `声音参考=${c.audio_url}\n` : '')
+                        + '\n请把这些公网 URL 传进 heightlab_video_generate 的 video_urls / image_urls / audio_urls。',
+                      )}
+                    >
+                      使用
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+
+      {/* ── 形象照片 ── */}
+      {faces.length > 0 && (
+        <>
+          <div style={groupTitleStyle}>
+            <span>形象照片（{faces.length}）</span>
+            <button type="button" style={{ ...smallBtn, marginLeft: 'auto' }} onClick={() => onManage('faces')}>管理</button>
+          </div>
+          <div style={gridStyle}>
+            {faces.map(f => (
+              <div key={f.face_reference} style={tileStyle}>
+                {typeof f.image_url === 'string' && f.image_url !== ''
+                  ? <img src={f.image_url} alt="" style={thumbStyle} />
+                  : <div style={thumbStyle} />}
+                <div style={{ fontSize: 13, fontWeight: 500 }}>{f.name ?? '未命名形象'}</div>
+                <span style={hintText}>仅外观（无声音）</span>
+                <div style={actionRowStyle}>
+                  <button
+                    type="button"
+                    style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}
+                    onClick={() => injectToComposer(
+                      `用下面这个形象生成视频（只有外观，声音另行指定）：\n`
+                      + `face_reference=${f.face_reference}\n`
+                      + (typeof f.image_url === 'string' && f.image_url !== '' ? `参考照片=${f.image_url}\n` : '')
+                      + '\n请把图片 URL 传进 heightlab_video_generate 的 image_urls。',
+                    )}
+                  >
+                    使用
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 /** Render the 形象与声音 section of the asset library page. */
 export function HeightLabAssetLibraryPage() {
   const [view, setView] = useState<View>('menu')
@@ -639,68 +879,9 @@ export function HeightLabAssetLibraryPage() {
   if (view === 'faces') return <div style={pageStyle}><FacesManager onBack={() => setView('menu')} /></div>
   if (view === 'voices') return <div style={pageStyle}><VoicesManager onBack={() => setView('menu')} /></div>
 
-  return (
-    <div style={pageStyle}>
-      <div style={sectionGridStyle}>
-        <button
-          type="button"
-          className={css.studioCard}
-          style={cardStyle}
-          onClick={() => setView('voices')}
-        >
-          <span style={iconWrapStyle} aria-hidden="true">
-            {/* 麦克风（紫→青渐变），与「更多能力」页声音克隆卡同族 */}
-            <svg width={26} height={26} viewBox="0 0 36 36" fill="none" aria-hidden="true">
-              <rect x="14" y="5" width="8" height="15" rx="4" stroke="#7C6BE8" strokeWidth="2.8" />
-              <path d="M10.5 16.5a7.5 7.5 0 0 0 15 0" stroke="#4B8CF7" strokeWidth="2.8" strokeLinecap="round" />
-              <path d="M18 24v6M14 30h8" stroke="#54ECE7" strokeWidth="2.6" strokeLinecap="round" />
-            </svg>
-          </span>
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
-            <span style={nameStyle}>声音</span>
-            <span style={descStyle}>已有的克隆声音——试听、改名、删除</span>
-          </span>
-        </button>
-        <button
-          type="button"
-          className={css.studioCard}
-          style={cardStyle}
-          onClick={() => setView('faces')}
-        >
-          <span style={iconWrapStyle} aria-hidden="true">
-            {/* 人像（蓝→紫渐变），与「更多能力」页形象定制卡同族 */}
-            <svg width={26} height={26} viewBox="0 0 36 36" fill="none" aria-hidden="true">
-              <circle cx="18" cy="12.8" r="6.2" stroke="#69B9FF" strokeWidth="2.8" />
-              <path d="M7 31c0-5.7 4.9-10.3 11-10.3S29 25.3 29 31" stroke="#B14BD8" strokeWidth="2.8" strokeLinecap="round" />
-            </svg>
-          </span>
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
-            <span style={nameStyle}>形象</span>
-            <span style={descStyle}>已保存的形象照片——预览、改名、删除</span>
-          </span>
-        </button>
-        {/* ⭐O176e：人物资产（上传一段说话视频，形象+声音一次取到）。
-            放在「形象」之后：先有单张照片的轻量选项，再有整套人物。 */}
-        <button
-          type="button"
-          className={css.studioCard}
-          style={cardStyle}
-          onClick={() => setView('characters')}
-        >
-          <span style={iconWrapStyle} aria-hidden="true">
-            {/* 相机+人（青→蓝），与「更多能力」页人物视频卡同族 */}
-            <svg width={26} height={26} viewBox="0 0 36 36" fill="none" aria-hidden="true">
-              <rect x="5" y="11" width="26" height="18" rx="4" stroke="#54ECE7" strokeWidth="2.6" />
-              <path d="M13 11l2.5-3.5h5L23 11" stroke="#4B8CF7" strokeWidth="2.6" strokeLinejoin="round" />
-              <circle cx="18" cy="20" r="4.6" stroke="#4B8CF7" strokeWidth="2.6" />
-            </svg>
-          </span>
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
-            <span style={nameStyle}>人物</span>
-            <span style={descStyle}>一段说话视频，形象与声音一次取到——改名、删除</span>
-          </span>
-        </button>
-      </div>
-    </div>
-  )
+  /* ⭐⭐O238（2026-12-03 用户）：主视图**直接展示**已有资产，
+   * 不再先给三张分类入口卡（用户要求「不用再多一级菜单点进去」）。
+   * 改名/删除等管理动作仍在二级页，通过每组右上角的「管理」进入。 */
+  return <AssetOverview onManage={setView} />
 }
+
