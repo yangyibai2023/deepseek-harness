@@ -50,9 +50,24 @@
    the whale's box (24px to the 24-wide whale glyph itself). */
 .root.collapsed {
   padding: 30px 10px 6px;
-  /* HeightLab 2026-08-22：折叠态图标直接浮在背景上（去底色条），
-     与 0.3.17 观感一致；展开态保留侧边栏填充底色。 */
+  /* HeightLab 2026-08-22：折叠态图标直接浮在背景上（去底色条）。
+   *
+   * ── ⭐⭐O231（2026-12-03 用户）折叠态改为「零内容 + 悬浮唤出」──────────
+   *
+   * 折叠后左列宽度归零（SIDEBAR_COLLAPSED=0），内容以 `position:fixed`
+   * 浮层形式存在。所以这里的 `transparent` 只在**折叠且未唤出**时需要
+   * （那时整块在屏幕外，看不见，无所谓）；一旦鼠标唤出，浮层必须
+   * 显示正常的灰底卡片 —— 否则内容糊在中间页面上（实测第一版就是这样）。
+   *
+   * 判据：`html[data-hl-sidebar-flyout]`（AppFrame 派的属性/事件）。
+   * ⛔ 不要在这里写死灰底 —— 那会让"折叠未唤出"时也有一块灰色露在
+   *   屏幕外沿（虽然看不见，但过渡时会闪边）。 */
   background: transparent;
+}
+
+/* 悬浮唤出态：恢复整块灰底（与展开态同值），让浮层像一张卡 */
+:global(html[data-hl-sidebar-flyout]) .root.collapsed {
+  background: var(--dsw-specific-sidebar-fill);
 }
 
 /* Scrollbars in the column are a pointer affordance: the shell adds this

@@ -129,6 +129,16 @@ export function AppFrame({
   const layoutInfo = useStore(state => state.layoutInfo)
   const frameRef = useRef<HTMLDivElement | null>(null)
   const viewport = layoutInfo.viewportWidth
+  /* ⭐O229：frame 内边距（三列布局的四边留白）。手柄坐标必须加上它，
+   * 否则偏一个 padding 的量（实测 8px，用户看到"光标在线的左边/右边"）。
+   * ⛔ 从 CSS 变量读，不要硬编码 —— CSS 改 padding 时这里自动跟随。 */
+  const framePad = (() => {
+    const el = frameRef.current
+    if (el === null) return 8
+    const raw = getComputedStyle(el).getPropertyValue('--hl-frame-gap').trim()
+    const n = Number.parseFloat(raw)
+    return Number.isFinite(n) && n >= 0 ? n : 8
+  })()
 
   // HeightLab：better-sidebar 打开右侧面板时自动收起左侧边栏，
   // 保证中间输入区宽度足够；用户仍可手动展开左侧。
@@ -175,14 +185,93 @@ export function AppFrame({
     : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
   const rightbarPreference = layoutInfo.rightbar ?? viewport * RIGHTBAR_DEFAULT_RATIO
   const darwin = document.documentElement.dataset.platform === 'darwin'
-  /* HeightLab 2026-10-24（0.4.15）：两平台 Tauri 壳都不承接「折叠后重开控件」
-   * ——mac 壳不设 data-platform（无 shell.leading 座），Windows 自绘标题栏
-   * 只有窗口三键。上游把 data-windows-titlebar 折叠宽度设为 0 的前提是
-   * Electron caption row 里有侧栏开关，对 Tauri 壳不成立：Windows 折叠后
-   * 整列消失且无法展开（用户实测）。统一保留 56px 图标 rail，与 Mac 形态
-   * 一致；rail 顶部鲸鱼标即展开开关。frame 的 36px padding-top 已保证
-   * rail 落在自绘标题栏之下。 */
+  /* ── ⭐⭐O231（2026-12-03 用户）折叠态改为「零内容 + 悬浮唤出」 ──────────
+   *
+   * 用户原话：「折叠之后左侧没有任何东西，展开之后才有。同时，如果鼠标移动
+   * 到左侧这一列的位置，它就会悬浮出来——目前先进的软件就是这么做的。
+   * 当鼠标离开面板，它就不再悬浮了。它继续保持折叠状态，直到用户点击折叠按钮。」
+   *
+   * 历史包袱已解除：56px rail 原本存在的唯一理由就是「Tauri 壳没有折叠后
+   * 重开控件」（见 git 里 2026-10-24 / 0.4.15 的注释）。现在有了悬浮唤出，
+   * rail 不再需要 → `SIDEBAR_COLLAPSED = 0`，折叠后左列宽度归零。
+   *
+   * 下面是唤出状态机（**只在折叠时生效**）：
+   *   · 左边缘 10px 不可见感应带 onPointerEnter → 打开浮层
+   *   · 浮层自身 onPointerLeave → 关闭（用户「鼠标离开面板就不再悬浮」）
+   *   · 点浮层里的折叠按钮 → 真正展开并钉住（toggleSidebar，既有路径）
+   * ⛔ 不能做成「鼠标一离开就立刻消失」的零延迟——移向浮层途中有 10px 空隙，
+   *   会抖。给 120ms 宽限（见 scheduleFlyoutClose）。
+   * ⛔ 浮层不参与 grid（position:fixed），绝不挤压中间区——否则内容会跳动。 */
   const collapsedWidth = SIDEBAR_COLLAPSED
+  const [sidebarFlyout, setSidebarFlyout] = useState(false)
+  const flyoutCloseTimer = useRef<number | null>(null)
+  const openFlyout = useCallback(() => {
+    if (flyoutCloseTimer.current !== null) {
+      window.clearTimeout(flyoutCloseTimer.current)
+      flyoutCloseTimer.current = null
+    }
+    setSidebarFlyout(true)
+  }, [])
+  const scheduleFlyoutClose = useCallback(() => {
+    if (flyoutCloseTimer.current !== null) window.clearTimeout(flyoutCloseTimer.current)
+    /* 120ms 宽限：鼠标在「感应带 → 浮层」之间移动时会短暂离开两者之一。 */
+    flyoutCloseTimer.current = window.setTimeout(() => {
+      flyoutCloseTimer.current = null
+      setSidebarFlyout(false)
+    }, 120)
+  }, [])
+  /* 展开后浮层状态必须复位，否则下次折叠会「残留已打开」。 */
+  useEffect(() => {
+    if (!sidebarCollapsed && sidebarFlyout) setSidebarFlyout(false)
+  }, [sidebarCollapsed, sidebarFlyout])
+  /* O231：把浮层态广播给 ui-sidebar（它在另一个包，读不到这里的 state）。
+   *
+   * ⚠️ 第一版用 `<html>` 上的 data 属性 + SidebarRoot 里的 MutationObserver，
+   *    实测**没生效**（`frame[data-sidebar-flyout]` 为 true 而 html 属性没设上），
+   *    浮层里仍渲染成图标 rail。
+   * ⇒ 改用仓库既有的 `hl:*` 自定义事件模式（与 hl:close-panel / hl:open-console
+   *   同族）—— 跨包状态广播在本仓库一律走事件，DOM 属性只作 CSS 兜底。
+   * ⛔ 不要退回 MutationObserver 方案。 */
+  useEffect(() => {
+    const active = sidebarCollapsed && sidebarFlyout
+    /* CSS 兜底：layout 自己的样式（.frame[data-sidebar-flyout]）已够用，
+     * html 属性只给外部的 ui-sidebar 做纯 CSS 场景预留。 */
+    const html = document.documentElement
+    if (active) html.setAttribute('data-hl-sidebar-flyout', '')
+    else html.removeAttribute('data-hl-sidebar-flyout')
+    /* JS 通道：SidebarRoot 据此切换 wide 渲染。 */
+    window.dispatchEvent(new CustomEvent('hl:sidebar-flyout', { detail: { open: active } }))
+  }, [sidebarCollapsed, sidebarFlyout])
+  /* ── O231：悬浮唤出的指针绑定。
+   *
+   * 为什么用**原生 addEventListener** 而不是 React 的 onPointerEnter/Leave：
+   *   ① `pointerenter/pointerleave` **不冒泡**，React 的合成事件系统对它们
+   *      的委托行为在不同版本上不一致，实测派发合成事件无法触发；
+   *   ② 浮层是 `position:fixed` 且 `translateX(-100%)` 在屏幕外，
+   *      React 的 enter/leave 判定依赖 layout，容易漏。
+   * 原生监听 + `contains()` 判定最稳。
+   *
+   * ⛔ 监听必须绑在 frame 上而不是各自元素上 —— 折展切换时那两个元素
+   *   会重新挂载/卸载（感应带只在折叠态渲染），绑在元素上会丢。 */
+  useEffect(() => {
+    const el = frameRef.current
+    if (el === null) return
+    const onMove = (e: PointerEvent): void => {
+      if (!sidebarCollapsed) return
+      const target = e.target as Node | null
+      const zone = el.querySelector('[data-hl-sidebar-flyout-zone]')
+      const col = el.querySelector('[data-hl-sidebar-left]')
+      const inZone = zone !== null && target !== null && zone.contains(target)
+      const inCol = col !== null && target !== null && col.contains(target)
+      if (inZone || inCol) openFlyout()
+      else scheduleFlyoutClose()
+    }
+    el.addEventListener('pointermove', onMove, { passive: true })
+    return () => { el.removeEventListener('pointermove', onMove) }
+  }, [sidebarCollapsed, openFlyout, scheduleFlyoutClose])
+  useEffect(() => () => {
+    if (flyoutCloseTimer.current !== null) window.clearTimeout(flyoutCloseTimer.current)
+  }, [])
   // Opening on a narrow frame collapses the left sidebar. Eligibility must
   // include that space before the occupant's first shown report arrives.
   const normal = computeColumns(viewport, !layoutInfo.rightbarShown && narrow ? 0 : sidebarPreference, rightbarPreference, collapsedWidth)
@@ -281,6 +370,7 @@ export function AppFrame({
           `${cols.sidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`,
       }}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
+      data-sidebar-flyout={(sidebarCollapsed && sidebarFlyout) || undefined}
       data-rightbar-collapsed={cols.rightbar === 0 || undefined}
       data-rightbar-fullscreen={layoutInfo.rightbarFullscreen || undefined}
       data-rightbar-instant={layoutInfo.rightbarInstant || undefined}
@@ -295,6 +385,16 @@ export function AppFrame({
       {/* O175 v19（1130 用户实测「打开右侧面板后左侧边栏会话记录滑不动」）：
           左栏整列加标记——中间栈的全局滚轮接管层据此排除左栏子树，
           否则鼠标停在左栏也会把滚轮转成中间栈 scrollTop。 */}
+      {/* O231：折叠时左边缘的**不可见感应带**。鼠标移入即浮出完整侧栏。
+          ⛔ 只在折叠态渲染 —— 展开态它的 z-index 会挡住侧栏里的按钮。
+          ⛔ 宽度 10px：够好命中，又不至于盖住中间区内容（中间区贴着窗口左缘时）。 */}
+      {sidebarCollapsed && (
+        <div
+          className={css.sidebarFlyoutZone}
+          data-hl-sidebar-flyout-zone=""
+          aria-hidden="true"
+        />
+      )}
       <div className={css.sidebarCol} data-hl-sidebar-left="">
         {sidebar}
       </div>
@@ -316,9 +416,41 @@ export function AppFrame({
         </div>
       )}
       {/* The collapsed rail is fixed-width: no resize handle while closed. */}
-      {!sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
+      {/* ── ⭐⭐O229（2026-12-03 用户实测）「左右侧边栏不都是可以拉伸宽度的吗？
+       * 现在鼠标放上去虽然还能拉伸，但光标并不是正好停在分割线上，而是在线的
+       * 右侧或者是左侧。它应该精准地在线上出现那个拉伸箭头。」
+       *
+       * ## 根因：手柄用了**列宽**，而分割线在「padding 内沿 + 列宽」处
+       * `.handle` 是 absolute，`left` 基准是 `.frame` 的 **padding box**
+       * （`left:0` = padding 内侧，不含那 8px 留白）；而 `cols.sidebar` /
+       * `normal.rightbar` 只是列宽。所以：
+       *   · 侧栏分割线 x = padding + cols.sidebar（窗口坐标）
+       *   · 但 handle.left 已在 padding 内 → 传 pads 会**多加一次**
+       *
+       * ## 实测校准（唯一可信，别再靠推理）
+       * 第一版写 `pad + cols.sidebar` → 手柄中心落到 **296**，而真实线在 288。
+       * 差值正好是一个 padding ⇒ 说明 `left` 基准已经在 padding 内。
+       * ⇒ 正解：**left 直接用列宽**（零偏移），右侧用 `vw - pad*2 - 列宽`。
+       *
+       * ⛔ 不要再往 left 里加 padding。
+       * ⛔ 也不要硬编码 8 —— pad 从 CSS 变量读，改 padding 时自动跟随。 */}
+      {!sidebarCollapsed && (
+        <DragHandle
+          side="sidebar"
+          left={cols.sidebar}
+          onStart={onSidebarStart}
+          onDrag={onSidebarDrag}
+          onEnd={onDragEnd}
+        />
+      )}
       {layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
-        <DragHandle side="rightbar" left={viewport - normal.rightbar} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
+        <DragHandle
+          side="rightbar"
+          left={viewport - framePad * 2 - normal.rightbar}
+          onStart={onRightbarStart}
+          onDrag={onRightbarDrag}
+          onEnd={onDragEnd}
+        />
       )}
     </div>
   )

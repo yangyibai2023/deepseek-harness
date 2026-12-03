@@ -63,6 +63,89 @@
  *   少定义一列会把它挤进隐式行/列，布局直接崩。
  * ⛔ 也不要给 centerCol 加 margin-right: -4px —— 负 margin 会让白块
  *   伸进 padding 区，圆角被裁。 */
+/* ── ⭐⭐O231（2026-12-03 用户）折叠态：零内容 + 悬浮唤出 ────────────────
+ *
+ * 用户原话：「折叠之后左侧没有任何东西，展开之后才有。同时，如果鼠标移动到
+ * 左侧这一列的位置，它就会悬浮出来——目前先进的软件就是这么做的。当鼠标离开
+ * 面板，它就不再悬浮了。它继续保持折叠状态，直到用户点击折叠按钮。」
+ *
+ * 做法（三层）：
+ *   ① 折叠时 `.sidebarCol` 在 grid 里宽度为 0（SIDEBAR_COLLAPSED=0），
+ *      但内容**不销毁** —— 改为 `position: fixed` 的浮层，默认移出屏幕左缘。
+ *      这样展开/收起不重建 React 子树（不会丢滚动位置、不发多余请求）。
+ *   ② 折叠时渲染一条 10px 宽的**不可见感应带**（z-index 高于中间区），
+ *      鼠标移入即加 `data-sidebar-flyout` → 浮层滑入。
+ *   ③ 鼠标离开浮层 → 120ms 后移除标记 → 滑回。点浮层里的折叠按钮才真正展开。
+ *
+ * ⛔ 浮层不能参与 grid —— 那会把中间区挤窄，鼠标一移过去内容就跳（用户最烦的）。
+ * ⛔ 不要 `display:none` 折叠态内容 —— 会丢会话列表滚动位置。
+ * ⛔ 过渡只做 transform/opacity（合成层），不做 left/width（触发布局）。 */
+.sidebarFlyoutZone {
+  position: fixed;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  z-index: 20;
+  /* 完全不可见：不可见但可命中（⛔ 不用 opacity:0 —— 那也能命中，但这条
+     感应带本来就该看不见，给透明背景更直白） */
+  background: transparent;
+}
+
+.frame[data-sidebar-collapsed] .sidebarCol {
+  position: fixed;
+  /* ⚠️ 必须让出 frame 的 8px 边距，与展开态位置一致（否则浮层比展开态高出一圈） */
+  left: var(--hl-frame-gap, 8px);
+  top: var(--hl-frame-gap, 8px);
+  bottom: var(--hl-frame-gap, 8px);
+  width: 280px;
+  z-index: 30;
+  /* 折叠时整块推到屏幕外：位移量 = 自身宽 + 左边距，保证完全看不见 */
+  transform: translateX(calc(-100% - var(--hl-frame-gap, 8px)));
+  /* 与展开态同一块灰底 + 圆角，浮起来像一张卡（左右都圆，因为四周都有留白） */
+  background: var(--dsw-specific-sidebar-fill);
+  border-radius: var(--hl-frame-radius, 12px);
+  box-shadow: none;
+  transition: transform 200ms var(--ds-ease-in-out), box-shadow 200ms var(--ds-ease-in-out);
+  /* 浮层自己是个卡片：裁圆角，但内部滚动交给子元素 */
+  overflow: hidden;
+}
+
+.frame[data-sidebar-flyout] .sidebarCol {
+  transform: translateX(0);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.14);
+}
+
+/* ── O231 修复（1203 第二轮实测）：浮层里内容偏下/被裁 ──────────────
+ *
+ * 现象：悬浮唤出后侧栏内容只占上半部分，下面一截是空的。
+ * 根因：SidebarRoot 的根是 `display:flex; flex-direction:column; height:100%`，
+ * 但它现在挂在一个 `position:fixed` 的容器里，容器的可用高度是
+ * `top/bottom` 算出来的 —— 子元素 `height:100%` 必须**链式**能解析到。
+ * `> *` 只作用直接子（SidebarRoot 的包裹层），再往下的 flex 子项需要
+ * `min-height:0` 才不会塌。
+ *
+ * 修法：给浮层容器加 `display:flex`（让子元素吃到 flex 高度），
+ * 并让直接子 `flex:1; min-height:0`。 */
+.frame[data-sidebar-collapsed] .sidebarCol {
+  display: flex;
+  flex-direction: column;
+}
+
+.frame[data-sidebar-collapsed] .sidebarCol > * {
+  /* ⚠️ `height:auto` + `flex:1` 在**部分**嵌套下仍然塌成 0（实测 innerH=0）：
+   * SidebarRoot 根是 `height:100%`，而 100% 在 flex item 上解析不到父高。
+   * ⇒ 用 `height:100%` 显式 + `min-height:0` 让 flex 允许收缩，两者配合才稳。
+   * （`min-height:0` 是 flex 子项的经典塌陷修复：默认 min-height:auto 会让
+   *  子项拒绝缩到内容高度以下，反而撑破容器。） */
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  box-sizing: border-box;
+  /* 内部自己滚（侧栏根有 overflow 规则），外层只负责裁圆角 */
+  overflow: hidden;
+}
+
 .frame[data-rightbar-collapsed] {
   column-gap: 0;
 }
@@ -124,15 +207,36 @@
  *      因为颜色不同，用颜色、色块去区分就可以了」）。
  * 侧栏现在是「直接坐在共享灰底上」，不再是一个独立色块。 */
 .sidebarCol {
+  /* ── ⭐⭐O231 关键修复（2026-12-03 用户「折叠以后整个页面都成了空白」）──
+   *
+   * 折叠态我把这一列改成了 `position: fixed`（做成悬浮层），结果
+   * **它脱离了 grid 流** → `centerCol` 顶上来变成第一个 grid item →
+   * 落进第 1 列（折叠时宽 0px）→ 中间区宽度 **0** → 整页空白。
+   * 实测证据：`gridCols: "0px 1264px 0px"` 但 `centerRect.w = 0`。
+   *
+   * 根治：三列**全部显式指定 grid-column**，不再依赖 DOM 顺序。
+   * 这样即使某一列脱流（fixed/absolute），其余列仍落在各自轨道上。
+   * ⛔ 不要再靠"自然流顺序"分配列位 —— 任何一列脱流都会连锁错位。 */
+  grid-column: 1;
   min-width: 0;
   overflow: hidden;
   background: transparent;
 }
 
-/* HeightLab：折叠后侧边栏列不再涂灰/描边，图标直接落在背景面板上
-   （0.3.17 观感；展开态保留填充底色）。
-   2026-09-16：迁移丢失本条导致折叠 rail 出现灰色底色条，按稳定线恢复。 */
-.frame[data-sidebar-collapsed] .sidebarCol {
+/* ── O231（2026-12-03）折叠态背景：**只在未唤出时透明** ────────────────
+ *
+ * 本条历史：2026-09-16「折叠后侧边栏列不再涂灰，图标直接落在背景面板上」
+ * —— 那时折叠态还有 56px 图标 rail，涂灰会出现一条灰色竖条。
+ *
+ * 现在 rail 已取消（SIDEBAR_COLLAPSED=0），折叠态内容是 `position:fixed`
+ * 浮层。所以判据变了：
+ *   · 折叠 **未唤出** → 透明（整块在屏幕外，无所谓，但避免过渡时闪灰边）
+ *   · 折叠 **已唤出** → 必须有灰底（否则内容糊在中间页面上 —
+ *     实测第一版就是透明的，用户看到"侧栏和内容糊在一起"）
+ * ⛔ 这里只负责"未唤出时透明"，唤出态的灰底由上面
+ *   `.frame[data-sidebar-flyout] .sidebarCol` 那条负责 —— 两条规则必须
+ *   保持这样的分工，不要再合并成一条写死颜色。 */
+.frame[data-sidebar-collapsed]:not([data-sidebar-flyout]) .sidebarCol {
   background: transparent;
   border-right: none;
 }
@@ -141,6 +245,8 @@
  * ⛔ overflow 必须是 hidden（不是 clip）：圆角要裁掉子元素直角，
  *    clip 在部分 WKWebView 版本下裁不到 border-radius 外的内容。 */
 .centerCol {
+  /* O231：显式占第 2 列（见 .sidebarCol 的注释）。 */
+  grid-column: 2;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -365,6 +471,8 @@
  *    圆角靠内部容器自己贴边（右栏根节点是 bg-base + 100% 高），
  *    这里只负责背景、圆角与投影。 */
 .rightbarCol {
+  /* O231：显式占第 3 列（见 .sidebarCol 的注释）。 */
+  grid-column: 3;
   position: relative;
   min-width: 0;
   overflow: visible;

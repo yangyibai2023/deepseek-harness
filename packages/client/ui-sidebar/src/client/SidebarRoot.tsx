@@ -28,14 +28,15 @@ import {
   IconPlanOutlineRegular, IconWorkspaceTreeOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
-  // HeightLab V31：创意灵感一级入口暂时隐藏（首页输入框下方的视频模板网格
-  // 已承接其职责，对标 MiniMax Design）。回滚：取消下面数组里 inspiration
-  // 行与第 25 行 import 中的 IconInspirationStroke16 注释即可。
-  // IconInspirationStroke16,
-  IconPanelLeftStroke16,
-  // IconAutomationStroke16,  // HeightLab 2026-10-16：自建「自动化」入口取消（原生自动化任务承接），随条目一并停用
+// HeightLab V31：创意灵感一级入口暂时隐藏（首页输入框下方的视频模板网格
+// 已承接其职责，对标 MiniMax Design）。回滚：取消下面数组里 inspiration
+// 行与第 25 行 import 中的 IconInspirationStroke16 注释即可。
+// IconInspirationStroke16,
+// IconPanelLeftStroke16,  // O229：已改用右侧栏同款 IconPanelLeftOutlineRegular（保留导出供其他处使用）
+// IconAutomationStroke16,  // HeightLab 2026-10-16：自建「自动化」入口取消（原生自动化任务承接），随条目一并停用
 } from './sidebar-icons.tsx'
 import { HlModeSwitcher } from './hl-mode.tsx'
+import { IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {
   SidebarPanelMetadata, SidebarRootComponentProps, SidebarRootInjected, SidebarSectionOwnerProps,
@@ -124,7 +125,45 @@ export function SidebarRoot({
     const timer = window.setTimeout(() => { setSettled(true) }, COLLAPSE_SETTLE_MS)
     return () => { window.clearTimeout(timer) }
   }, [collapsed])
-  const wide = !collapsed || !settled
+  /* ── ⭐⭐O231（2026-12-03 用户）悬浮唤出时**必须按宽态渲染** ─────────────
+   *
+   * 现象（第一版实测截图）：鼠标移入左边缘，浮层滑进来了，但里面只有**图标**，
+   * 没有菜单文字 —— 因为 `collapsed` 还是 true，`wide` 为 false，
+   * 渲染走的是 rail 分支。
+   *
+   * 修法：读 AppFrame 打在 `<html>` 上的 `data-hl-sidebar-flyout` 标记，
+   * 为 true 时强制按宽态渲染（与真展开的视觉完全一致）。
+   *
+   * 为什么用 DOM 标记而不是 props/context：
+   *   浮层状态在 ui-layout 的 AppFrame 里（它才知道鼠标在不在感应带），
+   *   而 SidebarRoot 在 ui-sidebar 包 —— 跨包传 props 要改两层契约。
+   *   一个 data 属性 + MutationObserver 是最小改动面。
+   * ⛔ 不要在 SidebarRoot 里自己监听 pointermove —— 感应带属于 layout 层，
+   *   两边各判一次必然不一致（一个说开一个说关）。 */
+  const [flyoutOpen, setFlyoutOpen] = useState(false)
+  useEffect(() => {
+    /* 主通道：ui-layout 派发的 hl:sidebar-flyout 事件。
+     * 兜底：<html> 上的 data 属性（纯 CSS 场景/事件丢失时）。 */
+    const readAttr = (): void => {
+      setFlyoutOpen(document.documentElement.hasAttribute('data-hl-sidebar-flyout'))
+    }
+    const onFlyout = (e: Event): void => {
+      const open = (e as CustomEvent<{ open?: boolean }>).detail?.open === true
+      setFlyoutOpen(open)
+    }
+    readAttr()
+    window.addEventListener('hl:sidebar-flyout', onFlyout)
+    const observer = new MutationObserver(readAttr)
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-hl-sidebar-flyout'],
+    })
+    return () => {
+      window.removeEventListener('hl:sidebar-flyout', onFlyout)
+      observer.disconnect()
+    }
+  }, [])
+  const wide = !collapsed || !settled || flyoutOpen
 
   // Freeze the content at its expanded width while it fades out (collapsed
   // && wide): the sliding column then clips it instead of reflowing it. The
@@ -273,7 +312,20 @@ export function SidebarRoot({
       ref={column}
       className={clsx(
         css.root, !wide && css.collapsed, !wide && everWide.current && css.railIn,
-        collapsed && wide && css.fading, !pointerInside && css.quietBars,
+        /* ── ⭐⭐O231（2026-12-03）**fading 只用于折叠动画，不用于浮层唤出** ──
+         *
+         * 现象（实测）：鼠标移入左边缘，浮层灰底滑进来了、`hasText` 也能查到
+         * 文字，但**屏幕上什么都看不到** —— 因为 `.fading > *` 把子元素
+         * `opacity: 0` 了。
+         *
+         * 根因：条件是 `collapsed && wide`。浮层唤出让 `wide` 变 true
+         * （为了让侧栏按宽态渲染菜单文字），于是同时命中了 `fading` ——
+         * 但 fading 的语义是「折叠动画过程中把内容淡出」，浮层是**要显示**的。
+         *
+         * 修法：把 `flyoutOpen` 排除在 fading 之外。
+         * ⛔ 不要改成 `!collapsed && css.fading` —— 那会丢掉折叠动画。
+         * ✅ 判据保持「折叠中 + 宽态 + **且不在浮层唤出中**」。 */
+        collapsed && wide && !flyoutOpen && css.fading, !pointerInside && css.quietBars,
       )}
       style={wide ? { width: collapsed ? lastWideWidth.current : width } : undefined}
       onPointerEnter={() => {
@@ -334,7 +386,25 @@ export function SidebarRoot({
               </span>
             )}
             {/* Rail icons render at 18 (figma rail spec); expanded keeps the glyph-native sizes. */}
-            <IconPanelLeftStroke16 className={css.panelIcon} size={wide ? 16 : 18} />
+            {/* ── ③ O229（2026-12-03 用户截图实据）「左右侧边栏的按钮，你看截图
+             * 并没有一致啊。」
+             *
+             * 上一轮我只改了**容器**（radius 50%→8px、padding 0→6px），
+             * 但**图标本身**两边不是同一个：
+             *
+             *   左侧 IconPanelLeftStroke16（本文件自定义）
+             *     · 外框 rx=2.5（更圆）
+             *     · 左侧竖条 rect width=2.75 **fill 实心**（粗）
+             *   右侧 IconPanelLeftOutlineRegular（DSH 原生）
+             *     · 外框 rx=2（更方）
+             *     · 左侧竖条是**描边**（细）
+             *
+             * 用户看到的「细线 vs 粗线」正是这个实心/描边的差别。
+             * 修法：**直接用右侧栏同一个图标组件**（同源 = 永远一致，
+             * 不用手工对齐两个手绘 SVG 的 rx/stroke 参数）。
+             * ⛔ 不要再去微调 IconPanelLeftStroke16 的数值 —— 手工对齐
+             *   两个独立 SVG 必然再次漂移。 */}
+            <IconPanelLeftOutlineRegular className={css.panelIcon} />
           </button>
         </Tooltip>
       </div>
