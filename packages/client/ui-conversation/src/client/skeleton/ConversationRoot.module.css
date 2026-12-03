@@ -59,8 +59,28 @@
 }
 
 /* 宽屏（最大化/全屏）内容区放大 15%：上限 920 → 1058，同时抬高中段下限，
-   保证「列宽×0.64」不会因为列变宽而算出比上限更大的怪值。 */
-.root[data-wide] {
+   保证「列宽×0.64」不会因为列变宽而算出比上限更大的怪值。
+
+   ⭐⭐⭐2026-12-04 O262（真机最大化实测抓到的**死规则**）：
+   原来只写 `.root[data-wide]` —— 但 `data-wide` 是 **AppFrame.tsx 设在 `.frame` 上**
+   （`data-wide={viewport >= 1400 || undefined}`），**对话根自己永远没有这个属性**
+   → 这条规则从来没匹配过 → **最大化时 hero 完全没放大**（用户 1204 要求的第⑤项失效）。
+   实测证据（dev 真机 + 浏览器 DOM）：
+     · `frame.setAttribute('data-wide')` 之后
+       `getComputedStyle(root).getPropertyValue('--hl-hero-scale')` 仍是空串
+     · 注入 `[data-wide] .ZcoZsG_root{--hl-hero-scale:1.15}` 后立刻变 `1.15`
+
+   修法：**加一条祖先-后代选择器** `[data-wide] .root`。
+   ⛔ 不能靠「把属性直接加到 root 上」—— 那是 AppFrame 的职责，两个 CSS Module
+      的哈希类名不同，本文件拿不到 frame 的类名；`[data-wide] .root` 不依赖类名，
+      只要 frame 是祖先就命中（已实测 `frame.contains(root) === true`）。
+   ⛔ 也不能把变量声明挪到 AppFrame 层：`--dsh-conversation-column-width` 是在
+      本文件 `.root` 上定义的，挪上去会解析成 fallback 0px → clamp 出 680px，
+      **内容反而更窄**。
+
+   回滚：删掉 `[data-wide] .root { … }` 这段（连同 `.root[data-wide]` 一起）。 */
+.root[data-wide],
+[data-wide] .root {
   --hl-hero-scale: 1.15;
   --dsh-chat-content-width: var(
     --dsh-chat-user-width,

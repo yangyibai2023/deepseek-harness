@@ -148,8 +148,39 @@
   height: 36px;
   padding: 0;
   /* rail 内不右挑，保持 36px 盒子居中于 56px 轨道。 */
-  margin: 0 0 12px;
+  /* ⭐O263（2026-12-04 用户 O257-③「折叠按钮再往下移动一点点，现在还是稍稍有点偏上」）：
+     实测（dev 真机 @2x 逐像素）：红绿灯圆点中心 y=15.5、折叠态 rail 图标中心 y≈18 的
+     上一版是 2.5px 偏高 → 这里下移 2px 补齐。
+     ⛔ 只加在**折叠态**：展开态的垂直位置由 .logoRow 的 height 28 + align-items center
+        决定，与品牌文字同基线（实测两者中心都 =22），不能一起动。
+     回滚：把 `2px 0 12px` 改回 `0 0 12px`。 */
+  margin: 2px 0 12px;
   justify-content: flex-start;
+}
+
+/* ⭐⭐O263（2026-12-04 用户 O257-④ 真机实测）：
+   「当我把窗口点击最大化时……没有 macOS 的按钮了。最大化时它应该在左上角。」
+
+   ## 为什么必须写在这里（原来写在 .leadingSeat 上，是死规则）
+   O257 第一版把「最大化时按钮左移」写成 `[data-wide] .leadingSeat { left: 12px }`。
+   **但 Tauri 壳不承接 `shell.leading` 座**（见 ui-layout/src/client/columns.ts:27
+   的注释「Tauri 壳不承接 shell.leading 座」）→ `.leadingSeat` 元素根本不渲染
+   → 那条规则从未命中（实测 `document.querySelector('[data-shell-leading]') === null`）。
+
+   用户实际看到的折叠按钮是**侧栏头部的 `.toggle`**（在 `.logoRow` 里），
+   它的 70px `padding-left` 是**专门给 macOS 红绿灯让位的**。
+   最大化后红绿灯消失（实测：最大化截图里没有红绿灯像素），那 70px 就变成空档
+   → 按钮被推到 x≈250，不在左上角。
+
+   ## 修法
+   `data-wide`（AppFrame 按 viewport≥1400 设在 `.frame` 上，是本元素的祖先）
+   → 去掉 70px 让位，整组贴到左缘 12px（与 frame 的 8px 圆角内边距 + 4px 呼吸对齐）。
+
+   ⛔ 不删原 70px（普通窗口仍需给红绿灯让位）；只在宽屏形态覆盖。
+   ⛔ 阈值/属性来源不动（仍由 AppFrame.tsx 的 `viewport >= 1400` 决定）。
+   回滚：删掉这条规则。 */
+[data-wide] .logoRow {
+  padding-left: 12px;
 }
 
 /* Brand group (figma I133:7632): the full wordmark rides the text ink
