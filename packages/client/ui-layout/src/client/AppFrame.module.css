@@ -39,8 +39,36 @@
    * （行与行之间用 padding 的 8px 就够，且 bottomRow 为 0 高时不多留）。
    * → 四边边距统一 = 8px。 */
   padding: var(--hl-frame-gap, 8px);
-  column-gap: var(--hl-frame-gap, 8px);
+  /* ── O224（2026-12-03 用户）：「右侧边栏和中间页面中间这条缝，宽度减小 50%，
+   * 改成 4，不然离太远太丑了」。
+   * 所以 **四边 padding 保持 8px**（与上/下/右一致），
+   * 只有**列与列之间的缝**减半到 4px —— 两者是不同变量。 */
+  column-gap: var(--hl-frame-col-gap, 4px);
   row-gap: 0;
+}
+
+/* ── O225（2026-12-03 用户）：「中间页面的右边缘离我们 APP 的右边缘还是宽呀，
+ * 和上下不一样呀」。
+ *
+ * 实测右栏关闭态：insets = { top: 8, bottom: 8, **right: 12** }。
+ * 根因：grid 有**三列**（sidebar | center | rightbar），右栏折叠后
+ *   第三列宽度为 0，但 `column-gap: 4px` **照样作用于 center↔rightbar 之间**
+ *   → 右侧内边距 = padding 8 + 空列 gap 4 = **12px**，比上下的 8px 多 4px。
+ *   实测证据：`gridTemplateColumns: "56px 1200px 0px"` + `columnGap: 4px`。
+ *
+ * 修法：折叠时把 `column-gap` 归 0（消掉空列那一条缝），
+ *   再用 `centerCol` 的 `margin-left` 补回「侧栏↔中间」那一缝 ——
+ *   两处相加仍是 4px，左边观感不变，右边回到 8px。
+ * ⛔ 不要改成「折叠时不渲染第三列」：rightbarCol 元素仍在 DOM 里，
+ *   少定义一列会把它挤进隐式行/列，布局直接崩。
+ * ⛔ 也不要给 centerCol 加 margin-right: -4px —— 负 margin 会让白块
+ *   伸进 padding 区，圆角被裁。 */
+.frame[data-rightbar-collapsed] {
+  column-gap: 0;
+}
+
+.frame[data-rightbar-collapsed] .centerCol {
+  margin-left: var(--hl-frame-col-gap, 4px);
 }
 
 /* Only a discrete collapse/expand toggle eases the tracks (the TSX holds
@@ -352,8 +380,51 @@
  *
  * 选择器说明：`.tabHost`/`.pane` 是 ui-sidebar-right 的 CSS module 类
  * （哈希前缀 `_tabHost_`），属性选择器跨版本稳定。 */
-.rightbarCol > * {
-  border-radius: inherit;
+/* ── O224（2026-12-03 用户）：「右侧边栏应该做成和中间一样的圆角卡片。
+ * 现在好像有圆角，好像也没有，它并不是完全一致」。
+ *
+ * 实测根因（逐层读 radius）：
+ *   RmnsLG_rightbarCol    radius 12px  bg 白     ← 外层有圆角
+ *   ks6A4W_panel          radius  0px  bg 白     ← 孙辈白底把它盖成直角
+ * 上一版只写了 `.rightbarCol > *`（**直接子元素**），漏了孙子那一层。
+ *
+ * 修法：只给「已知会铺满整块的三层」设圆角，⛔ 不用
+ *   `.rightbarCol *`（那会把内部按钮/标签/头像的小圆角也改成 12px）。
+ *   三层用「类名子串 + 直接子」精确命中，且都是整宽白块：
+ *     · 直接子元素（当前是空 div 包装层）
+ *     · session / panel 类（ui-sidebar-right 的 ksession/panel，跨版本哈希稳定）
+ *   border-radius 取 12px 与 centerCol 完全一致（用户要「和中间一样」）。 */
+/* ── O224（2026-12-03 用户）：「右侧边栏应该做成和中间一样的圆角卡片。
+ * 现在好像有圆角，好像也没有，它并不是完全一致」。
+ *
+ * 实测右栏 DOM 逐层类名（真实值，不是猜的）：
+ *   RmnsLG_rightbarCol    radius 12px  bg 白     w=486 h=704
+ *   (空 div)              radius 12px  bg 透明   w=0   h=0
+ *   ks6A4W_session        radius  0px  bg 透明   w=0   h=0
+ *   (空 div)              radius  0px  bg 透明   w=0   h=0
+ *   ks6A4W_panel          radius  0px  bg 透明   w=486 h=704
+ *   ks6A4W_panelBody      radius  0px  bg 透明   w=486 h=704
+ *   _surface_6nhg2_125    radius  0px  bg 透明   w=486 h=704
+ *   _tabLayout_6nhg2_134  radius  0px  bg 透明   w=486 h=704
+ *
+ * ⭐两个要点：
+ *  ① **真正画白底的是 rightbarCol 自己**（内层全部 transparent）——
+ *     所以外层圆角本来就是有效的，这几层 radius 0 只是「没背景所以看不出」。
+ *  ② 但类名是 `ks6A4W_panel` / `_surface_6nhg2_125`（**不是** `_panel_`），
+ *     我上一版用 `[class*='_panel_']` 匹配不到任何元素 —— 等于没写。
+ *     ⇒ 判据必须按**真实类名形态**：`[class*='panel']`（无前后下划线）。
+ *     ⚠️ 这样会连带命中 panelRow/panelGlyph 等内部件，所以再用 :not() 排除。
+ *
+ * 目的：让这几层「若将来有了自己的背景」也能显示圆角（防御性），
+ * 同时不影响内部小元件。 */
+.rightbarCol > *,
+.rightbarCol [class*='panel']:not([class*='Row']):not([class*='Glyph']):not([class*='Title']):not([class*='Head']):not([class*='Action']),
+.rightbarCol [class*='panelBody'],
+.rightbarCol [class*='session'],
+.rightbarCol [class*='surface'],
+.rightbarCol [class*='tabLayout'],
+.rightbarCol [class*='tabHost'] {
+  border-radius: var(--hl-frame-radius, 12px);
 }
 
 /* ── O223（2026-12-03 用户实测「右侧边缘的左边就没有圆角」）──────────────
