@@ -17,6 +17,79 @@ import { AppRoot } from './AppRoot.tsx'
 import { getStaticModules } from './seed.ts'
 import { createLoaderStatusStore, createSignal, STATE_LABELS } from './loader-status.ts'
 import './base.css'
+/* ── ⭐⭐⭐O132（2026-11-27 真实用户实证，2026-12-03 发布前落地）────────────
+ *
+ * ## 事故
+ * 真实用户（Mac 0.5.11）报「connection lost 无限重试」。浏览器控制台实证：
+ *   TypeError: AbortSignal.any is not a function
+ *   TypeError: Promise.withResolvers is not a function
+ * → 连接层/gateway client 在旧 WebView 上直接崩，重试永不成功。
+ *
+ * ## 根因
+ * 这两个都是 **ES2024** API：
+ *   · `Promise.withResolvers` —— Safari 17.4+ / macOS 14.4+
+ *   · `AbortSignal.any`       —— 同为较新特性
+ * 我们的 WebView 跟随系统（macOS 13/14.3 及更早都不支持），
+ * 而 `ui-sidebar-documentpreview` 有 8 处、连接层有多处直接调用 →
+ * **页面初始化就抛错**，用户看到的是"网络问题"，实际是运行时缺 API。
+ *
+ * ## 修法
+ * 在**最早加载处**（boot.ts，任何业务模块之前）打 polyfill。
+ * 只用 `Object.defineProperty` 在缺失时补，**不覆盖**原生实现
+ * （支持的浏览器继续用原生，行为/性能零变化）。
+ *
+ * ⛔ 不要把这些调用改成「每个调用点自己兜底」—— 8+ 处分散兜底必然漏，
+ *   而且新代码还会继续写 `AbortSignal.any`。**一处 polyfill 根治。**
+ * ⛔ 不要用 core-js 之类的整包 polyfill —— 体积大且会改其他全局行为。
+ *   这两个 API 的实现各十行，手写更可控。
+ * 🔑 判据：`typeof AbortSignal.any === 'function'` 且
+ *   `typeof Promise.withResolvers === 'function'` —— 门禁 I10ex40 钉这个。 */
+{
+  /* Promise.withResolvers（ES2024）—— 返回 { promise, resolve, reject } */
+  const P = Promise as unknown as { withResolvers?: unknown }
+  if (typeof P.withResolvers !== 'function') {
+    Object.defineProperty(P, 'withResolvers', {
+      configurable: true,
+      writable: true,
+      value: function withResolvers<T>(): {
+        promise: Promise<T>
+        resolve: (value: T | PromiseLike<T>) => void
+        reject: (reason?: unknown) => void
+      } {
+        let resolve!: (value: T | PromiseLike<T>) => void
+        let reject!: (reason?: unknown) => void
+        const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+        return { promise, resolve, reject }
+      },
+    })
+  }
+
+  /* AbortSignal.any（ES2024）—— 任一 signal 中止则返回的 signal 中止 */
+  const AS = AbortSignal as unknown as { any?: unknown }
+  if (typeof AS.any !== 'function') {
+    Object.defineProperty(AS, 'any', {
+      configurable: true,
+      writable: true,
+      value: function any(signals: readonly AbortSignal[]): AbortSignal {
+        const controller = new AbortController()
+        const onAbort = (): void => { controller.abort() }
+        for (const signal of signals) {
+          if (signal.aborted) {
+            controller.abort()
+            break
+          }
+          signal.addEventListener('abort', onAbort, { once: true })
+        }
+        /* 返回的 signal 中止后解绑所有监听，避免长生命周期 signal 泄漏监听器
+         * （原版实现同样会在中止时清理）。 */
+        controller.signal.addEventListener('abort', () => {
+          for (const signal of signals) signal.removeEventListener('abort', onAbort)
+        }, { once: true })
+        return controller.signal
+      },
+    })
+  }
+}
 
 /** Module transport hook replaced by jsdom tests. */
 export type BootSeams = Pick<ClientModuleCreateOptions, 'loadBundle'>
