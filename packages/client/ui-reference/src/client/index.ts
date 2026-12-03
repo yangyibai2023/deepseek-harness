@@ -186,7 +186,25 @@ export function apply(ctx: ClientContext): void {
           .then(r => (r.ok ? r.json() : ({ items: [] })))
           .then((j: { items?: Array<Record<string, unknown>> }) => (Array.isArray(j.items) ? j.items : []))
           .catch(() => [])
-      const [voiceItems, faceItems] = await Promise.all([fetchItems('/hl/voices'), fetchItems('/hl/faces')])
+      /* ── ⭐⭐O236（2026-12-03 用户）@ 必须能选到「人物/形象」 ──────────────
+       *
+       * 用户原话：「我在输入框里 @，只能看到'山东丑梨'那个声音，也看不到我的形象。」
+       *
+       * ## 两个原因（都修了）
+       * ① `/hl/faces` 路由**从未注册成功**（O227 把两个 path 塞进同一个
+       *    `webServer.register(options)` 调用，第二个实参被静默丢弃）。
+       *    修完后它才返回 JSON。
+       * ② 即使 faces 可用，@ 菜单里**只有「一张照片」形态的形象**，
+       *    缺少用户真正会用的「人物」（一张脸 + 一个声音）。
+       *
+       * 现在三路都拉：voices（音色）/ faces（照片形象）/ characters（人物）。
+       * ⚠️ characters 同时含两种来源（视频型 source='video'、照片+录音型
+       *    source='photo'），对 @ 来说语义一样，都是「一个可用的人物」。 */
+      const [voiceItems, faceItems, charItems] = await Promise.all([
+        fetchItems('/hl/voices'),
+        fetchItems('/hl/faces'),
+        fetchItems('/hl/characters'),
+      ])
       if (signal.aborted) return []
       const matches = (name: string): boolean => keyword === '' || name.toLowerCase().includes(keyword)
       const voiceRows = voiceItems.flatMap((item) => {
@@ -219,7 +237,33 @@ export function apply(ctx: ClientContext): void {
           value: JSON.stringify({ kind: 'face', ref, name, url } satisfies AssetCandidateValue),
         }]
       })
-      return [...voiceRows, ...faceRows]
+      /* 人物：一张脸 + 一个声音（视频型或照片+录音型），比纯照片更完整，
+       * 所以排在照片形象**前面**（用户优先看到「能直接生成带声音的视频」的资产）。 */
+      const charRows = charItems.flatMap((item) => {
+        const ref = String(item.character_reference ?? '')
+        if (ref === '') return []
+        const name = String(item.name ?? '未命名形象')
+        if (!matches(name)) return []
+        const videoUrl = typeof item.video_url === 'string' ? item.video_url : ''
+        const imageUrl = typeof item.image_url === 'string' ? item.image_url : ''
+        const audioUrl = typeof item.audio_url === 'string' ? item.audio_url : ''
+        const frames = Array.isArray(item.frame_urls)
+          ? (item.frame_urls as unknown[]).filter((u): u is string => typeof u === 'string')
+          : []
+        /* 一条可用的参考都没有 ⇒ 对生成没用，不列（避免「选了等于没选」）。 */
+        if (videoUrl === '' && imageUrl === '' && frames.length === 0) return []
+        return [{
+          name,
+          description: audioUrl !== '' ? '用户形象资产 · 含形象与声音，可直接用于生成' : '用户形象资产 · 仅形象',
+          icon: AssetFaceIcon,
+          section: '形象',
+          value: JSON.stringify({
+            kind: 'character', ref, name,
+            videoUrl, imageUrl, audioUrl, frames,
+          } satisfies AssetCandidateValue),
+        }]
+      })
+      return [...voiceRows, ...charRows, ...faceRows]
     },
     onPick({ candidate }) {
       const value = parseAssetCandidate(candidate.value)
@@ -258,6 +302,22 @@ export function apply(ctx: ClientContext): void {
             '用户要求用这个声音朗读/配音时，调用 voice_studio 工具并将 voice_reference 参数设为该值。',
           )
         }
+        if (value.kind === 'character') {
+          /* O236：人物 = 形象 + 声音。把**所有可用参考**都列出来，并明确
+           * 告诉模型往哪个参数塞（与 ReplicationWizard 的逐参数硬令同构）。
+           * ⛔ 只列非空的 —— 照片型没有 video_url，别让模型去编一个。 */
+          const parts: string[] = [`character_reference=${value.ref}`]
+          if (value.videoUrl !== '') parts.push(`参考视频=${value.videoUrl}`)
+          if (value.imageUrl !== '') parts.push(`参考照片=${value.imageUrl}`)
+          if (value.frames.length > 0) parts.push(`参考关键帧=${value.frames.join('、')}`)
+          if (value.audioUrl !== '') parts.push(`声音参考=${value.audioUrl}`)
+          return Promise.resolve(
+            `[用户形象资产·显式指定]「${value.name}」（${parts.join('，')}）。` +
+            '用户要求用这个形象生成视频时，把这些**公网 URL** 传进 heightlab_video_generate 的'
+            + ' video_urls / image_urls / audio_urls（⛔ 不要放进 *_paths，那是本地路径参数）。'
+            + '若还需要用它本人的声音朗读文案，调用 voice_studio 并指定对应音色。',
+          )
+        }
         const urlPart = value.url !== '' ? `，图片URL：${value.url}` : ''
         return Promise.resolve(
           `[用户形象资产·显式指定]「${value.name}」（face_reference=${value.ref}${urlPart}）。` +
@@ -273,6 +333,12 @@ export function apply(ctx: ClientContext): void {
 type AssetCandidateValue =
   | { kind: 'voice'; ref: string; name: string; url: string }
   | { kind: 'face'; ref: string; name: string; url: string }
+  /* O236：人物 = 一张脸 + 一个声音。两种来源（视频型/照片+录音型）统一成
+   * 这一个形态：videoUrl 可能为空（照片型），imageUrl 可能为空（视频型）。 */
+  | {
+    kind: 'character'; ref: string; name: string
+    videoUrl: string; imageUrl: string; audioUrl: string; frames: string[]
+  }
 
 /** 解析资产候选的 value JSON；非资产值（file/session）返回 undefined。 */
 function parseAssetCandidate(value: string | undefined): AssetCandidateValue | undefined {
@@ -282,6 +348,16 @@ function parseAssetCandidate(value: string | undefined): AssetCandidateValue | u
     if ((parsed.kind === 'voice' || parsed.kind === 'face')
       && typeof parsed.ref === 'string' && typeof parsed.name === 'string') {
       return { kind: parsed.kind, ref: parsed.ref, name: parsed.name, url: typeof parsed.url === 'string' ? parsed.url : '' }
+    }
+    if (parsed.kind === 'character' && typeof parsed.ref === 'string' && typeof parsed.name === 'string') {
+      const c = parsed as Partial<Extract<AssetCandidateValue, { kind: 'character' }>>
+      return {
+        kind: 'character', ref: parsed.ref, name: parsed.name,
+        videoUrl: typeof c.videoUrl === 'string' ? c.videoUrl : '',
+        imageUrl: typeof c.imageUrl === 'string' ? c.imageUrl : '',
+        audioUrl: typeof c.audioUrl === 'string' ? c.audioUrl : '',
+        frames: Array.isArray(c.frames) ? c.frames.filter((u): u is string => typeof u === 'string') : [],
+      }
     }
     return undefined
   } catch {

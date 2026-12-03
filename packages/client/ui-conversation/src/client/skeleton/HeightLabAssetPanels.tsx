@@ -771,6 +771,26 @@ export function CharacterClonePanel() {
   const [truncatedNote, setTruncatedNote] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
 
+  /* ── ⭐⭐O236（2026-12-03 用户拍板）同一张脸 + 同一个声音，两种建法 ────────
+   *   mode='video' → 一段说话视频（形象+声音一次取到，最省事）
+   *   mode='photo' → 照片 + 录音（可直接录，也可选音频文件）
+   * ⛔ 不做成两个入口：用户明确「总计就是 2 个（形象定制 + 声音克隆），
+   *   不会乱」。所以这里是**一个面板内的两个 tab**。 */
+  const [mode, setMode] = useState<'video' | 'photo'>('video')
+  const [photoFile, setPhotoFile] = useState<File | null>(null)
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null)
+  const [audioFile, setAudioFile] = useState<File | null>(null)
+  const [audioPreview, setAudioPreview] = useState<string | null>(null)
+  /** MediaRecorder 状态：null=未录，'recording'=录制中，'done'=已录好 */
+  const [recState, setRecState] = useState<null | 'recording' | 'done'>(null)
+  const [recError, setRecError] = useState<string | null>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const recChunksRef = useRef<Blob[]>([])
+  const recTimerRef = useRef<number | null>(null)
+  const [recSeconds, setRecSeconds] = useState(0)
+  const photoInputRef = useRef<HTMLInputElement | null>(null)
+  const audioInputRef = useRef<HTMLInputElement | null>(null)
+
   const load = useCallback(async (): Promise<void> => {
     try {
       const response = await fetch('/hl/characters')
@@ -867,43 +887,241 @@ export function CharacterClonePanel() {
     } catch { setNotice('网络异常，请稍后重试。') }
   }
 
+  /* ── O236 照片 + 录音：创建 ────────────────────────────────────────────
+   * 两者都必填 —— 有脸没声音、有声音没脸都不构成「人物」。
+   * 服务端会校验并返回明确缺哪一半，这里也先做一次前置拦截（省一次往返）。 */
+  const createFromPhoto = async (): Promise<void> => {
+    if (photoFile === null) { setNotice('请先选择一张正面照。'); return }
+    if (audioFile === null) { setNotice('请先录一段音或选择音频文件。'); return }
+    if (photoFile.size > 12 * 1024 * 1024) { setNotice('照片超过 12MB，换一张试试。'); return }
+    if (audioFile.size > 20 * 1024 * 1024) { setNotice('录音超过 20MB，换一段试试。'); return }
+    setNotice(null)
+    setPhase('reading')
+    try {
+      const toB64 = (f: File): Promise<string> => new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result ?? ''))
+        reader.onerror = () => reject(new Error('read-failed'))
+        reader.readAsDataURL(f)
+      })
+      const [imgB64, audB64] = await Promise.all([toB64(photoFile), toB64(audioFile)])
+      setPhase('uploading')
+      const response = await fetch('/hl/characters', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          image_base64: imgB64, image_filename: photoFile.name,
+          audio_base64: audB64, audio_filename: audioFile.name,
+          name,
+        }),
+      })
+      setPhase('processing')
+      if (!response.ok) { setNotice(await errorText(response)); setPhase('idle'); return }
+      const data = (await response.json().catch(() => ({}))) as { success?: boolean; error?: string }
+      if (data.success !== true) { setNotice(data.error ?? '创建失败，请稍后重试。'); setPhase('idle'); return }
+      /* 成功后清空表单，让用户看到「东西真的进去了」。 */
+      setPhotoFile(null); setAudioFile(null)
+      setPhotoPreview(null); setAudioPreview(null)
+      setRecState(null); setRecSeconds(0)
+      setName('')
+      await load()
+      setPhase('idle')
+      setNotice('形象已创建（照片 + 录音）。')
+    } catch {
+      setPhase('idle')
+      setNotice('创建失败，请稍后重试。')
+    }
+  }
+
+  /* ── O236 直接录音（MediaRecorder）───────────────────────────────────
+   * 用户要求「可以直接点击录音也可上传声音文件」。
+   * 产物是 webm/opus（mac/win 默认），服务端统一转 mp3 —— 这里不做客户端转码。 */
+  const startRecording = async (): Promise<void> => {
+    setRecError(null)
+    if (typeof navigator === 'undefined' || navigator.mediaDevices === undefined) {
+      setRecError('这个环境不支持录音，请改用「选择音频文件」。')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const chunks: Blob[] = []
+      recChunksRef.current = chunks
+      const rec = new MediaRecorder(stream)
+      recorderRef.current = rec
+      rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data) }
+      rec.onstop = () => {
+        stream.getTracks().forEach(t => t.stop())
+        if (recTimerRef.current !== null) { window.clearInterval(recTimerRef.current); recTimerRef.current = null }
+        if (chunks.length === 0) { setRecError('没有录到声音，再试一次。'); setRecState(null); return }
+        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' })
+        const ext = blob.type.includes('mp4') ? 'm4a' : 'webm'
+        const file = new File([blob], `recording.${ext}`, { type: blob.type })
+        setAudioFile(file)
+        setAudioPreview(URL.createObjectURL(blob))
+        setRecState('done')
+      }
+      rec.start()
+      setRecState('recording')
+      setRecSeconds(0)
+      recTimerRef.current = window.setInterval(() => { setRecSeconds(v => v + 1) }, 1000)
+    } catch {
+      setRecError('拿不到麦克风权限，请在系统设置里允许后再试，或改用「选择音频文件」。')
+    }
+  }
+  const stopRecording = (): void => {
+    const rec = recorderRef.current
+    if (rec !== null && rec.state !== 'inactive') rec.stop()
+  }
+
   const busy = phase === 'reading' || phase === 'uploading' || phase === 'processing'
 
   return (
     <div style={panelStyle}>
       <div style={cardStyle}>
-        <div style={labelStyle}>创建人物</div>
-        <p style={hintStyle}>
-          上传一段正脸看镜头、自然说话的短视频（2~15 秒）。形象与声音会一起取到；
-          超过 15 秒会自动截取前 15 秒。
-        </p>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-          style={{ display: 'none' }}
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            if (file !== undefined) void upload(file)
-          }}
-        />
-        <div style={rowStyle}>
-          <input
-            style={{ ...singleLineStyle(), flex: '1 1 160px' }}
-            value={name}
-            placeholder="给这个人物起个名字（可留空）"
-            onChange={event => setName(event.target.value)}
-            disabled={busy}
-          />
-          <Button
-            variant="primary"
-            size="md"
-            disabled={busy}
-            onClick={() => fileRef.current?.click()}
-          >
-            {busy ? '处理中…' : '选择视频'}
-          </Button>
+        <div style={labelStyle}>形象定制</div>
+        {/* ⭐O236 建法二选一（无边框灰底胶囊，与全站规范一致） */}
+        <div style={{ display: 'flex', gap: 8 }}>
+          {([
+            { id: 'video' as const, label: '上传视频', desc: '形象+声音一次取到' },
+            { id: 'photo' as const, label: '照片 + 录音', desc: '自由组合' },
+          ]).map((opt) => {
+            const active = mode === opt.id
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={busy}
+                onClick={() => { setMode(opt.id); setNotice(null) }}
+                style={{
+                  flex: '1 1 0',
+                  textAlign: 'left',
+                  padding: '8px 10px',
+                  border: 'none',
+                  borderRadius: 'var(--dsw-radius-md, 8px)',
+                  background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'rgba(127,127,127,0.055)',
+                  boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
+                  color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+                  cursor: busy ? 'not-allowed' : 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: active ? 600 : 500 }}>{opt.label}</div>
+                <div style={{ fontSize: 11, marginTop: 2, opacity: 0.75 }}>{opt.desc}</div>
+              </button>
+            )
+          })}
         </div>
+
+        {mode === 'video' ? (
+          <>
+            <p style={hintStyle}>
+              上传一段正脸看镜头、自然说话的短视频（2~15 秒）。形象与声音会一起取到；
+              超过 15 秒会自动截取前 15 秒。
+            </p>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+              style={{ display: 'none' }}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file !== undefined) void upload(file)
+              }}
+            />
+            <div style={rowStyle}>
+              <input
+                style={{ ...singleLineStyle(), flex: '1 1 160px' }}
+                value={name}
+                placeholder="给它起个名字（可留空）"
+                onChange={event => setName(event.target.value)}
+                disabled={busy}
+              />
+              <Button variant="primary" size="md" disabled={busy} onClick={() => fileRef.current?.click()}>
+                {busy ? '处理中…' : '选择视频'}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p style={hintStyle}>
+              一张正面照 + 一段录音（10 秒以上）。有脸有声音才算一个完整形象；
+              录音可直接录，也可选音频文件。
+            </p>
+            {/* ① 照片 */}
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+              style={{ display: 'none' }}
+              onChange={(event) => {
+                const f = event.target.files?.[0]
+                if (f === undefined) return
+                setPhotoFile(f)
+                if (photoPreview !== null) URL.revokeObjectURL(photoPreview)
+                setPhotoPreview(URL.createObjectURL(f))
+              }}
+            />
+            <div style={rowStyle}>
+              {photoPreview !== null && (
+                <img src={photoPreview} alt="" style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover' }} />
+              )}
+              <Button variant="ghost" size="md" disabled={busy} onClick={() => photoInputRef.current?.click()}>
+                {photoFile === null ? '选择正面照' : '换一张'}
+              </Button>
+              {photoFile !== null && <span style={hintStyle}>{photoFile.name}</span>}
+            </div>
+            {/* ② 录音：录制 or 选文件 */}
+            <input
+              ref={audioInputRef}
+              type="file"
+              accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a,.webm,.ogg"
+              style={{ display: 'none' }}
+              onChange={(event) => {
+                const f = event.target.files?.[0]
+                if (f === undefined) return
+                setAudioFile(f)
+                if (audioPreview !== null) URL.revokeObjectURL(audioPreview)
+                setAudioPreview(URL.createObjectURL(f))
+                setRecState(null)
+              }}
+            />
+            <div style={rowStyle}>
+              {recState === 'recording' ? (
+                <Button variant="primary" size="md" onClick={stopRecording}>
+                  停止录音（{recSeconds}s）
+                </Button>
+              ) : (
+                <Button variant="ghost" size="md" disabled={busy} onClick={() => void startRecording()}>
+                  {recState === 'done' ? '重新录制' : '点击录音'}
+                </Button>
+              )}
+              <Button variant="ghost" size="md" disabled={busy} onClick={() => audioInputRef.current?.click()}>
+                选择音频文件
+              </Button>
+              {audioFile !== null && <span style={hintStyle}>{audioFile.name}</span>}
+            </div>
+            {audioPreview !== null && <audio src={audioPreview} controls style={{ height: 32 }} />}
+            {recError !== null && <p style={{ ...hintStyle, color: '#b45309' }}>{recError}</p>}
+            {/* ③ 名字 + 提交 */}
+            <div style={rowStyle}>
+              <input
+                style={{ ...singleLineStyle(), flex: '1 1 160px' }}
+                value={name}
+                placeholder="给它起个名字（可留空）"
+                onChange={event => setName(event.target.value)}
+                disabled={busy}
+              />
+              <Button
+                variant="primary"
+                size="md"
+                disabled={busy || photoFile === null || audioFile === null}
+                onClick={() => void createFromPhoto()}
+              >
+                {busy ? '创建中…' : '创建形象'}
+              </Button>
+            </div>
+          </>
+        )}
         {/* ⭐进度条：阶段文字由真实事件驱动（reading→uploading→processing→done） */}
         {phase !== 'idle' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

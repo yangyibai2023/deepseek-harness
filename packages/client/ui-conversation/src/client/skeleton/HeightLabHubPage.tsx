@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { VoiceClonePanel, FaceClonePanel, CharacterClonePanel } from './HeightLabAssetPanels.tsx'
+import { VoiceClonePanel, CharacterClonePanel } from './HeightLabAssetPanels.tsx'
 import { TEMPLATE_CARDS, TEMPLATE_ORDER, loadTemplateCatalog, templateThumb, type Recommendation, type TemplateCategory } from './HeightLabTemplates.ts'
 import { VIDEO_CATALOG } from './HeightLabVideoCatalog.ts'
 import { TemplatePreview } from './TemplatePreview.tsx'
@@ -481,25 +481,10 @@ const LabIconVoice = (): ReactNode => {
   )
 }
 
-const LabIconFace = (): ReactNode => {
-  const uid = useArtworkId()
-  return (
-    <svg {...artSvg} width={36} height={36} aria-hidden="true">
-      <circle cx="18" cy="12.8" r="6.2" stroke={`url(#${uid}a)`} strokeWidth="2.8" />
-      <path d="M7 31c0-5.7 4.9-10.3 11-10.3S29 25.3 29 31" stroke={`url(#${uid}a)`} strokeWidth="2.8" strokeLinecap="round" />
-      <defs>
-        <linearGradient id={`${uid}a`} x1="8" y1="7" x2="29" y2="31" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#69B9FF" />
-          <stop offset="0.55" stopColor="#324DE2" />
-          <stop offset="1" stopColor="#B14BD8" />
-        </linearGradient>
-      </defs>
-    </svg>
-  )
-}
+/* O236：`LabIconFace` 已移除 —— 形象定制统一用 LabIconPerson
+ * （一个「人物」两种建法，不再区分照片形象/视频人物两个图标）。 */
 
-/* O176f：人物（视频创建，形象+声音一体）。与「形象定制」（单张照片）区分：
- * 相机 + 人像，青→蓝渐变，与资产空间「人物」卡同视觉语言。 */
+
 const LabIconPerson = (): ReactNode => {
   const uid = useArtworkId()
   return (
@@ -566,28 +551,28 @@ const LAB_SECTIONS: ReadonlyArray<{
         svg: <LabIconVoice />,
         target: { kind: 'asset', moduleId: 'voice-clone' },
       },
+      /* ── ⭐⭐O236（2026-12-03 用户拍板）**合并为 2 个入口** ─────────────
+       *
+       * 用户原话：「都是属于人物一种是上传有声音的人物参考视频，一种是照片和
+       * 录音（可以直接点击录音也可上传声音文件）；所以总计就是 2 个，形象定制
+       * 和声音克隆，这样就清晰明了不会乱，用户也不会不清楚咋做。」
+       *
+       * 改动：原来的三张卡（声音克隆 / 形象定制 / 人物）**去掉「人物」这张**，
+       * 把「形象定制」升级为「一个人物的两种创建方式」：
+       *   ① 上传一段 2~15s 说话的短视频 → 形象 + 声音一次取到（最省事）
+       *   ② 上传照片 + 录音（可直接录或选文件）→ 形象 + 声音自由组合
+       * 两者产出的是**同一类资产**（一张脸 + 一个声音），下游用法完全一致，
+       * 所以不该让用户面对两个概念。
+       *
+       * ⛔ 不要再把「人物」单独做回一张卡 —— 用户明确说「2 个就够，不会乱」。
+       * ✅ `moduleId` 保持 'face-clone'（面板内部自己提供两种方式），
+       *   这样 ConsoleBody / 标题 / 门禁的判定链都不用改。 */
       {
         key: 'face-clone',
         name: '形象定制',
-        desc: '上传一张正面照保存为你的形象，之后做视频可反复使用',
-        svg: <LabIconFace />,
-        target: { kind: 'asset', moduleId: 'face-clone' },
-      },
-      /* ⭐O176f（1202 用户实测）：「更多能力里面创建人物、形象或声音，都必须能
-       * 真实创建并保存」。此前这里**只有声音和形象两张卡**，人物资产（上传一段
-       * 2~15s 说话视频 → 形象+声音一次取到）在「更多能力」里根本没有入口，
-       * 只能在资产空间里建。
-       *
-       * 三者的真实语义（不要混）：
-       *   · 声音克隆 = 一段录音 → 音色（只有声音）
-       *   · 形象定制 = 一张照片 → 外观（只有形象）
-       *   · 人物     = 一段视频 → 形象 + 声音（两者都有，也可只借用形象） */
-      {
-        key: 'character-clone',
-        name: '人物',
-        desc: '上传一段 2~15 秒说话的短视频，形象与声音一次取到；超过 15 秒会自动截取',
+        desc: '创建一个人物：传一段说话视频（形象+声音一次取到），或用照片 + 录音自由组合',
         svg: <LabIconPerson />,
-        target: { kind: 'asset', moduleId: 'character-clone' },
+        target: { kind: 'asset', moduleId: 'face-clone' },
       },
     ],
   },
@@ -774,7 +759,19 @@ const creationTabsStyle: CSSProperties = {
 try {
   ;(globalThis as {
     __hlAssetPanels?: Record<string, () => JSX.Element>
-  }).__hlAssetPanels = { 'voice-clone': VoiceClonePanel, 'face-clone': FaceClonePanel, 'character-clone': CharacterClonePanel }
+  }).__hlAssetPanels = {
+    'voice-clone': VoiceClonePanel,
+    /* ⭐⭐O236（2026-12-03 用户拍板）「形象定制」由 CharacterClonePanel 承担 ——
+     * 一个面板内提供**两种建法**（上传视频 / 照片+录音），产出的都是
+     * 「一张脸 + 一个声音」。
+     *
+     * ⛔ `face-clone` 不再指向旧的 FaceClonePanel（那个只有单张照片、没有声音，
+     *   正是用户说的「不清晰、不知道咋做」的来源）。
+     * ⛔ `character-clone` 保留同一个组件（老入口/老快照仍指向它，不能断）。
+     * ⇒ 两个 moduleId 指向同一组件 = 一个面板、两个历史入口，语义统一。 */
+    'face-clone': CharacterClonePanel,
+    'character-clone': CharacterClonePanel,
+  }
 } catch { /* 非致命：右栏会显示「面板正在加载」占位 */ }
 
 /* 仅在有明确说明价值时给一行副标题（原生页多数没有；用户已指出「一句话
