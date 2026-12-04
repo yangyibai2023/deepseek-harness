@@ -18,7 +18,8 @@ import {
   AGENT_BY_SNAPSHOT as AGENT_BY_SNAPSHOT_SHARED,
   AGENT_BY_TEMPLATE as AGENT_BY_TEMPLATE_SHARED,
 } from '../../templateAttribution.ts'
-import { schemaForTemplate, type TemplateSchema } from './templateSchemas.ts'
+import { schemaForTemplate, type TemplateField, type TemplateSchema } from './templateSchemas.ts'
+import { WizardShell } from './wizardKit.tsx'
 import { VIDEO_REPLICATION_SCHEMA } from './schema.ts'
 import { ReplicationWizard } from './ReplicationWizard.tsx'
 /* ⭐⭐O175ay：**模板 Agent 向导注册表**。
@@ -216,6 +217,16 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   const [templateSchema, setTemplateSchema] = useState<TemplateSchema | null>(null)
   const [templateName, setTemplateName] = useState('')
   const [templateValues, setTemplateValues] = useState<Record<string, string>>({})
+  /* ⭐O295（2026-12-05 用户拍板「全模板傻瓜式下一步」）：模板工作台**分步向导**状态。
+   * tplStep=当前步下标（0..sections.length，最后一格=确认屏）；
+   * tplMaxStep=已到达最远步（圆点只许回看已到达步，WizardShell reached 语义）；
+   * tplClassic=切回旧「整页表单」（回滚开关，默认分步向导）。 */
+  const [tplStep, setTplStep] = useState(0)
+  const [tplMaxStep, setTplMaxStep] = useState(0)
+  const [tplClassic, setTplClassic] = useState(false)
+  /* O295：换模板（schema 变化）时步序归零——不复位会把上一个模板的
+   * 步下标带到新模板（越界/错屏）。 */
+  useEffect(() => { setTplStep(0); setTplMaxStep(0) }, [templateSchema])
   /* 0.5.7 模块创作台（2026-11-08，用户拍板「一个功能驾驭多个模板」）：视频创作
    * 一级页模块卡进入（hl:start-module -> ui-workspace 建新会话 + 写
    * sessionStorage）后，控制台先渲染**该模块的模板选择网格**，点模板卡再进
@@ -1453,6 +1464,19 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   }
 
   // V40：模板工作台——按 skill schema 渲染的模板专属面板（替代复刻控制台）。
+  /* ⭐⭐⭐O295（2026-12-05 用户拍板「全部模板都要傻瓜式下一步下一步」）：
+   * 模板工作台升级为**分步向导**——schema 的每个 section 天然就是一步
+   * （一页一件事），末尾加「确认开做」屏；派发链路与旧整页表单**逐字同源**
+   * （同一份 taskText + hl:send-template，零新链路）。
+   * 旧整页表单保留为「整页表单」切换档（回滚开关，同 O172 向导⇄经典互切惯例）。
+   *
+   * 遵守 template-agent skill 的既有原则：
+   *   · 原则 2 显式选项：select 逐项列出，必填未填禁下一步；
+   *   · 原则 7 进度≠光标：圆点只能回看已到达步（reached=tplMaxStep）；
+   *   · 原则 15 写文件≠启动：开做按钮仍走 hl:send-template 触发回合；
+   *   · 原则 16：JSX 内不写裸注释（长注释全在本块外）。
+   * ⛔ 上传槽位/字段渲染与旧表单共用同一个 renderTplField——两套 UI 一份实现，
+   *    防「向导能传图、整页表单不能」这类分叉。 */
   if (templateSchema !== null) {
     const taskText = [
       `【模板创作任务】模板：${templateName || templateSchema.title}（skill: ${templateSchema.skill}）`,
@@ -1468,71 +1492,200 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       })),
       `- 官方 skill 全文：~/.heightlab/yunj-skills/${templateSchema.skill}/SKILL.md——必须先读取该文件并严格按其工作流与产出规范执行；本任务参数与其冲突时以 skill 为准。`,
     ].join('\n')
+
+    const renderTplField = (f: TemplateField): ReactNode => {
+      const wide = f.wide === true || f.type === 'textarea'
+      const value = templateValues[f.id] ?? ''
+      if (f.type === 'images' || f.type === 'video') {
+        // V41：真实上传槽位（复用复刻控制台上传链：缩略图/删除/资产库）。
+        return (
+          <div key={f.id} className={css.fieldWide}>
+            {renderImageSlot(`tpl-${f.id}`)}
+          </div>
+        )
+      }
+      if (f.type === 'select') {
+        return (
+          <label key={f.id} className={wide ? `${css.field} ${css.fieldWide}` : css.field}>
+            <span>{f.label}</span>
+            <select value={value} onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))}>
+              {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </label>
+        )
+      }
+      return (
+        <label key={f.id} className={wide ? `${css.field} ${css.fieldWide}` : css.field}>
+          <span>{f.label}</span>
+          {f.type === 'textarea'
+            ? <textarea rows={3} placeholder={f.placeholder ?? ''} value={value}
+              onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />
+            : <input type={f.type === 'number' ? 'number' : 'text'} placeholder={f.placeholder ?? ''} value={value}
+              onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />}
+        </label>
+      )
+    }
+
+    const sections = templateSchema.sections
+    const confirmIdx = sections.length
+    const dispatchTask = (): void => {
+      window.dispatchEvent(new CustomEvent('hl:send-template', { detail: { text: taskText } }))
+    }
+    /* 必填闸：当前节的 required 字段必须已填（素材=槽位非空；select 有默认即算填）。 */
+    const sectionFilled = (idx: number): boolean => {
+      const sec = sections[idx]
+      if (sec === undefined) return true
+      return sec.fields.every((f) => {
+        if (f.required !== true) return true
+        if (f.type === 'images' || f.type === 'video') return (slots[`tpl-${f.id}`] ?? []).length > 0
+        if (f.type === 'select') return true
+        return (templateValues[f.id] ?? '').trim() !== ''
+      })
+    }
+    const gotoStep = (idx: number): void => {
+      const clamped = Math.max(0, Math.min(idx, confirmIdx))
+      setTplStep(clamped)
+      setTplMaxStep(prev => Math.max(prev, clamped))
+    }
+
+    const headBlock = (
+      <div className={css.head}>
+        {moduleConsole !== null && (
+          <button type="button" className={css.moduleBack}
+            onClick={() => {
+              setTemplateSchema(null)
+              try { sessionStorage.removeItem('hl-template-console') } catch { /* 非致命 */ }
+            }}
+          >
+            ← 返回「{moduleConsole.name}」模板集
+          </button>
+        )}
+        <div className={css.schemaTitle}>{templateName || templateSchema.title}</div>
+        <div className={css.headHint}>{templateSchema.intro}</div>
+        <button type="button" className={css.moduleBack} onClick={() => { setTplClassic(v => !v) }}>
+          {tplClassic ? '→ 分步向导' : '→ 整页表单'}
+        </button>
+      </div>
+    )
+
+    if (tplClassic) {
+      return (
+        <div
+          className={css.console}
+          onChangeCapture={() => { dirtyRef.current = true }}
+          onClickCapture={() => { dirtyRef.current = true }}>
+          {headBlock}
+          {sections.map(sec => (
+            <div key={sec.title}>
+              <div className={css.sectionTitle}>{sec.title}</div>
+              <div className={css.grid2}>
+                {sec.fields.map(f => renderTplField(f))}
+              </div>
+            </div>
+          ))}
+          <button type="button" className={css.paramsSummary} onClick={dispatchTask}>
+            <span className={css.paramsTitle}>{templateSchema.actionLabel} ↗</span>
+            <span className={css.paramsMeta}>任务进入左侧对话执行</span>
+          </button>
+        </div>
+      )
+    }
+
+    const stepKeys = [...sections.map((_, idx) => `sec-${String(idx)}`), 'confirm']
+    const stepLabels: Record<string, string> = Object.fromEntries([
+      ...sections.map((sec, idx) => [`sec-${String(idx)}`, sec.title]),
+      ['confirm', '确认开做'],
+    ])
+    const current = Math.min(tplStep, confirmIdx)
+    const onConfirm = current === confirmIdx
+
     return (
       <div
         className={css.console}
+        data-hl-tpl-wizard="1"
         onChangeCapture={() => { dirtyRef.current = true }}
         onClickCapture={() => { dirtyRef.current = true }}>
-        <div className={css.head}>
-          {moduleConsole !== null && (
-            <button type="button" className={css.moduleBack}
-              onClick={() => {
-                setTemplateSchema(null)
-                try { sessionStorage.removeItem('hl-template-console') } catch { /* 非致命 */ }
-              }}
-            >
-              ← 返回「{moduleConsole.name}」模板集
-            </button>
-          )}
-          <div className={css.schemaTitle}>{templateName || templateSchema.title}</div>
-          <div className={css.headHint}>{templateSchema.intro}</div>
-        </div>
-        {templateSchema.sections.map(sec => (
-          <div key={sec.title}>
-            <div className={css.sectionTitle}>{sec.title}</div>
-            <div className={css.grid2}>
-              {sec.fields.map((f) => {
-                const wide = f.wide === true || f.type === 'textarea'
-                const value = templateValues[f.id] ?? ''
-                if (f.type === 'images' || f.type === 'video') {
-                  // V41：真实上传槽位（复用复刻控制台上传链：缩略图/删除/
-                  // 资产库；任务下发自动携带本地路径标记）。
-                  return (
-                    <div key={f.id} className={css.fieldWide}>
-                      {renderImageSlot(`tpl-${f.id}`)}
-                    </div>
-                  )
-                }
-                if (f.type === 'select') {
-                  return (
-                    <label key={f.id} className={wide ? `${css.field} ${css.fieldWide}` : css.field}>
-                      <span>{f.label}</span>
-                      <select value={value} onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))}>
-                        {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
-                      </select>
-                    </label>
-                  )
-                }
-                return (
-                  <label key={f.id} className={wide ? `${css.field} ${css.fieldWide}` : css.field}>
-                    <span>{f.label}</span>
-                    {f.type === 'textarea'
-                      ? <textarea rows={3} placeholder={f.placeholder ?? ''} value={value}
-                        onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />
-                      : <input type={f.type === 'number' ? 'number' : 'text'} placeholder={f.placeholder ?? ''} value={value}
-                        onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />}
-                  </label>
-                )
-              })}
+        {headBlock}
+        <WizardShell
+          navSeq={stepKeys}
+          navIdx={current}
+          labels={stepLabels}
+          stepLabel={`第 ${String(current + 1)} 步 · 共 ${String(stepKeys.length)} 步`}
+          onLook={(key) => {
+            const idx = stepKeys.indexOf(key)
+            if (idx >= 0 && idx <= tplMaxStep) setTplStep(idx)
+          }}
+          reached={stepKeys.slice(0, tplMaxStep + 1)}
+          classNames={{
+            shell: css.wizShell, top: css.wizTop, navGroup: css.wizNavGroup,
+            navArrow: css.wizNavArrow, navArrowOff: css.wizNavArrowOff,
+            stepLabel: css.wizStepLabel, stepDots: css.wizStepDots,
+            stepDot: css.wizStepDot, stepDotDone: css.wizStepDotDone, stepDotOn: css.wizStepDotOn,
+          }}
+        >
+          {onConfirm ? (
+            <div>
+              <div className={css.sectionTitle}>确认任务参数</div>
+              {sections.map(sec => (
+                <div key={sec.title}>
+                  <div className={css.sectionTitle}>{sec.title}</div>
+                  <div className={css.grid2}>
+                    {sec.fields.map((f) => {
+                      if (f.type === 'images' || f.type === 'video') {
+                        const n = (slots[`tpl-${f.id}`] ?? []).length
+                        return (
+                          <div key={f.id} className={css.fieldWide}>
+                            <span>{f.label}：{n > 0 ? `已上传 ${String(n)} 个` : '未上传'}</span>
+                          </div>
+                        )
+                      }
+                      const v = (templateValues[f.id] ?? '').trim()
+                      if (v === '') return null
+                      return (
+                        <div key={f.id} className={f.wide === true || f.type === 'textarea' ? css.fieldWide : css.field}>
+                          <span>{f.label}：{v}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+              <div className={css.wizActions}>
+                <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`}
+                  onClick={() => { gotoStep(current - 1) }}>
+                  ← 返回修改
+                </button>
+                <button type="button" className={`${css.wizBtn} ${css.wizBtnPrimary}`} onClick={dispatchTask}>
+                  {templateSchema.actionLabel} ↗
+                </button>
+              </div>
+              <div className={css.headHint}>任务进入左侧对话执行</div>
             </div>
-          </div>
-        ))}
-        <button type="button" className={css.paramsSummary} onClick={() => {
-          window.dispatchEvent(new CustomEvent('hl:send-template', { detail: { text: taskText } }))
-        }}>
-          <span className={css.paramsTitle}>{templateSchema.actionLabel} ↗</span>
-          <span className={css.paramsMeta}>任务进入左侧对话执行</span>
-        </button>
+          ) : (
+            <div>
+              <div className={css.sectionTitle}>{sections[current]?.title ?? ''}</div>
+              <div className={css.grid2}>
+                {(sections[current]?.fields ?? []).map(f => renderTplField(f))}
+              </div>
+              <div className={css.wizActions}>
+                {current > 0 ? (
+                  <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`}
+                    onClick={() => { gotoStep(current - 1) }}>
+                    ← 上一步
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={`${css.wizBtn} ${css.wizBtnPrimary} ${sectionFilled(current) ? '' : css.wizBtnDisabled}`}
+                  disabled={!sectionFilled(current)}
+                  onClick={() => { gotoStep(current + 1) }}
+                >
+                  {current === confirmIdx - 1 ? '下一步：确认参数 →' : '下一步 →'}
+                </button>
+              </div>
+            </div>
+          )}
+        </WizardShell>
       </div>
     )
   }
