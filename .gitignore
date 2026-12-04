@@ -55,3 +55,5 @@ packages/session/session-stats/src/*.js
 packages/session/session-stats/src/*.js.map
 packages/session/session-stats/src/*.d.ts
 packages/session/session-stats/src/*.d.ts.map
+# O276：门禁自测注入备份（运行时痕迹）
+*.hl-gate-bak

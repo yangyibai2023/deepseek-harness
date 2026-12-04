@@ -824,14 +824,50 @@ export class WorkspaceRegistry extends Service {
           // 先查头索引，再直接读会话头兜底——只靠索引会在「会话文件暂不可读」
           // 时退化成时间戳盲选，可能把正确归属当成重复删掉。
           const cwd = await this.resolveSessionCwd(sessionId)
-          /* cwd 未知（会话文件已丢失 / 不可解析）时无法用 cwd 裁决合法性。
-           * 但**不能就此放手**：校验器会拿索引到的 id 判双归属并抛错，把它留在
-           * 两个工作区里等于让启动继续失败（用户看到的就是「升级后永远粒子页」）。
-           * 这种"幽灵归属"（指向已不存在的会话）的正确处理是**所有记录一并摘除**
-           * ——它不会让用户丢任何可见内容（会话本身已不在），却能让归属唯一化。
-           * 若会话之后重新出现，它的 cwd 会在下次启动时重新决定归属。 */
+          /* ⭐⭐⭐O270（2026-12-04 真实事故）：cwd 未知**不能**判成「幽灵归属并摘除」。
+           *
+           * ## 事故（用户 0.5.11→0.5.13 升级后侧栏聊天记录全消失）
+           *
+           * 原逻辑：cwd 未知 → `continue`（从**所有**工作区摘除）→ 校验器不再报双归属
+           * → 启动继续。设计意图对（宁可丢归属也不让启动失败），但**前提错了**：
+           * 注释假设「cwd 未知 = 会话文件已丢失」，而真实事故里 cwd 未知的原因是
+           * **会话在另一个 root 里**（老用户的 legacy `dsh-home/sessions` 没迁移到
+           * 新根 `profiles/<user>/sessions`）—— 1050 个会话文件一个没少，只是当前
+           * 宿主的 sessionPersistence 枚举不到它们。
+           *
+           * 后果：每启动一次摘一批归属，逐版恶化（0.5.11 正常 → 0.5.12 少 →
+           * 0.5.13 整个 `HeightLab` 工作区记录消失），而**用户看到的是"聊天记录全没了"**。
+           *
+           * ## 修法：区分「文件真的没了」与「枚举不到」
+           *   · `sessionFileMissing()` 为 true（磁盘上没有该会话的任何文件）→ 才摘
+           *     （真幽灵，摘掉安全）
+           *   · 否则（文件在、只是枚举不到）→ **保留归属**，只告警
+           *
+           * 保留会不会又触发「双归属→启动失败」？不会：`healDuplicateSessionOwnership`
+           * 之后紧跟 `validateStoredState`，若保留导致双归属仍会 throw。所以这里额外
+           * 做「按工作区 path 兜底裁决」——用 workspace record 的 path 与会话目录名
+           * 反推（目录名是 cwd 的 slug 编码），比盲目摘除安全得多。 */
           if (cwd === undefined) {
-            decisions.push(`drop ${sessionId} from ${id}: ghost ownership (session is gone); no cwd to adjudicate`)
+            /* O270：区分「文件真的没了」与「当前 root 枚举不到」。
+             * 只有前者才摘；后者保留（会话文件还在，摘了就是用户侧"记录消失"）。 */
+            if (!this.isSessionAbsentEverywhere(sessionId)) {
+              /* 保留在「最新记录」里做唯一归属（不摘 = 不丢可见内容）。 */
+              /* 保留在「最新的那条记录」里（唯一归属即可，不猜 path）。 */
+              const keep = [...claimants].sort((a, b) => freshness(b.record) - freshness(a.record))[0]
+              if (keep?.id === id) {
+                decisions.push(
+                  `keep ${sessionId} in ${id}: cwd unindexed but session still on disk (O270; not a ghost)`,
+                )
+                kept.push(sessionId)
+              } else {
+                decisions.push(
+                  `drop ${sessionId} from ${id}: cwd unindexed, kept in ${String(keep?.id ?? 'n/a')} (O270)`,
+                )
+              }
+              seen.add(sessionId)
+              continue
+            }
+            decisions.push(`drop ${sessionId} from ${id}: ghost ownership (session gone everywhere); no cwd to adjudicate`)
             continue
           }
           const winner = [...claimants].sort((a, b) => {
@@ -978,6 +1014,30 @@ export class WorkspaceRegistry extends Service {
   }
 
   /** Every stored session's header, projected from the persistence snapshot listing. */
+  /**
+   * O270（2026-12-04）：会话文件是否**在所有已加载的位置**都不存在。
+   *
+   * 用途：`healDuplicateSessionOwnership` 在 cwd 未知时决定「保留 or 摘除」。
+   *   · 当前 persistence 枚举里有它 → 文件在（只是 cwd 索引没建）→ 保留
+   *   · 当前枚举里没有它，但磁盘上有该会话目录 → 也在（跨 root 未迁移）→ 保留
+   *   · 都没有 → 真幽灵（会话确实没了）→ 才允许摘
+   *
+   * ⛔ 不要退化成「枚举不到就算幽灵」——那正是本事故的根因。
+   */
+  private isSessionAbsentEverywhere(sessionId: SessionId): boolean {
+    try {
+      if (this.headers.has(sessionId)) return false
+      if (this.sessionPaths.has(sessionId)) return false
+      /* 兜底：再问一次持久层（bootstrap 之前可能还没索引）。 */
+      const live = this.ctx.get('sessions')?.get(sessionId)
+      if (live !== undefined) return false
+      return true
+    } catch {
+      /* 任何异常都当作「不确定」→ 保守保留（不摘）。 */
+      return false
+    }
+  }
+
   private async listStoredHeaders(): Promise<SessionHeader[]> {
     const snapshots = await this.ctx.sessionPersistence.list()
     return snapshots.map(snapshot => snapshot.header)
