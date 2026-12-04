@@ -203,6 +203,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      * 标签（ui-plugin-manager 的页面渲染本槽位；owner 为空标记）。
      */
     'plugins.page.skills': { kind: 'single'; scope: 'root'; owner: PluginsPageSkillsOwnerProps }
+    /* O286：「灵感与技能」页的灵感货架（全量模板目录），由 ui-conversation 提供。 */
+    'plugins.page.inspiration': { kind: 'single'; scope: 'root'; owner: Record<string, never> }
     /**
      * HeightLab（2026-11-08 O44）：Agent 管理整卡（ui-agent-preset 的
      * AgentPresetSection），挂进插件·技能·智能体合并页的「智能体」标签

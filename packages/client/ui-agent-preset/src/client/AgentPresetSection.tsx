@@ -207,6 +207,8 @@ export function AgentPresetSection({
 }: AgentPresetSectionProps) {
   const state = useAgentPresetSection(value => value)
   const developerTools = useDeveloperTools(enabled => enabled)
+  /* O286：内置专家折叠开关（默认收起）。 */
+  const [showBuiltInPresets, setShowBuiltInPresets] = useState(false)
   const [guide, setGuide] = useState<{
     content: NonNullable<ReturnType<typeof presetGuide>>
     page: PresetGuidePage
@@ -238,6 +240,13 @@ export function AgentPresetSection({
         {t('creatorDraft')}
       </button>
     )
+  /* ⭐O286（2026-12-04 用户拍板）：内置专家默认折叠。
+   *
+   * 产品哲学（用户原话）：「用户不需要去选专家……他所有的操作都是先经过
+   * Colin 指挥官，然后再进行下一步」。内置 6 个专家是 Colin 背后的执行域，
+   * 摊在花名册里只会制造「要从上万个专家里挑一个」的错觉。
+   * 处理=**折叠不删除**：默认收起为一行说明，点开可查看（保住「功能不少」
+   * 的体感，也留调试/查看入口）；自定义 Agent 与「创建」按钮原样保留。 */
   return <section className={css.section}>
     <h2 className={css.title}>{t('nav')}</h2>
     <p className={css.intro}>{t('sectionIntro')}</p>
@@ -247,8 +256,29 @@ export function AgentPresetSection({
         && (developerTools || !requiresCodingTools(row)))
       const entry = builtIn ? null : creatorButton
       if (rows.length === 0 && entry === null) return null
+      /* O286：内置组折叠态——收起时只渲染一行可点开的说明。 */
+      if (builtIn && !showBuiltInPresets) {
+        return <section key="builtIn-collapsed" className={css.group}>
+          <button
+            type="button"
+            className={css.groupHead}
+            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', width: '100%' }}
+            onClick={() => { setShowBuiltInPresets(true) }}
+          >
+            {t('builtInCollapsedHint')}
+          </button>
+        </section>
+      }
       return <section key={String(builtIn)} className={css.group}>
-        <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</h3>
+        <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}
+          {builtIn ? (
+            <button
+              type="button"
+              style={{ marginLeft: 8, background: 'none', border: 'none', cursor: 'pointer', font: 'inherit', color: 'inherit', opacity: 0.6, padding: 0 }}
+              onClick={() => { setShowBuiltInPresets(false) }}
+            >{t('builtInCollapse')}</button>
+          ) : null}
+        </h3>
         {rows.length === 0 ? null : <ul className={css.cards}>
           {rows.map((row) => {
             const display = presetDisplayText(row, t)

@@ -35,6 +35,7 @@ import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
 import type { EnterBehaviorRowInjected } from './settings/EnterBehaviorRow.tsx'
 import { ConversationRoot } from './skeleton/ConversationRoot.tsx'
 import { HeightLabSkillHub } from './skeleton/HeightLabSkillHub.tsx'
+import { HeightLabInspirationShelf } from './skeleton/HeightLabInspirationShelf.tsx'
 import type { ReactNode } from 'react'
 import React from 'react'
 import { ConversationContent } from './skeleton/ConversationContent.tsx'
@@ -190,6 +191,16 @@ export function apply(ctx: Context, config: Config = Config({})): void {
       embedded: true,
       onClose: () => { window.dispatchEvent(new CustomEvent('hl:close-hub')) },
     })
+  }))
+
+  /* ⭐O286（2026-12-04 用户拍板）：「灵感与技能」页的「灵感」标签——
+   * 全量模板货架（视频创作 8 模块 + 轻模板分区），与首页推荐位差异化：
+   * 首页=精选钩子，这里=完整目录。实现见 HeightLabInspirationShelf。 */
+  ctx.slots.inject('plugins.page.inspiration', () => ctx.slots.register({
+    name: 'plugins.page.inspiration',
+    locale: NS,
+  }, function HeightLabInspirationTab(): ReactNode {
+    return React.createElement(HeightLabInspirationShelf)
   }))
 
   // HeightLab（2026-10-20）：剪辑台**不再**注册成 conversation.view。

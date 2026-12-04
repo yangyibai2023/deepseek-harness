@@ -7,6 +7,8 @@ export type AgentPresetSettingsKey =
   | PresetGuideKey
   | 'builtInGroup'
   | 'customGroup'
+  | 'builtInCollapsedHint'
+  | 'builtInCollapse'
   | 'seatHint'
   | 'headerHint'
   | 'nav'
@@ -120,6 +122,8 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   displayNamePlaceholder: 'Shown in the picker; defaults to the identifier',
   inUse: 'In use',
   builtInGroup: 'Built-in',
+  builtInCollapsedHint: 'Built-in experts are orchestrated by Colin automatically — no manual selection needed (click to expand)',
+  builtInCollapse: 'Collapse',
   customGroup: 'Custom',
   noDescription: 'No description.',
   brokenBadge: 'Failed to load',
@@ -211,6 +215,9 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   displayNamePlaceholder: '选择器中显示的名字，缺省用标识符',
   inUse: '当前使用',
   builtInGroup: '内置',
+  /* O286：内置专家折叠行文案（默认收起时显示）。 */
+  builtInCollapsedHint: '内置专家由 Colin 指挥官统一调度，无需手动选择（点击展开查看）',
+  builtInCollapse: '收起',
   customGroup: '自定义',
   noDescription: '暂无描述。',
   brokenBadge: '加载失败',

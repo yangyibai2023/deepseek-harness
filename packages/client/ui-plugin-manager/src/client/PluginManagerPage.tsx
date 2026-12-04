@@ -16,7 +16,7 @@ import {
   IconChevronRightOutlineRegular, IconCloseOutlineMedium,
   IconDownloadOutlineRegular, IconInfoOutlineRegular, IconLinkOutlineMedium,
   IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSparkleMedium, IconTrashOutlineRegular,
-  IconUserOutlineMedium,
+  IconLightOutlineMedium, IconUserOutlineMedium,
   IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
   StateDot, Switch, Tag, TerminalBlock, Toast, Tooltip, useAnchoredPosition, useDismissOnOutsidePointer,
@@ -47,6 +47,7 @@ export type PluginManagerPageProps =
     | 'plugins.detail.actions' | 'plugins.detail.badge' | 'plugins.detail.section'
     | 'plugins.page.skills'
     | 'plugins.page.agents'
+    | 'plugins.page.inspiration'
     | 'settings.plugins.tab'
   >
   & InjectFace<PluginManagerFace>
@@ -1484,7 +1485,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
    * ⚠️ 与下面的 pageTab state 配合：若用户之前停在 connections 页，
    *    隐藏后会自动回落到 agents（见下）——否则会出现「无选中页签但内容是连接」的鬼态。 */
   const HIDE_CONNECTIONS_TAB: boolean = true
-  const [pageTab, setPageTab] = useState<'agents' | 'skills' | 'connections'>('agents')
+  /* ⭐O286（2026-12-04 用户拍板）：页签重组——「灵感 | 技能 | 我的 Agent」。
+   * 灵感（全量模板货架）为默认页；原「专家」改名「我的 Agent」并隐藏内置专家
+   * （折叠展示，见 ui-agent-preset AgentPresetSection）。 */
+  const [pageTab, setPageTab] = useState<'inspiration' | 'agents' | 'skills' | 'connections'>('inspiration')
   useEffect(() => { ensure() }, [ensure])
   // Installation highlights visible cards without changing the user's current page.
   const { highlight, clearHighlight } = { highlight: state.highlight, clearHighlight: props.clearHighlight }
@@ -1624,10 +1628,17 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         <button
           type="button"
           role="tab"
+          aria-selected={pageTab === 'inspiration'}
+          className={clsx(css.pageTab, pageTab === 'inspiration' && css.pageTabActive)}
+          onClick={() => { setPageTab('inspiration') }}
+        ><span className={css.pageTabIcon}><IconLightOutlineMedium size={16} /></span>灵感</button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={pageTab === 'agents'}
           className={clsx(css.pageTab, pageTab === 'agents' && css.pageTabActive)}
           onClick={() => { setPageTab('agents') }}
-        ><span className={css.pageTabIcon}><IconUserOutlineMedium size={16} /></span>专家</button>
+        ><span className={css.pageTabIcon}><IconUserOutlineMedium size={16} /></span>我的 Agent</button>
         <button
           type="button"
           role="tab"
@@ -1647,208 +1658,210 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           ><span className={css.pageTabIcon}><IconLinkOutlineMedium size={16} /></span>连接</button>
         )}
       </div>
-      {pageTab === 'connections'
-        ? (
+      {pageTab === 'inspiration'
+        ? renderSlot('plugins.page.inspiration', {})
+        : pageTab === 'connections'
+          ? (
           /* 「连接」页签（O44 用户拍板 2026-11-09 定稿）：纯 MCP 外部连接——
            * 上方=已连接的服务，下方=可连接的市场与自定义连接（dsh-mcp-client
            * 原生支持 stdio/streamable-http，配置即接）。当前阶段 MCP 客户端
            * 配置界面未建，先以空态说明；原「MCP 只读清单」保留在
            * 设置 → 插件扩展 → MCP 服务（未删除）；插件市场管理视图已挪至
            * 设置页「插件管理」入口（PluginManagementEntry），本页不再渲染。 */
-          <>
-            <div className={css.group} data-plugin-group="connections">
-              <p className={css.groupHead}>外部连接（MCP）</p>
-              <p className={css.mcpHintText}>
+            <>
+              <div className={css.group} data-plugin-group="connections">
+                <p className={css.groupHead}>外部连接（MCP）</p>
+                <p className={css.mcpHintText}>
                 外部 MCP 连接能力接入中——将支持配置账号连接外部数据库、API
                 与各类 MCP 服务（连接后其能力可直接在对话中使用），敬请期待。
-              </p>
-            </div>
-          </>
-        )        : pageTab === 'skills'
-          ? renderSlot('plugins.page.skills', {})
-          : pageTab === 'agents'
-            ? (
+                </p>
+              </div>
+            </>
+          )        : pageTab === 'skills'
+            ? renderSlot('plugins.page.skills', {})
+            : pageTab === 'agents'
+              ? (
               /* 「专家」页签：仅 Agent 管理花名册（用户拍板：子智能体等
                * 配置卡留在设置→插件扩展，此处不重复渲染）。 */
-              <>{renderSlot('plugins.page.agents', { close: () => {} })}</>
-            )
-            : (
-              <>
-                {showsMainList
-                  ? (
-                    <header className={css.pageHead} data-window-drag>
-                      <div>
-                        <h1 className={css.pageTitle}>{t('title')}</h1>
-                        <div className={css.pageIntro}>
-                          <span>{t('intro')}</span>
-                          <Tooltip label={t('infoDescription')} side="bottom" delayMs={300} maxWidth={300} portal openOnClick>
-                            <Button variant="ghost" size="sm" className={css.infoButton} aria-label={t('infoLabel')}>
-                              <IconInfoOutlineRegular size={11} aria-hidden="true" />
-                            </Button>
-                          </Tooltip>
+                <>{renderSlot('plugins.page.agents', { close: () => {} })}</>
+              )
+              : (
+                <>
+                  {showsMainList
+                    ? (
+                      <header className={css.pageHead} data-window-drag>
+                        <div>
+                          <h1 className={css.pageTitle}>{t('title')}</h1>
+                          <div className={css.pageIntro}>
+                            <span>{t('intro')}</span>
+                            <Tooltip label={t('infoDescription')} side="bottom" delayMs={300} maxWidth={300} portal openOnClick>
+                              <Button variant="ghost" size="sm" className={css.infoButton} aria-label={t('infoLabel')}>
+                                <IconInfoOutlineRegular size={11} aria-hidden="true" />
+                              </Button>
+                            </Tooltip>
+                          </div>
                         </div>
-                      </div>
-                      <div className={css.toolbar}>
-                        <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
-                          <button type="button" className={css.iconButton} aria-label={t('refresh')} aria-busy={refreshing} disabled={!loaded || refreshing} onClick={props.refresh}>
-                            <span className={css.iconWrap} aria-hidden="true">
-                              {refreshing ? <StateDot state="ongoing" size={18} /> : <IconRefreshOutlineRegular />}
-                            </span>
-                          </button>
-                        </Tooltip>
-                        {state.install.requestId === undefined
-                          ? (PLUGIN_INSTALL_UI_ENABLED
-                            ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />
-                            : null)
-                          : <Button variant="primary" size="sm" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />} disabled={!loaded} onClick={props.openInstall}>
-                            {t('installViewTask')}
-                          </Button>}
-                      </div>
-                    </header>
-                  )
-                  : null}
-                {showsMoreList ? (
-                  <header className={css.moreHead} data-window-drag>
-                    <Button size="sm" className={css.moreBack} aria-label={t('backToList')} onClick={() => { setView({ kind: 'list' }) }}>
-                      <IconChevronLeftOutlineMedium size={20} aria-hidden="true" />
-                    </Button>
-                    <h1 className={css.pageTitle}>{t('moreTitle')}</h1>
-                  </header>
-                ) : null}
-                {showsCards && state.status === 'loading' ? <ListSkeleton label={t('loading')} /> : null}
-                {showsCards && state.status === 'unavailable' ? (
-                  <p className={`${css.status} ${css.statusWithDot}`} role="status">
-                    <StateDot state="idle" />{t('unavailable')}
-                  </p>
-                ) : null}
-                {state.notice === null || noticeLine === null
-                  ? null
-                  : (
-                    <Toast
-                      key={state.notice.seq}
-                      text={noticeLine}
-                      icon={<IconWarningOutlineRegular />}
-                      holdMs={toastHoldMs(noticeLine)}
-                      onDone={props.dismissNotice}
-                    />
-                  )}
-                {!showsCards && state.status === 'error' && !refreshing
-                  ? (
-                    <div className={css.failure}>
-                      <p className={css.statusWithDot} role="alert">
-                        <StateDot state="error" />{t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')}
-                      </p>
-                      <Button variant="outline" size="sm" onClick={props.refresh}>{t('retry')}</Button>
-                    </div>
-                  )
-                  : null}
-                {loaded && openPkg !== undefined && openRow !== undefined
-                  ? (
-                    <RowDetail
-                      pkg={openPkg}
-                      row={openRow}
-                      form={formFor(openRow.rowId)}
-                      t={t}
-                      resolveText={resolveText}
-                      renderSlot={renderSlot}
-                      onBack={() => { setView({ kind: 'package', name: openPkg.name, ...openPkgInMore ? { from: 'more' } : {} }) }}
-                    />
-                  )
-                  : null}
-                {loaded && openPkg !== undefined && openRow === undefined
-                  ? (
-                    <PackageDetail
-                      pkg={openPkg}
-                      t={t}
-                      resolveText={resolveText}
-                      busy={packageBusy(openPkg)}
-                      rowBusy={row => row.entryId !== undefined && state.busy.includes(rowKey(row.entryId))}
-                      configured={ledger.bundles.has(openPkg.name)}
-                      configure={configure(openPkg)}
-                      renderSlot={renderSlot}
-                      inMore={openPkgInMore}
-                      onBack={() => { setView({ kind: openPkgInMore ? 'more' : 'list' }) }}
-                      onSetEnabled={(enabled) => { props.setEnabled(openPkg.name, enabled) }}
-                      onUninstall={() => { props.uninstall(openPkg.name) }}
-                      onUpdate={() => { props.update(openPkg.name) }}
-                      onSetRowEnabled={setRowEnabled}
-                    />
-                  )
-                  : null}
-                {loaded && openItem !== undefined
-                  ? <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={() => { setView({ kind: 'list' }) }} />
-                  : null}
-                {loaded && showsCards
-                  ? basicCards.length === 0 && official.length === 0 && mine.length === 0 && state.status !== 'error'
-                    ? <p className={css.empty}>{t('empty')}</p>
-                    : (
-                      <>
-                        {showsMoreList ? (
-                          <section className={css.group} data-plugin-scope="global" data-plugin-group="more">
-                            <ul className={css.cards}>{more.map(packageCard)}</ul>
-                          </section>
-                        ) : (
-                          <>
-                            {renderGroup('basic', t('basicTitle'), basicCards)}
-                            {renderGroup('extensions', t('extensionsTitle'), extensions.map(packageCard))}
-                            {renderGroup('bundles', t('bundlesTitle'), mine.map(packageCard))}
-                          </>
-                        )}
-                        {/* A failed package read trails the groups it left incomplete: right under the groups on a
-                  first-load failure, and after the kept cards when a refresh fails over stale data. */}
-                        {state.status === 'error' && !refreshing
-                          ? (
-                            <div className={css.failure}>
-                              <p className={css.statusWithDot} role="alert">
-                                <StateDot state="error" />{t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')}
-                              </p>
-                              <Button variant="outline" size="sm" onClick={props.refresh}>{t('retry')}</Button>
-                            </div>
-                          )
-                          : null}
-                      </>
+                        <div className={css.toolbar}>
+                          <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
+                            <button type="button" className={css.iconButton} aria-label={t('refresh')} aria-busy={refreshing} disabled={!loaded || refreshing} onClick={props.refresh}>
+                              <span className={css.iconWrap} aria-hidden="true">
+                                {refreshing ? <StateDot state="ongoing" size={18} /> : <IconRefreshOutlineRegular />}
+                              </span>
+                            </button>
+                          </Tooltip>
+                          {state.install.requestId === undefined
+                            ? (PLUGIN_INSTALL_UI_ENABLED
+                              ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />
+                              : null)
+                            : <Button variant="primary" size="sm" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />} disabled={!loaded} onClick={props.openInstall}>
+                              {t('installViewTask')}
+                            </Button>}
+                        </div>
+                      </header>
                     )
-                  : null}
-                {showsCards && activated !== undefined && !state.install.open
-                  ? renderSlot('plugins.bundle.activation', {
-                    packageName: activated.name,
-                    onDismiss: () => { setActivation(null) },
-                    onOpenDetails: () => {
-                      setActivation(null)
-                      setView({ kind: 'package', name: activated.name, ...showsMoreList ? { from: 'more' } : {} })
-                    },
-                  }, { entryKey: activated.name }) : null}
-                <InstallDialog
-                  install={state.install}
-                  t={t}
-                  onClose={props.closeInstall}
-                  onEditSpec={props.editInstallSpec}
-                  onRun={props.runInstall}
-                  onCancel={props.cancelInstall}
-                  onReconcile={props.reconcileInstall}
-                  onToggleDetails={props.toggleInstallDetails}
-                  onEnableNow={() => { setActivation(state.install.installed); props.enableInstalled() }}
-                  onApproveBuilds={props.approveBuildsAndRetry}
-                  onToggleRegistry={props.toggleRegistryOptions}
-                  onChooseRegistry={props.chooseRegistry}
-                  onChangeRegistry={props.changeRegistry}
-                  onUseGithubMirror={props.useGithubMirror}
-                />
-                {state.confirm === null
-                  ? null
-                  : (
-                    <ConfirmDialog
-                      name={packageText(
-                        state.packages.find(pkg => pkg.name === state.confirm?.packageName) ?? { name: state.confirm.packageName },
-                        resolveText,
-                      ).title}
-                      t={t}
-                      onConfirm={props.confirm}
-                      onCancel={props.cancelConfirm}
-                    />
-                  )}
-              </>
-            )}
+                    : null}
+                  {showsMoreList ? (
+                    <header className={css.moreHead} data-window-drag>
+                      <Button size="sm" className={css.moreBack} aria-label={t('backToList')} onClick={() => { setView({ kind: 'list' }) }}>
+                        <IconChevronLeftOutlineMedium size={20} aria-hidden="true" />
+                      </Button>
+                      <h1 className={css.pageTitle}>{t('moreTitle')}</h1>
+                    </header>
+                  ) : null}
+                  {showsCards && state.status === 'loading' ? <ListSkeleton label={t('loading')} /> : null}
+                  {showsCards && state.status === 'unavailable' ? (
+                    <p className={`${css.status} ${css.statusWithDot}`} role="status">
+                      <StateDot state="idle" />{t('unavailable')}
+                    </p>
+                  ) : null}
+                  {state.notice === null || noticeLine === null
+                    ? null
+                    : (
+                      <Toast
+                        key={state.notice.seq}
+                        text={noticeLine}
+                        icon={<IconWarningOutlineRegular />}
+                        holdMs={toastHoldMs(noticeLine)}
+                        onDone={props.dismissNotice}
+                      />
+                    )}
+                  {!showsCards && state.status === 'error' && !refreshing
+                    ? (
+                      <div className={css.failure}>
+                        <p className={css.statusWithDot} role="alert">
+                          <StateDot state="error" />{t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')}
+                        </p>
+                        <Button variant="outline" size="sm" onClick={props.refresh}>{t('retry')}</Button>
+                      </div>
+                    )
+                    : null}
+                  {loaded && openPkg !== undefined && openRow !== undefined
+                    ? (
+                      <RowDetail
+                        pkg={openPkg}
+                        row={openRow}
+                        form={formFor(openRow.rowId)}
+                        t={t}
+                        resolveText={resolveText}
+                        renderSlot={renderSlot}
+                        onBack={() => { setView({ kind: 'package', name: openPkg.name, ...openPkgInMore ? { from: 'more' } : {} }) }}
+                      />
+                    )
+                    : null}
+                  {loaded && openPkg !== undefined && openRow === undefined
+                    ? (
+                      <PackageDetail
+                        pkg={openPkg}
+                        t={t}
+                        resolveText={resolveText}
+                        busy={packageBusy(openPkg)}
+                        rowBusy={row => row.entryId !== undefined && state.busy.includes(rowKey(row.entryId))}
+                        configured={ledger.bundles.has(openPkg.name)}
+                        configure={configure(openPkg)}
+                        renderSlot={renderSlot}
+                        inMore={openPkgInMore}
+                        onBack={() => { setView({ kind: openPkgInMore ? 'more' : 'list' }) }}
+                        onSetEnabled={(enabled) => { props.setEnabled(openPkg.name, enabled) }}
+                        onUninstall={() => { props.uninstall(openPkg.name) }}
+                        onUpdate={() => { props.update(openPkg.name) }}
+                        onSetRowEnabled={setRowEnabled}
+                      />
+                    )
+                    : null}
+                  {loaded && openItem !== undefined
+                    ? <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={() => { setView({ kind: 'list' }) }} />
+                    : null}
+                  {loaded && showsCards
+                    ? basicCards.length === 0 && official.length === 0 && mine.length === 0 && state.status !== 'error'
+                      ? <p className={css.empty}>{t('empty')}</p>
+                      : (
+                        <>
+                          {showsMoreList ? (
+                            <section className={css.group} data-plugin-scope="global" data-plugin-group="more">
+                              <ul className={css.cards}>{more.map(packageCard)}</ul>
+                            </section>
+                          ) : (
+                            <>
+                              {renderGroup('basic', t('basicTitle'), basicCards)}
+                              {renderGroup('extensions', t('extensionsTitle'), extensions.map(packageCard))}
+                              {renderGroup('bundles', t('bundlesTitle'), mine.map(packageCard))}
+                            </>
+                          )}
+                          {/* A failed package read trails the groups it left incomplete: right under the groups on a
+                  first-load failure, and after the kept cards when a refresh fails over stale data. */}
+                          {state.status === 'error' && !refreshing
+                            ? (
+                              <div className={css.failure}>
+                                <p className={css.statusWithDot} role="alert">
+                                  <StateDot state="error" />{t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')}
+                                </p>
+                                <Button variant="outline" size="sm" onClick={props.refresh}>{t('retry')}</Button>
+                              </div>
+                            )
+                            : null}
+                        </>
+                      )
+                    : null}
+                  {showsCards && activated !== undefined && !state.install.open
+                    ? renderSlot('plugins.bundle.activation', {
+                      packageName: activated.name,
+                      onDismiss: () => { setActivation(null) },
+                      onOpenDetails: () => {
+                        setActivation(null)
+                        setView({ kind: 'package', name: activated.name, ...showsMoreList ? { from: 'more' } : {} })
+                      },
+                    }, { entryKey: activated.name }) : null}
+                  <InstallDialog
+                    install={state.install}
+                    t={t}
+                    onClose={props.closeInstall}
+                    onEditSpec={props.editInstallSpec}
+                    onRun={props.runInstall}
+                    onCancel={props.cancelInstall}
+                    onReconcile={props.reconcileInstall}
+                    onToggleDetails={props.toggleInstallDetails}
+                    onEnableNow={() => { setActivation(state.install.installed); props.enableInstalled() }}
+                    onApproveBuilds={props.approveBuildsAndRetry}
+                    onToggleRegistry={props.toggleRegistryOptions}
+                    onChooseRegistry={props.chooseRegistry}
+                    onChangeRegistry={props.changeRegistry}
+                    onUseGithubMirror={props.useGithubMirror}
+                  />
+                  {state.confirm === null
+                    ? null
+                    : (
+                      <ConfirmDialog
+                        name={packageText(
+                          state.packages.find(pkg => pkg.name === state.confirm?.packageName) ?? { name: state.confirm.packageName },
+                          resolveText,
+                        ).title}
+                        t={t}
+                        onConfirm={props.confirm}
+                        onCancel={props.cancelConfirm}
+                      />
+                    )}
+                </>
+              )}
     </section>
   )
 }

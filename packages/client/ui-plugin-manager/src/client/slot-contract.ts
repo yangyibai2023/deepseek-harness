@@ -107,6 +107,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      * 同一（接口合并要求全同）。
      */
     'plugins.page.skills': { kind: 'single'; scope: 'root'; owner: PluginsPageSkillsOwnerProps }
+    /* O286：「灵感与技能」页的灵感货架（全量模板目录），由 ui-conversation 提供。 */
+    'plugins.page.inspiration': { kind: 'single'; scope: 'root'; owner: Record<string, never> }
     /** HeightLab O44（2026-11-08）：Agent 管理整卡——合并页「智能体」标签 occupant。 */
     'plugins.page.agents': { kind: 'list'; scope: 'root'; owner: { close: () => void } }
 

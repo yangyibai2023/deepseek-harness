@@ -180,8 +180,8 @@ const ArtChat = (): ReactNode => {
   )
 }
 
-type StudioCard = { name: string; desc: string; svg: ReactNode; moduleId: string }
-const STUDIO_CARDS: StudioCard[] = [
+export type StudioCard = { name: string; desc: string; svg: ReactNode; moduleId: string }
+export const STUDIO_CARDS: StudioCard[] = [
   { name: '爆款复刻', desc: '上传对标视频，AI 拆脚本、分镜与钩子，换品换人换文案重生成', svg: <ArtFlame />, moduleId: 'replication' },
   { name: '达人带货', desc: '达人形象 + 商品图，按卖点直接生成种草带货视频', svg: <ArtBag />, moduleId: 'influencer-selling' },
   { name: '产品评测', desc: '开箱、对比、试用与参数解读的真实体验向测评', svg: <ArtSearch />, moduleId: 'product-review' },
@@ -195,7 +195,7 @@ const STUDIO_CARDS: StudioCard[] = [
 /* 模块 -> 模板目录条目 id 集（2026-11-07 八模块↔120 条目录映射调研落定，家族
  * 依据见 docs/70-PLANS；同族跨模块允许重叠——主播系同时服务带货与口播）。
  * 点击时按 id 从 VIDEO_CATALOG 取全条目（含封面/skill）传给控制台。 */
-const MODULE_TEMPLATE_IDS: Record<string, readonly string[]> = {
+export const MODULE_TEMPLATE_IDS: Record<string, readonly string[]> = {
   // 达人带货：主播系 + 服装博主/试穿系 + 安利/种草系 + 主理人系
   'influencer-selling': [
     'yj-320-adaptive-scene-host', 'yj-320-car-host', 'yj-320-host-product-showcase', 'yj-320-fashion-store-presenter',
@@ -313,7 +313,36 @@ const hubPageStyle: CSSProperties = {
  * 对标复刻 / 流量转化（带货评测短剧切片）/ 人设与知识（口播讲解访谈）。
  * 照原生 .groupHead/.groupTitle（14px/500/22px）加分组标题，与插件页的
  * 「内置插件配置/实验性插件」同一语言。 */
-const STUDIO_GROUPS: ReadonlyArray<{ title: string; modules: readonly string[] }> = [
+/* ⭐O286（2026-12-04）：模块卡开台的**单一权威实现**——视频创作页与
+ * 「灵感与技能」页的灵感货架共用（原实现内联在下方 onClick 里，两处复制
+ * 必漂移）。表面差异（关 hub / 关 panel）由调用方自己补。 */
+export function dispatchStudioModule(card: StudioCard): void {
+  if (card.moduleId === 'replication') {
+    /* 爆款复刻：专属 FY1 复刻链（既有通道，0.5.7 已修工作区解析）。 */
+    window.dispatchEvent(new CustomEvent('hl:start-replication'))
+    return
+  }
+  /* 0.5.7 模块创作台：把模块元数据 + 按映射取好的模板条目整包
+   * 传给 ui-workspace（建新会话）与右栏控制台（模板选择网格）。 */
+  const templates = (MODULE_TEMPLATE_IDS[card.moduleId] ?? [])
+    .map(id => VIDEO_CATALOG.find(item => item.id === id))
+    .filter((item): item is (typeof VIDEO_CATALOG)[number] => item !== undefined)
+    .map(item => ({
+      id: item.id, name: item.name, tagline: item.tagline,
+      cover: item.cover,
+      ...(item.coverFallback !== undefined ? { coverFallback: item.coverFallback } : {}),
+      skill: item.skill,
+    }))
+  /* O44 交互重构：模块卡点击=浏览态（右栏换网格，不切会话不关创作中心）；
+   * 点右栏模板才开创作会话。双发 open-console 与资产卡同构（O228 竞态说明）。 */
+  window.dispatchEvent(new CustomEvent('hl:open-console'))
+  window.dispatchEvent(new CustomEvent('hl:open-console'))
+  window.dispatchEvent(new CustomEvent('hl:open-module-console', {
+    detail: { moduleId: card.moduleId, name: card.name, desc: card.desc, icon: '', templates },
+  }))
+}
+
+export const STUDIO_GROUPS: ReadonlyArray<{ title: string; modules: readonly string[] }> = [
   /* O175（1130 用户拍板）：「对标复刻」模块入口退场——视频复刻改走 A 傻瓜式
    * 向导 + B 经典控制台，模板工作台 V2 表单（C）停用不删码。恢复=取消注释。
    * { title: '对标复刻', modules: ['replication'] }, */
@@ -1103,32 +1132,12 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
                         className={css.studioCard}
                         style={studioCardStyle}
                         onClick={() => {
+                          /* O286：开台逻辑收敛到 dispatchStudioModule（与灵感货架共用）；
+                           * 本页特有的收尾=复刻卡关掉 hub 覆盖层。 */
+                          dispatchStudioModule(card)
                           if (card.moduleId === 'replication') {
-                            // 爆款复刻：专属 FY1 复刻链（既有通道，0.5.7 已修工作区解析）。
-                            window.dispatchEvent(new CustomEvent('hl:start-replication'))
                             window.dispatchEvent(new CustomEvent('hl:close-hub'))
-                            return
                           }
-                          /* 0.5.7 模块创作台：把模块元数据 + 按映射取好的模板条目整包
-                   * 传给 ui-workspace（建新会话）与右栏控制台（模板选择网格）。 */
-                          const templates = (MODULE_TEMPLATE_IDS[card.moduleId] ?? [])
-                            .map(id => VIDEO_CATALOG.find(item => item.id === id))
-                            .filter((item): item is (typeof VIDEO_CATALOG)[number] => item !== undefined)
-                            .map(item => ({
-                              id: item.id, name: item.name, tagline: item.tagline,
-                              cover: item.cover,
-                              ...(item.coverFallback !== undefined ? { coverFallback: item.coverFallback } : {}),
-                              skill: item.skill,
-                            }))
-                          /* O44 交互重构：模块卡点击=浏览态（右栏换网格，
-                           * 不切会话不关创作中心）；点右栏模板才开创作会话。 */
-                          window.dispatchEvent(new CustomEvent('hl:open-console'))
-                          /* 分类卡：先开右栏再派发模块态（O228 与资产卡同构；
-                           * 详细的竞态说明见下方「更多能力」资产卡分支）。 */
-                          window.dispatchEvent(new CustomEvent('hl:open-console'))
-                          window.dispatchEvent(new CustomEvent('hl:open-module-console', {
-                            detail: { moduleId: card.moduleId, name: card.name, desc: card.desc, icon: '', templates },
-                          }))
                         }}
                       >
                         <span style={studioIconWrapStyle} aria-hidden="true">{card.svg}</span>

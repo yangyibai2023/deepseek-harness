@@ -7,8 +7,9 @@ export const INSTALL_PATH_EXAMPLE = '/Users/name/my-plugin'
 
 /** Simplified Chinese dictionary and key source of truth. */
 export const zh = {
-  panel: '专家与技能',
-  title: '专家与技能',
+  /* O286（2026-12-04 用户拍板）：页面改名——专家与技能 → 灵感与技能。 */
+  panel: '灵感与技能',
+  title: '灵感与技能',
   pageTabPlugins: '插件',
   pageTabSkills: '技能',
   pageTabMarket: '市场',
@@ -227,8 +228,8 @@ export type PluginManagerLocaleKey = keyof typeof zh
 
 /** English dictionary checked against the Chinese key set. */
 export const en = {
-  panel: 'Experts & Skills',
-  title: 'Experts & Skills',
+  panel: 'Inspiration & Skills',
+  title: 'Inspiration & Skills',
   pageTabPlugins: 'Plugins',
   pageTabSkills: 'Skills',
   pageTabMarket: 'Market',
