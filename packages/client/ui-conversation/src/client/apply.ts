@@ -32,6 +32,7 @@ import { InputHub } from './input/hub.ts'
 import { ComposerSubmissionPolicy } from './input/submission-policy.ts'
 import { queueDockEntry } from './queue/QueueDock.tsx'
 import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
+import { TplWizardModeRow } from './settings/TplWizardModeRow.tsx'
 import type { EnterBehaviorRowInjected } from './settings/EnterBehaviorRow.tsx'
 import { ConversationRoot } from './skeleton/ConversationRoot.tsx'
 import { HeightLabSkillHub } from './skeleton/HeightLabSkillHub.tsx'
@@ -180,6 +181,15 @@ export function apply(ctx: Context, config: Config = Config({})): void {
       setBusyEnter: (behavior) => { submissionPolicy.setBusyEnter(behavior) },
     }),
   }, EnterBehaviorRow))
+
+  /* ⭐O297（1205 用户拍板）：设置 → 通用「模板向导默认模式」（标准=一屏一项，
+   * 默认；高级=一屏一组）。存储=localStorage+事件，与 ConsoleBody 跨包共享。 */
+  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
+    name: 'settings.general.item',
+    id: 'tpl-wizard-mode',
+    order: 21,
+    locale: NS,
+  }, TplWizardModeRow))
 
   // HeightLab（2026-10-17）：技能中心整页挂进插件·技能合并页的「技能」标签。
   ctx.slots.inject('plugins.page.skills', () => ctx.slots.register({

@@ -217,16 +217,26 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   const [templateSchema, setTemplateSchema] = useState<TemplateSchema | null>(null)
   const [templateName, setTemplateName] = useState('')
   const [templateValues, setTemplateValues] = useState<Record<string, string>>({})
-  /* ⭐O295（2026-12-05 用户拍板「全模板傻瓜式下一步」）：模板工作台**分步向导**状态。
-   * tplStep=当前步下标（0..sections.length，最后一格=确认屏）；
-   * tplMaxStep=已到达最远步（圆点只许回看已到达步，WizardShell reached 语义）；
-   * tplClassic=切回旧「整页表单」（回滚开关，默认分步向导）。 */
+  /* ⭐O295/O297（2026-12-05 用户拍板）：模板工作台**分步向导**状态。
+   * tplStep=当前步下标；tplMaxStep=已到达最远步（圆点只许回看已到达步）；
+   * tplView 三档（⭐O297 双模式规范）：
+   *   · standard（默认）=**一屏只填一个输入**——「人是很笨的，内容多了就觉得乱」；
+   *   · advanced=一屏一节（多个输入）；
+   *   · form=旧整页表单（回滚档）。
+   * 默认值来自 设置→通用「模板向导默认模式」（localStorage hl-tpl-wizard-mode），
+   * 头部切换只影响本次，不写默认值。 */
   const [tplStep, setTplStep] = useState(0)
   const [tplMaxStep, setTplMaxStep] = useState(0)
-  const [tplClassic, setTplClassic] = useState(false)
+  const [tplView, setTplView] = useState<'standard' | 'advanced' | 'form'>(() => {
+    try { return localStorage.getItem('hl-tpl-wizard-mode') === 'advanced' ? 'advanced' : 'standard' } catch { return 'standard' }
+  })
   /* O295：换模板（schema 变化）时步序归零——不复位会把上一个模板的
-   * 步下标带到新模板（越界/错屏）。 */
-  useEffect(() => { setTplStep(0); setTplMaxStep(0) }, [templateSchema])
+   * 步下标带到新模板（越界/错屏）。O297：视图也回到设置默认值。 */
+  useEffect(() => {
+    setTplStep(0)
+    setTplMaxStep(0)
+    try { setTplView(localStorage.getItem('hl-tpl-wizard-mode') === 'advanced' ? 'advanced' : 'standard') } catch { /* 非致命 */ }
+  }, [templateSchema])
   /* 0.5.7 模块创作台（2026-11-08，用户拍板「一个功能驾驭多个模板」）：视频创作
    * 一级页模块卡进入（hl:start-module -> ui-workspace 建新会话 + 写
    * sessionStorage）后，控制台先渲染**该模块的模板选择网格**，点模板卡再进
@@ -1527,7 +1537,6 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     }
 
     const sections = templateSchema.sections
-    const confirmIdx = sections.length
     const dispatchTask = (): void => {
       window.dispatchEvent(new CustomEvent('hl:send-template', { detail: { text: taskText } }))
     }
@@ -1562,13 +1571,22 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         )}
         <div className={css.schemaTitle}>{templateName || templateSchema.title}</div>
         <div className={css.headHint}>{templateSchema.intro}</div>
-        <button type="button" className={css.moduleBack} onClick={() => { setTplClassic(v => !v) }}>
-          {tplClassic ? '→ 分步向导' : '→ 整页表单'}
-        </button>
+        {/* ⭐O297 双模式切换（右上角）：标准=一屏一项（默认）；高级=一屏一组；
+         * 整页表单=回滚档小链。切换只影响本次，默认值在 设置→通用 改。 */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button type="button" className={css.moduleBack}
+            onClick={() => { setTplView(v => (v === 'standard' ? 'advanced' : 'standard')); setTplStep(0); setTplMaxStep(0) }}>
+            {tplView === 'standard' ? '标准模式 ⇄ 高级' : '高级模式 ⇄ 标准'}
+          </button>
+          <button type="button" className={css.moduleBack}
+            onClick={() => { setTplView(v => (v === 'form' ? 'standard' : 'form')); setTplStep(0); setTplMaxStep(0) }}>
+            {tplView === 'form' ? '→ 分步向导' : '→ 整页表单'}
+          </button>
+        </div>
       </div>
     )
 
-    if (tplClassic) {
+    if (tplView === 'form') {
       return (
         <div
           className={css.console}
@@ -1591,18 +1609,40 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       )
     }
 
-    const stepKeys = [...sections.map((_, idx) => `sec-${String(idx)}`), 'confirm']
-    const stepLabels: Record<string, string> = Object.fromEntries([
-      ...sections.map((sec, idx) => [`sec-${String(idx)}`, sec.title]),
-      ['confirm', '确认开做'],
-    ])
+    /* ⭐O297 双模式步序：
+     *   · standard=每个输入一屏（flatFields），屏标题=字段名，节名做眉标；
+     *   · advanced=每节一屏（sections）。
+     * 两种模式共用同一个确认屏与同一个 dispatchTask。 */
+    const flatFields = sections.flatMap((sec, si) =>
+      sec.fields.map(f => ({ key: `fld-${String(si)}-${f.id}`, secTitle: sec.title, f })))
+    const fieldFilled = (f: TemplateField): boolean => {
+      if (f.required !== true) return true
+      if (f.type === 'images' || f.type === 'video') return (slots[`tpl-${f.id}`] ?? []).length > 0
+      if (f.type === 'select') return true
+      return (templateValues[f.id] ?? '').trim() !== ''
+    }
+    const standard = tplView === 'standard'
+    const stepKeys = standard
+      ? [...flatFields.map(x => x.key), 'confirm']
+      : [...sections.map((_, idx) => `sec-${String(idx)}`), 'confirm']
+    const stepLabels: Record<string, string> = standard
+      ? Object.fromEntries([...flatFields.map(x => [x.key, x.f.label]), ['confirm', '确认开做']])
+      : Object.fromEntries([...sections.map((sec, idx) => [`sec-${String(idx)}`, sec.title]), ['confirm', '确认开做']])
+    const confirmIdx = stepKeys.length - 1
     const current = Math.min(tplStep, confirmIdx)
     const onConfirm = current === confirmIdx
+    /* 当前步的必填闸：standard 只闸当前字段；advanced 闸当前节。 */
+    const currentFilled = onConfirm
+      ? true
+      : standard
+        ? (() => { const cur = flatFields[current]; return cur === undefined ? true : fieldFilled(cur.f) })()
+        : sectionFilled(current)
 
     return (
       <div
         className={css.console}
         data-hl-tpl-wizard="1"
+        data-hl-tpl-mode={tplView}
         onChangeCapture={() => { dirtyRef.current = true }}
         onClickCapture={() => { dirtyRef.current = true }}>
         {headBlock}
@@ -1661,6 +1701,32 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
               </div>
               <div className={css.headHint}>任务进入左侧对话执行</div>
             </div>
+          ) : standard ? (
+            <div>
+              {/* 标准模式：一屏只填一个输入（O297 用户定稿——「人是很笨的，
+               * 内容多了就觉得乱」）。节名做眉标，字段名做屏标题。 */}
+              <div className={css.headHint}>{flatFields[current]?.secTitle ?? ''}</div>
+              <div className={css.sectionTitle}>{flatFields[current]?.f.label ?? ''}</div>
+              <div className={css.grid2}>
+                {(() => { const cur = flatFields[current]; return cur === undefined ? null : renderTplField(cur.f) })()}
+              </div>
+              <div className={css.wizActions}>
+                {current > 0 ? (
+                  <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`}
+                    onClick={() => { gotoStep(current - 1) }}>
+                    ← 上一步
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={`${css.wizBtn} ${css.wizBtnPrimary} ${currentFilled ? '' : css.wizBtnDisabled}`}
+                  disabled={!currentFilled}
+                  onClick={() => { gotoStep(current + 1) }}
+                >
+                  {current === confirmIdx - 1 ? '下一步：确认参数 →' : '下一步 →'}
+                </button>
+              </div>
+            </div>
           ) : (
             <div>
               <div className={css.sectionTitle}>{sections[current]?.title ?? ''}</div>
@@ -1676,8 +1742,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
                 ) : null}
                 <button
                   type="button"
-                  className={`${css.wizBtn} ${css.wizBtnPrimary} ${sectionFilled(current) ? '' : css.wizBtnDisabled}`}
-                  disabled={!sectionFilled(current)}
+                  className={`${css.wizBtn} ${css.wizBtnPrimary} ${currentFilled ? '' : css.wizBtnDisabled}`}
+                  disabled={!currentFilled}
                   onClick={() => { gotoStep(current + 1) }}
                 >
                   {current === confirmIdx - 1 ? '下一步：确认参数 →' : '下一步 →'}
