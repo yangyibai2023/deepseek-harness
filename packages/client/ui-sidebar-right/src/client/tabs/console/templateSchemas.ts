@@ -15,6 +15,9 @@ export interface TemplateField {
   placeholder?: string
   required?: boolean
   wide?: boolean
+  /** ⭐O299b：字段提示（向导 wizSub 那一行）。缺失时回落到 placeholder，
+   *  素材类回落到类型默认文案——规范 §7，保证「不能一句提示都没有」。 */
+  hint?: string
 }
 
 export interface TemplateSection {
