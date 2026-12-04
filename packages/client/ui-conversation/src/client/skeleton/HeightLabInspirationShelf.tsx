@@ -6,28 +6,38 @@
  * ## 规格来源（app.asar 实拆，非目测）
  * 行卡组件原文：article.flex.items-start.gap-4.rounded-[10px].p-2.5
  *   + hover:bg_interaction_tertiary；图标 40×40 bordered；名称 13px/500/lh20
- *   主色；描述 12px/lh16 次要灰单行截断；右侧「使用/安装」按钮 min-h-30
+ *   主色；描述 12px/lh16 次要灰单行截断；右侧「使用」按钮 min-h-30
  *   rounded-lg。页面级：搜索框 → 分类胶囊横排 → 分区块（标题 14px）→
  *   两列行卡网格 → 区块尾「查看全部」。
  *
- * ## 图标策略（用户问「有的真实 logo，有的代码画的」）
- *   · 视频创作 8 模块：沿用既有彩色渐变 SVG（STUDIO_CARDS 自带，同一语言）；
- *   · 轻模板：无真实 logo 可用 → **代码画**——分类色渐变圆角方底 + 白色
- *     分类图形（图片=山、文案=笔、视频=播放、办公=文档、术语=书），
- *     与 MiniMax「图片生成/电脑操控」那类自绘图标同做法。
+ * ## 数据源（⭐1205 用户纠正：「不止这 8 个，按分类放上」）
+ *   · 精选 = HERO_ALL_ITEMS（首页横排那 8 个产品级入口，含 PPT 等向导卡）；
+ *   · 视频创作 = STUDIO_CARDS 8 模块（模块级开台）；
+ *   · 其余区块 = **VIDEO_CATALOG 全量 120 条按真实 category 分组**
+ *     （视频创意模板 88 / 商品详情页 13 / 电商图片创作 7 / 创意洞察 4 /
+ *      品牌与人群 3 / UGC 广告 2 / 文案与 SEO 1 / 广告投放 1）。
+ *   ⛔ 不再用 TEMPLATE_CARDS——实测它几乎全空（推荐0/文案0/图片0…），
+ *      首版货架「点文案是空白页」就是用了这个过时数据源。
  *
- * ## 行为（与 O286 完全一致，零链路改动）
- * 点行卡/「使用」= 开做：视频模块走 dispatchStudioModule（与视频创作页
- * 同一权威实现）；轻模板走首页 Dock sameOf 同序列；收尾 hl:close-panel。
+ * ## 图标策略（用户问「有的真实 logo，有的代码画的」）
+ *   · 目录条目：**封面图缩略**（item.cover，40px 圆角，onError 回落
+ *     coverFallback → 分类渐变图形）——即「真实 logo」档；
+ *   · 视频 8 模块：沿用既有彩色渐变 SVG；
+ *   · 兜底：分类色渐变方底 + 白色分类图形（代码画，与其自绘图标同做法）。
+ *
+ * ## 行为（零新链路）
+ * 目录条目与精选入口统一走 openCatalogItem（首页横排卡同一条实现，
+ * 复刻/向导/chatOnly/旧工作台四分支原样）；模块卡走 dispatchStudioModule；
+ * 收尾 hl:close-panel。
  */
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   dispatchStudioModule, STUDIO_CARDS, STUDIO_GROUPS, type StudioCard,
 } from './HeightLabHubPage.tsx'
 import {
-  sameTemplateText, TEMPLATE_CARDS, TEMPLATE_ORDER,
-  type Recommendation, type TemplateCategory,
-} from './HeightLabTemplates.ts'
+  HERO_ALL_ITEMS, openCatalogItem, resolveHeroItem, type HeroCardItem,
+} from './HeroCategoryDock.tsx'
+import { VIDEO_CATALOG } from './HeightLabVideoCatalog.ts'
 
 /** 关闭「灵感与技能」原生 panel（O217 事件，由 SidebarRoot 消费）。 */
 function closePanel(): void {
@@ -36,12 +46,14 @@ function closePanel(): void {
 
 /* ── 设计 token（MiniMax 行卡规格，色值走我们自己的主题变量）────────────── */
 
+/* ⭐布局跳变修复（1205 用户实测「点文案就跳成居中错误布局」）：根容器必须
+ * 显式 width:100% + 顶部对齐——空/短内容时父容器会把块垂直水平居中。 */
 const shelfRoot: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 16,
-  padding: '2px 2px 24px', maxWidth: 860,
+  width: '100%', maxWidth: 860, alignSelf: 'flex-start',
+  margin: 0, padding: '2px 2px 24px',
 }
 
-/* 搜索框：高 38、圆角 10、浅灰底（其搜索框形态）。 */
 const searchWrap: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 8,
   height: 38, padding: '0 12px', borderRadius: 10,
@@ -52,7 +64,6 @@ const searchInput: CSSProperties = {
   fontSize: 13, color: 'var(--dsw-alias-label-primary)',
 }
 
-/* 分类胶囊：min-h 30、px 10、圆角 8、14px；激活=灰底（其「精选」态同款）。 */
 const pillRow: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6 }
 const pill = (active: boolean): CSSProperties => ({
   minHeight: 30, padding: '0 10px', border: 'none', borderRadius: 8,
@@ -67,12 +78,10 @@ const sectionTitle: CSSProperties = {
   color: 'var(--dsw-alias-label-primary)',
 }
 
-/* 两列行卡网格（其插件页同款密度：行间紧凑、列间 16）。 */
 const grid: CSSProperties = {
   display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '2px 16px',
 }
 
-/* 行卡：flex items-start gap 16、rounded 10、p 10、hover 浅灰（其 article 原样）。 */
 const rowCard: CSSProperties = {
   display: 'flex', alignItems: 'flex-start', gap: 16, minWidth: 0,
   padding: 10, border: 'none', borderRadius: 10, background: 'transparent',
@@ -83,6 +92,9 @@ const iconBox: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'center',
   border: '0.5px solid var(--dsw-alias-stroke-primary, rgba(0,0,0,0.08))',
   overflow: 'hidden',
+}
+const coverImg: CSSProperties = {
+  width: 40, height: 40, objectFit: 'cover', display: 'block',
 }
 const nameText: CSSProperties = {
   display: 'block',
@@ -95,7 +107,6 @@ const descText: CSSProperties = {
   color: 'var(--dsw-alias-label-secondary)',
   whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
 }
-/* 「使用」按钮：min-h 30、px 10、rounded 8、灰底（其 secondary 档）。 */
 const useBtn: CSSProperties = {
   flex: '0 0 auto', alignSelf: 'center', minHeight: 30, padding: '0 10px',
   display: 'inline-flex', alignItems: 'center',
@@ -109,41 +120,52 @@ const moreBtn: CSSProperties = {
   fontSize: 13, color: 'var(--dsw-alias-label-secondary)', cursor: 'pointer',
 }
 
-/* ── 代码画的分类渐变图标（其自绘图标同做法：渐变方底 + 白色图形）───────── */
+/* ── 代码画的分类渐变图标（封面缺失时的兜底）────────────────────────────── */
 
 const CATEGORY_GRADIENT: Record<string, [string, string]> = {
-  文案: ['#A78BFA', '#7C5CE0'],
-  图片: ['#60A5FA', '#3B62E0'],
-  视频: ['#FB7185', '#E8455E'],
-  办公: ['#2DD4BF', '#0D9488'],
-  术语: ['#FBBF24', '#E8930C'],
+  视频创意模板: ['#FB7185', '#E8455E'],
+  商品详情页: ['#60A5FA', '#3B62E0'],
+  电商图片创作: ['#38BDF8', '#2563EB'],
+  创意洞察: ['#FBBF24', '#E8930C'],
+  品牌与人群: ['#A78BFA', '#7C5CE0'],
+  'UGC 广告': ['#F472B6', '#DB2777'],
+  '文案与 SEO': ['#2DD4BF', '#0D9488'],
+  广告投放: ['#FB923C', '#EA580C'],
   fallback: ['#94A3B8', '#64748B'],
 }
 
-/** 白色分类图形（17×17 线性 glyph，配渐变底）。 */
-function categoryGlyph(cat: string): ReactNode {
-  const common = { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: '#fff', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
-  switch (cat) {
-    case '文案':
-      return <svg {...common}><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-    case '图片':
-      return <svg {...common}><rect x="3" y="4" width="18" height="16" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="m4.5 18 5-5 3 3 3.5-3.5 3.5 3.5" /></svg>
-    case '视频':
-      return <svg {...common}><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m10.5 9.5 4.5 2.5-4.5 2.5Z" fill="#fff" stroke="none" /></svg>
-    case '办公':
-      return <svg {...common}><path d="M7 3h7l5 5v12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4.5A1.5 1.5 0 0 1 6.5 3Z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h6" /></svg>
-    case '术语':
-      return <svg {...common}><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21Z" /><path d="M4 18.5V5.5" /><path d="M9 8h7M9 12h5" /></svg>
-    default:
-      return <svg {...common}><circle cx="12" cy="12" r="8" /><path d="M12 8v4l2.5 2.5" /></svg>
-  }
+function categoryGlyph(): ReactNode {
+  return (
+    <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="m10.5 9.5 4.5 2.5-4.5 2.5Z" fill="#fff" stroke="none" />
+    </svg>
+  )
 }
 
-function TemplateIcon({ cat }: { cat: string }): ReactNode {
+function GradientIcon({ cat }: { cat: string }): ReactNode {
   const pair = CATEGORY_GRADIENT[cat] ?? CATEGORY_GRADIENT.fallback ?? ['#94A3B8', '#64748B']
   return (
     <span style={{ ...iconBox, border: 'none', background: `linear-gradient(135deg, ${pair[0]}, ${pair[1]})` }} aria-hidden="true">
-      {categoryGlyph(cat)}
+      {categoryGlyph()}
+    </span>
+  )
+}
+
+/** 目录条目图标：封面缩略（真实 logo 档）→ 失败回落渐变图形。 */
+function CoverIcon({ item }: { item: { cover?: string; coverFallback?: string; category?: string } }): ReactNode {
+  const [failed, setFailed] = useState(false)
+  const src = failed ? item.coverFallback : item.cover
+  if (src === undefined || src === '') return <GradientIcon cat={item.category ?? ''} />
+  return (
+    <span style={iconBox} aria-hidden="true">
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        style={coverImg}
+        onError={() => { if (!failed) setFailed(true) }}
+      />
     </span>
   )
 }
@@ -158,21 +180,14 @@ interface ShelfRow {
   onUse: () => void
 }
 
-/** 轻模板点击 = 首页 Dock「做同款」同款序列（HeightLabTemplateDock.sameOf）。 */
-function useRecommendation(item: Recommendation, tag: TemplateCategory): void {
-  window.dispatchEvent(new CustomEvent('hl:use-template', {
-    detail: {
-      agentPreset: item.agent ?? (tag === '图片'
-        ? 'image-generator'
-        : tag === '视频' ? 'video-producer' : 'content-creator'),
-      title: item.title,
-    },
-  }))
-  window.dispatchEvent(new CustomEvent('hl:send-template', {
-    detail: { text: sameTemplateText(item) },
-  }))
-  window.dispatchEvent(new CustomEvent('hl:open-console'))
-  closePanel()
+function catalogRow(item: HeroCardItem, section: string): ShelfRow {
+  return {
+    key: `${section}-${item.id}-${item.displayName ?? item.name}`,
+    name: item.displayName ?? item.name,
+    desc: item.displayTagline ?? item.tagline,
+    icon: <CoverIcon item={item} />,
+    onUse: () => { openCatalogItem(item); closePanel() },
+  }
 }
 
 function studioRow(card: StudioCard): ShelfRow {
@@ -182,16 +197,6 @@ function studioRow(card: StudioCard): ShelfRow {
     desc: card.desc,
     icon: <span style={iconBox} aria-hidden="true">{card.svg}</span>,
     onUse: () => { dispatchStudioModule(card); closePanel() },
-  }
-}
-
-function templateRow(item: Recommendation, cat: TemplateCategory): ShelfRow {
-  return {
-    key: `${cat}-${item.title}`,
-    name: item.title,
-    desc: item.desc,
-    icon: <TemplateIcon cat={cat} />,
-    onUse: () => { useRecommendation(item, cat) },
   }
 }
 
@@ -237,7 +242,11 @@ export function HeightLabInspirationShelf(): ReactNode {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string>('精选')
 
-  /* 区块数据：视频创作（含爆款复刻）+ 轻模板各分类。 */
+  /* 精选 = 首页横排 8 个产品级入口（含 PPT 等向导卡，openCatalogItem 内
+   * AGENT_READY 判定原样生效）。 */
+  const featuredRows = useMemo<ShelfRow[]>(() =>
+    HERO_ALL_ITEMS.map(entry => catalogRow(resolveHeroItem(entry), 'featured')), [])
+  /* 视频创作 = 8 模块（模块级开台）。 */
   const videoRows = useMemo<ShelfRow[]>(() => {
     const replication = STUDIO_CARDS.find(c => c.moduleId === 'replication')
     const rest = STUDIO_GROUPS.flatMap(g => g.modules)
@@ -245,18 +254,24 @@ export function HeightLabInspirationShelf(): ReactNode {
       .filter((c): c is StudioCard => c !== undefined)
     return [...(replication !== undefined ? [studioRow(replication)] : []), ...rest.map(studioRow)]
   }, [])
-  const templateSections = useMemo<Array<{ cat: TemplateCategory; rows: ShelfRow[] }>>(() =>
-    TEMPLATE_ORDER.filter(c => c !== '推荐').map(cat => ({
-      cat,
-      rows: (TEMPLATE_CARDS[cat] ?? []).map(item => templateRow(item, cat)),
-    })), [])
+  /* 目录区块 = VIDEO_CATALOG 按真实 category 分组（数量降序）。 */
+  const catalogSections = useMemo<Array<{ cat: string; rows: ShelfRow[] }>>(() => {
+    const byCat = new Map<string, HeroCardItem[]>()
+    for (const item of VIDEO_CATALOG) {
+      const list = byCat.get(item.category) ?? []
+      list.push(item)
+      byCat.set(item.category, list)
+    }
+    return [...byCat.entries()]
+      .sort((a, b) => b[1].length - a[1].length)
+      .map(([cat, items]) => ({ cat, rows: items.map(item => catalogRow(item, cat)) }))
+  }, [])
 
-  /* 搜索：跨全部区块按名称/描述过滤（其搜索框语义）。 */
   const q = query.trim().toLowerCase()
   const match = (r: ShelfRow): boolean =>
     q === '' || r.name.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q)
 
-  const pills = ['精选', '视频创作', ...templateSections.map(s => s.cat)]
+  const pills = ['精选', '视频创作', ...catalogSections.map(s => s.cat)]
 
   return (
     <div style={shelfRoot}>
@@ -283,10 +298,11 @@ export function HeightLabInspirationShelf(): ReactNode {
           >{p}</button>
         ))}
       </div>
+      {(category === '精选') && <Section title="精选" rows={featuredRows.filter(match)} />}
       {(category === '精选' || category === '视频创作') && (
         <Section title="视频创作" rows={videoRows.filter(match)} />
       )}
-      {templateSections
+      {catalogSections
         .filter(sec => category === '精选' || category === sec.cat)
         .map(sec => (
           <Section key={sec.cat} title={sec.cat} rows={sec.rows.filter(match)} />

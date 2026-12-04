@@ -722,7 +722,7 @@ const ArtDocsPpt = (): ReactNode => {
  * 右栏该组模板网格）。文档（PPT）模板等用户素材，进入后显示整理中空态。 */
 const COPY_CARDS: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; ids: readonly string[] }> = [
   { key: 'copy-baseline', name: '策略基底', desc: '品牌事实、语气与客户画像——一切文案的地基', svg: <ArtCopyStrategy />, ids: ['yj-101-brand-dna', 'yj-102-brand-voice', 'yj-103-icp-persona'] },
-  { key: 'copy-strategy', name: '创意策略', desc: 'VOC 审计、Hook 引擎、Brief 与创意研究——洞察到协议', svg: <ArtCopyCreative />, ids: ['yj-201-voc-audit', 'yj-202-hook-engine', 'yj-203-creative-brief', 'yj-204-creative-research'] },
+  { key: 'copy-strategy', name: '创意策略', desc: '用户之声审计、开场钩子引擎、创意简报与创意解码——洞察到协议', svg: <ArtCopyCreative />, ids: ['yj-201-voc-audit', 'yj-202-hook-engine', 'yj-203-creative-brief', 'yj-204-creative-research'] },
   { key: 'copy-product', name: '商品文案', desc: '商品标题、搜索词与卖点短句——直接可上架', svg: <ArtCopyProduct />, ids: ['yj-320-product-seo-support'] },
 ]
 

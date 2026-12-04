@@ -84,7 +84,7 @@ const CATEGORY_SOURCES: Record<Exclude<HeroCategory, 'all' | 'ops'>, string[]> =
  * refId 指向目录里最接近的模板——取封面（叠图装饰）与 skill（点击打开
  * 对应工作台）；PPT 暂无模板，点击走插入指令（chatOnly）。 */
 /* O134 十五轮（用户拍板）：压缩态（创作工作台打开）卡名=两字缩写+图。 */
-const HERO_ALL_ITEMS: Array<{ name: string; short: string; tagline: string; refId: string; chatOnly?: boolean }> = [
+export const HERO_ALL_ITEMS: Array<{ name: string; short: string; tagline: string; refId: string; chatOnly?: boolean }> = [
   { name: '爆款视频复刻', short: '爆款', tagline: '对标爆款，逐镜复刻', refId: 'skill-test-41-baokuan-1bi1-duibiao-fuke' },
   { name: '口播视频制作', short: '口播', tagline: '真人感口播，一键成片', refId: 'skill-test-38-jimeng-zixuan-changjing-koubo' },
   { name: '带货视频制作', short: '带货', tagline: 'UGC 带货，脚本到成片', refId: 'yj-301-original-ugc' },
@@ -102,7 +102,7 @@ type ResolvedHeroItem = typeof VIDEO_CATALOG[number] & {
   chatOnly?: boolean
 }
 
-function resolveHeroItem(entry: typeof HERO_ALL_ITEMS[number]): ResolvedHeroItem {
+export function resolveHeroItem(entry: typeof HERO_ALL_ITEMS[number]): ResolvedHeroItem {
   const ref = VIDEO_CATALOG.find(item => item.id === entry.refId)
   const base = ref ?? VIDEO_CATALOG[0]
   if (base === undefined) throw new Error('VIDEO_CATALOG is empty')
@@ -115,7 +115,147 @@ function mixedSelection(): Array<ReturnType<typeof resolveHeroItem>> {
   return HERO_ALL_ITEMS.map(resolveHeroItem)
 }
 
-type HeroCardItem = typeof VIDEO_CATALOG[number] & { displayName?: string; shortName?: string; displayTagline?: string; chatOnly?: boolean }
+export type HeroCardItem = typeof VIDEO_CATALOG[number] & {
+  displayName?: string
+  shortName?: string
+  displayTagline?: string
+  chatOnly?: boolean
+}
+
+/* ⭐O293（2026-12-05）：从组件内提升为模块级并导出——首页横排卡与
+ * 「灵感」货架行卡**共用同一条开做链路**（复刻/AGENT_READY 向导/chatOnly/旧模板
+ * 工作台四分支全部原样，行为零改动；提升原因=货架复用时闭包不可达）。 */
+export function openCatalogItem(item: HeroCardItem): void {
+  /* ⭐O175cv（1202 修正）：**chatOnly 的判定必须放在 AGENT_READY 之后**。
+   *
+   * 原实现把 `chatOnly === true` 放在函数最前面并直接 return，
+   * 而 PPT 卡正是 `chatOnly: true`（历史原因：PPT 那时没有模板）。
+   * 现在 PPT 已经有真正的向导了，若仍先走 chatOnly 分支 →
+   * **点 PPT 卡只会往输入框插一句指令，永远打不开向导**（注册形同虚设）。
+   *
+   * 修法：先查 AGENT_READY——已接入向导的卡片优先走向导；
+   * 只有「chatOnly 且没有对应 agent」的卡片才回落插入指令。 */
+  /* O172（2026-11-29 用户拍板）：中间开始页（高能实验室/输入框/八卡）保持
+   * 原样——「爆款复刻」卡点击**不建会话、不切模式**（hl:start-replication
+   * 会新建会话导致中间被切走，用户实测否决两次），只派发 hl:open-console
+   * 弹右侧傻瓜式 7 步向导（ConsoleBody 向导分支：wizardOn 且无模块/模板态），
+   * 任务走当前会话。其余七卡维持原模板工作台。
+   * ⭐判定用目录 id 含 baokuan——运行时 item.name 是目录名
+   * 「爆款1比1对标复刻」，展示名匹配永不命中（实测踩过）。 */
+  if (item.id.includes('baokuan') || item.name === '爆款视频复刻') {
+    /* ⭐⭐⭐O175bn（1202 定案）：**agent 归属是会话属性，不是全局状态**。
+     * 入口只声明「这次要开哪个 agent」，不写任何全局存储。
+     * 归属由 ConsoleBody 按**该会话的快照**判定（hlWizard→复刻 / hlPosterWizard→海报）：
+     *   · 做海报的会话永远开海报并恢复它的进度
+     *   · 做复刻的会话永远开复刻
+     *   · 已归属的会话拒绝被别的 agent 抢占（要换模板请开新会话）
+     * ⛔ 不要再往 localStorage 写 agentId —— 那是串台的根源。
+     *
+     * 以下是 O175bm 的历史记录（同一个根因的第一次错误尝试，保留供后人看）：
+     * ⭐⭐O175bm（1202 用户实测「点爆款视频复刻，右侧却是海报生成」）：
+     *
+     * **每条入口都必须显式声明自己的 agent。**
+     *
+     * 事故：复刻卡只派发 `hl:open-console`（不带 agent），而 ConsoleBody 的
+     * `onClear` 会「补读 localStorage 的 hl-agent-console」——那是**上一次**
+     * 用过的 agent（用户先试了海报 → localStorage 里是 'poster'）→
+     * 点复刻却打开了海报向导。
+     *
+     * 我上一轮加「onClear 补读 localStorage」是为了修「第一次点海报卡打开复刻」
+     * （agent 事件可能因 ConsoleBody 刚挂载而丢失）。但那个补读**必须只对
+     * 「确实指定了 agent 的入口」生效**——复刻这种老入口没有指定，就不该继承残留。
+     *
+     * 现在复刻卡也走同一条显式通道：写 'replication' + 派发 agent 事件。
+     * 这样 8 张卡的行为都由自己声明，不再互相污染。 */
+    /* ⭐⭐⭐O176k（1202 真机实测）：**复刻卡必须和其他卡一样写 sessionStorage**。
+     *
+     * 它原来只派发两个事件、**不写 `hl-pending-agent`**。
+     * 而右栏 tab 是**异步打开**的，事件常在 ConsoleBody 挂载前就派发完了 → 丢失。
+     * ConsoleBody 挂载时读 sessionStorage，读到的是**上一次点别的模板留下的残值**
+     * （实测：点复刻卡打开的是 Vlog 面板「脚本文案 / 共 5 步」）。
+     *
+     * 修法：与下面 AGENT_READY 分支完全同一条通道（写 pending + 切 mode + 派发）。
+     * ⛔ 不要再有「特殊入口少写一个凭据」的写法——8 张卡必须是同一套。 */
+    try {
+      sessionStorage.setItem('hl-pending-agent', 'replication')
+      localStorage.setItem('hl-console-mode', 'agent')
+    } catch { /* 非致命 */ }
+    window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
+    window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: 'replication' } }))
+    window.dispatchEvent(new CustomEvent('hl:open-console'))
+    return
+  }
+  /* ⭐O175az（1201）：**已接入 Agent 向导的模板**在这里登记。
+   *
+   * 与复刻同一条通道：先切 console-mode=agent（让右栏自动弹）+ 派发 agentId，
+   * 再派发 hl:open-console 触发打开。中间页不建会话、不切走（O172 用户铁律）。
+   *
+   * ⛔ 尚未接的模板**不要**加进来——它们继续走下方模板工作台（旧路径），
+   *    否则会从「表单」变成「没有对应向导」的空面板。
+   * 接入顺序建议：一个模板的向导真机验证通过后，才加一行。 */
+  /* key 用 **displayName**（HERO_ALL_ITEMS 里我们自己写的固定展示名），
+   * 不用 item.id——id 来自 VIDEO_CATALOG 的解析结果，实测与 refId 不一致
+   * （点「海报图片制作」时拿到的是 yj-401-original-main-detail 的 schema）。
+   * displayName 是 resolveHeroItem 直接赋的 `entry.name`，是唯一稳定锚点。 */
+  const AGENT_READY: Record<string, string> = {
+    海报图片制作: 'poster',   // O175az 打样
+    /* O175cn：带货视频（第 3 个模板 Agent，视频类第 2 个）。
+     * key 必须是 HERO_ALL_ITEMS 里的 name **原文**——displayName 是唯一稳定锚点，
+     * ⛔ 不用 item.id（它来自 VIDEO_CATALOG 解析结果，实测与 refId 不一致）。 */
+    带货视频制作: 'daohuo',
+    /* O175cr：口播视频（第 4 个模板）。 */
+    口播视频制作: 'koubo',
+    /* O175cs：Vlog（Vox 风格信息解说）。
+     * ⚠️O176d（1202 真机实测）：key 必须与 `HERO_ALL_ITEMS[].name` **逐字符**
+     * 相同——这里原来写的 `Vlog视频制作`（无空格），而卡片 name 是
+     * `Vlog 视频制作`（**带空格**）→ 查表落空 → 落到「旧模板工作台」分支
+     * → 点 Vlog 卡打开的是「生活微剧场」经典表单，不是 VlogWizard。 */
+    'Vlog 视频制作': 'vlog',
+    /* O175ct：电商图片（七种模式）。 */
+    电商图片制作: 'dianshang',
+    /* O175cu：小红书图文（文案是主角）。 */
+    小红书图文生成: 'xiaohongshu',
+    /* O175cv：PPT 一键生成（大纲先行确认）。 */
+    'PPT 一键生成': 'ppt',
+  }
+  const agentKey = item.displayName ?? item.name
+  const agentId = AGENT_READY[agentKey]
+  if (agentId !== undefined) {
+    /* ⭐⭐⭐O175bt（1202 真机确诊）：**只靠事件不可靠**。
+     *
+     * 实测：点海报卡后 ConsoleBody 的 agentId 仍是 'none'，说明
+     * `hl:open-agent-console` 事件在 ConsoleBody 挂载前就派发了 → 丢失。
+     * （右侧 tab 是异步打开的，事件比组件先到。）
+     *
+     * 改成**确定性双通道**：
+     *   ① sessionStorage 写「待打开 agent」（sessionStorage 跨组件可读、同标签页共享）
+     *   ② 仍派发事件（若组件已挂载则即时生效）
+     * ConsoleBody 在「挂载」和「会话变化」两个时机都会读这个标记，
+     * 读到就消费掉（删除），因此**不会串到别的会话**。
+     * ⛔ 不要用 localStorage —— 那是跨会话/跨窗口的，必然串台。 */
+    try {
+      sessionStorage.setItem('hl-pending-agent', agentId)
+      localStorage.setItem('hl-console-mode', 'agent')
+    } catch { /* 非致命 */ }
+    window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
+    window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: agentId } }))
+    window.dispatchEvent(new CustomEvent('hl:open-console'))
+    return
+  }
+  /* 没有对应向导的 chatOnly 卡片（当前为空集）：回落插入通用指令。
+   * ⚠️ 这个分支必须在 AGENT_READY 之后，否则会把已接入向导的卡片拦掉。 */
+  if (item.chatOnly === true) {
+    window.dispatchEvent(new CustomEvent('hl:insert-template-chip', {
+      detail: { label: item.displayName ?? item.name, prompt: `请帮我${item.displayName ?? item.name}：` },
+    }))
+    return
+  }
+  try {
+    sessionStorage.setItem('hl-template-console', JSON.stringify({ id: item.id, template: item.name, skill: item.skill }))
+  } catch { /* 非致命 */ }
+  window.dispatchEvent(new CustomEvent('hl:open-template-console', { detail: { id: item.id, template: item.name, skill: item.skill } }))
+}
+
 
 function itemsFor(category: HeroCategory): HeroCardItem[] {
   if (category === 'all') return mixedSelection()
@@ -240,7 +380,7 @@ export function HeroCategoryCards({ category, compact = false }: {
 
   useEffect(() => {
     const onAgentChanged = (e: Event): void => {
-      const id = (e as CustomEvent<{ agentId?: unknown }>).detail?.agentId
+      const id = (e as CustomEvent<{ agentId?: unknown }>).detail.agentId
       setActiveAgent(typeof id === 'string' ? id : '')
     }
     window.addEventListener('hl:console-agent-changed', onAgentChanged)
@@ -285,142 +425,14 @@ export function HeroCategoryCards({ category, compact = false }: {
   /** 该卡片是否为当前选中（双条件：agentId 匹配 **且** 右栏开着）。 */
   const isCardActive = (item: HeroCardItem): boolean => {
     if (activeAgent === '' || !panelOpen) return false
-    if (String(item.id ?? '').includes('baokuan') || item.name === '爆款视频复刻') {
+    if (item.id.includes('baokuan') || item.name === '爆款视频复刻') {
       return activeAgent === 'replication'
     }
-    return AGENT_BY_CARD_NAME[item.displayName ?? item.name ?? ''] === activeAgent
+    return AGENT_BY_CARD_NAME[item.displayName ?? item.name] === activeAgent
   }
 
-  const openTemplatePanel = (item: HeroCardItem): void => {
-    /* ⭐O175cv（1202 修正）：**chatOnly 的判定必须放在 AGENT_READY 之后**。
-     *
-     * 原实现把 `chatOnly === true` 放在函数最前面并直接 return，
-     * 而 PPT 卡正是 `chatOnly: true`（历史原因：PPT 那时没有模板）。
-     * 现在 PPT 已经有真正的向导了，若仍先走 chatOnly 分支 →
-     * **点 PPT 卡只会往输入框插一句指令，永远打不开向导**（注册形同虚设）。
-     *
-     * 修法：先查 AGENT_READY——已接入向导的卡片优先走向导；
-     * 只有「chatOnly 且没有对应 agent」的卡片才回落插入指令。 */
-    /* O172（2026-11-29 用户拍板）：中间开始页（高能实验室/输入框/八卡）保持
-     * 原样——「爆款复刻」卡点击**不建会话、不切模式**（hl:start-replication
-     * 会新建会话导致中间被切走，用户实测否决两次），只派发 hl:open-console
-     * 弹右侧傻瓜式 7 步向导（ConsoleBody 向导分支：wizardOn 且无模块/模板态），
-     * 任务走当前会话。其余七卡维持原模板工作台。
-     * ⭐判定用目录 id 含 baokuan——运行时 item.name 是目录名
-     * 「爆款1比1对标复刻」，展示名匹配永不命中（实测踩过）。 */
-    if (String(item.id ?? '').includes('baokuan') || item.name === '爆款视频复刻') {
-      /* ⭐⭐⭐O175bn（1202 定案）：**agent 归属是会话属性，不是全局状态**。
-       * 入口只声明「这次要开哪个 agent」，不写任何全局存储。
-       * 归属由 ConsoleBody 按**该会话的快照**判定（hlWizard→复刻 / hlPosterWizard→海报）：
-       *   · 做海报的会话永远开海报并恢复它的进度
-       *   · 做复刻的会话永远开复刻
-       *   · 已归属的会话拒绝被别的 agent 抢占（要换模板请开新会话）
-       * ⛔ 不要再往 localStorage 写 agentId —— 那是串台的根源。
-       *
-       * 以下是 O175bm 的历史记录（同一个根因的第一次错误尝试，保留供后人看）：
-       * ⭐⭐O175bm（1202 用户实测「点爆款视频复刻，右侧却是海报生成」）：
-       *
-       * **每条入口都必须显式声明自己的 agent。**
-       *
-       * 事故：复刻卡只派发 `hl:open-console`（不带 agent），而 ConsoleBody 的
-       * `onClear` 会「补读 localStorage 的 hl-agent-console」——那是**上一次**
-       * 用过的 agent（用户先试了海报 → localStorage 里是 'poster'）→
-       * 点复刻却打开了海报向导。
-       *
-       * 我上一轮加「onClear 补读 localStorage」是为了修「第一次点海报卡打开复刻」
-       * （agent 事件可能因 ConsoleBody 刚挂载而丢失）。但那个补读**必须只对
-       * 「确实指定了 agent 的入口」生效**——复刻这种老入口没有指定，就不该继承残留。
-       *
-       * 现在复刻卡也走同一条显式通道：写 'replication' + 派发 agent 事件。
-       * 这样 8 张卡的行为都由自己声明，不再互相污染。 */
-      /* ⭐⭐⭐O176k（1202 真机实测）：**复刻卡必须和其他卡一样写 sessionStorage**。
-       *
-       * 它原来只派发两个事件、**不写 `hl-pending-agent`**。
-       * 而右栏 tab 是**异步打开**的，事件常在 ConsoleBody 挂载前就派发完了 → 丢失。
-       * ConsoleBody 挂载时读 sessionStorage，读到的是**上一次点别的模板留下的残值**
-       * （实测：点复刻卡打开的是 Vlog 面板「脚本文案 / 共 5 步」）。
-       *
-       * 修法：与下面 AGENT_READY 分支完全同一条通道（写 pending + 切 mode + 派发）。
-       * ⛔ 不要再有「特殊入口少写一个凭据」的写法——8 张卡必须是同一套。 */
-      try {
-        sessionStorage.setItem('hl-pending-agent', 'replication')
-        localStorage.setItem('hl-console-mode', 'agent')
-      } catch { /* 非致命 */ }
-      window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
-      window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: 'replication' } }))
-      window.dispatchEvent(new CustomEvent('hl:open-console'))
-      return
-    }
-    /* ⭐O175az（1201）：**已接入 Agent 向导的模板**在这里登记。
-     *
-     * 与复刻同一条通道：先切 console-mode=agent（让右栏自动弹）+ 派发 agentId，
-     * 再派发 hl:open-console 触发打开。中间页不建会话、不切走（O172 用户铁律）。
-     *
-     * ⛔ 尚未接的模板**不要**加进来——它们继续走下方模板工作台（旧路径），
-     *    否则会从「表单」变成「没有对应向导」的空面板。
-     * 接入顺序建议：一个模板的向导真机验证通过后，才加一行。 */
-    /* key 用 **displayName**（HERO_ALL_ITEMS 里我们自己写的固定展示名），
-     * 不用 item.id——id 来自 VIDEO_CATALOG 的解析结果，实测与 refId 不一致
-     * （点「海报图片制作」时拿到的是 yj-401-original-main-detail 的 schema）。
-     * displayName 是 resolveHeroItem 直接赋的 `entry.name`，是唯一稳定锚点。 */
-    const AGENT_READY: Record<string, string> = {
-      海报图片制作: 'poster',   // O175az 打样
-      /* O175cn：带货视频（第 3 个模板 Agent，视频类第 2 个）。
-       * key 必须是 HERO_ALL_ITEMS 里的 name **原文**——displayName 是唯一稳定锚点，
-       * ⛔ 不用 item.id（它来自 VIDEO_CATALOG 解析结果，实测与 refId 不一致）。 */
-      带货视频制作: 'daohuo',
-      /* O175cr：口播视频（第 4 个模板）。 */
-      口播视频制作: 'koubo',
-      /* O175cs：Vlog（Vox 风格信息解说）。
-       * ⚠️O176d（1202 真机实测）：key 必须与 `HERO_ALL_ITEMS[].name` **逐字符**
-       * 相同——这里原来写的 `Vlog视频制作`（无空格），而卡片 name 是
-       * `Vlog 视频制作`（**带空格**）→ 查表落空 → 落到「旧模板工作台」分支
-       * → 点 Vlog 卡打开的是「生活微剧场」经典表单，不是 VlogWizard。 */
-      'Vlog 视频制作': 'vlog',
-      /* O175ct：电商图片（七种模式）。 */
-      电商图片制作: 'dianshang',
-      /* O175cu：小红书图文（文案是主角）。 */
-      小红书图文生成: 'xiaohongshu',
-      /* O175cv：PPT 一键生成（大纲先行确认）。 */
-      'PPT 一键生成': 'ppt',
-    }
-    const agentKey = item.displayName ?? item.name ?? ''
-    const agentId = AGENT_READY[agentKey]
-    if (agentId !== undefined) {
-      /* ⭐⭐⭐O175bt（1202 真机确诊）：**只靠事件不可靠**。
-       *
-       * 实测：点海报卡后 ConsoleBody 的 agentId 仍是 'none'，说明
-       * `hl:open-agent-console` 事件在 ConsoleBody 挂载前就派发了 → 丢失。
-       * （右侧 tab 是异步打开的，事件比组件先到。）
-       *
-       * 改成**确定性双通道**：
-       *   ① sessionStorage 写「待打开 agent」（sessionStorage 跨组件可读、同标签页共享）
-       *   ② 仍派发事件（若组件已挂载则即时生效）
-       * ConsoleBody 在「挂载」和「会话变化」两个时机都会读这个标记，
-       * 读到就消费掉（删除），因此**不会串到别的会话**。
-       * ⛔ 不要用 localStorage —— 那是跨会话/跨窗口的，必然串台。 */
-      try {
-        sessionStorage.setItem('hl-pending-agent', agentId)
-        localStorage.setItem('hl-console-mode', 'agent')
-      } catch { /* 非致命 */ }
-      window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
-      window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: agentId } }))
-      window.dispatchEvent(new CustomEvent('hl:open-console'))
-      return
-    }
-    /* 没有对应向导的 chatOnly 卡片（当前为空集）：回落插入通用指令。
-     * ⚠️ 这个分支必须在 AGENT_READY 之后，否则会把已接入向导的卡片拦掉。 */
-    if (item.chatOnly === true) {
-      window.dispatchEvent(new CustomEvent('hl:insert-template-chip', {
-        detail: { label: item.displayName ?? item.name, prompt: `请帮我${item.displayName ?? item.name}：` },
-      }))
-      return
-    }
-    try {
-      sessionStorage.setItem('hl-template-console', JSON.stringify({ id: item.id, template: item.name, skill: item.skill }))
-    } catch { /* 非致命 */ }
-    window.dispatchEvent(new CustomEvent('hl:open-template-console', { detail: { id: item.id, template: item.name, skill: item.skill } }))
-  }
+  /* O293：实现已提升到模块级 openCatalogItem（与灵感货架共用），此处仅别名。 */
+  const openTemplatePanel = openCatalogItem
 
   if (category === 'ops') {
     return (
