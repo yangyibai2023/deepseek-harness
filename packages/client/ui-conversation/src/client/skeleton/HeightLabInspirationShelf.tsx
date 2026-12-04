@@ -10,14 +10,15 @@
  *   rounded-lg。页面级：搜索框 → 分类胶囊横排 → 分区块（标题 14px）→
  *   两列行卡网格 → 区块尾「查看全部」。
  *
- * ## 数据源（⭐1205 用户纠正：「不止这 8 个，按分类放上」）
+ * ## 数据源（⭐1205 用户拍板 A 方案：按场景归组）
  *   · 精选 = HERO_ALL_ITEMS（首页横排那 8 个产品级入口，含 PPT 等向导卡）；
- *   · 视频创作 = STUDIO_CARDS 8 模块（模块级开台）；
- *   · 其余区块 = **VIDEO_CATALOG 全量 120 条按真实 category 分组**
- *     （视频创意模板 88 / 商品详情页 13 / 电商图片创作 7 / 创意洞察 4 /
- *      品牌与人群 3 / UGC 广告 2 / 文案与 SEO 1 / 广告投放 1）。
- *   ⛔ 不再用 TEMPLATE_CARDS——实测它几乎全空（推荐0/文案0/图片0…），
- *      首版货架「点文案是空白页」就是用了这个过时数据源。
+ *   · 7 个场景区块 = STUDIO_GROUPS 模块（达人带货/产品评测/直播切片/IP 口播/
+ *     知识讲解/情景短剧/访谈视频），每块行 = MODULE_TEMPLATE_IDS 映射到
+ *     VIDEO_CATALOG 的具体模板（点行直接开做该模板，不再二次进网格选）；
+ *   · 更多玩法 = 未被任何模块引用的目录条目（41 条）。
+ *   ⛔ 弃用两层并列（模块入口 + 「视频创意模板」88 条大杂烩）——用户实测
+ *      「分不清视频创作和视频创意模板的区别」；场景=胶囊、玩法=行，一层说清。
+ *   ⛔ 也不用 TEMPLATE_CARDS（实测几乎全空的过时数据源）。
  *
  * ## 图标策略（用户问「有的真实 logo，有的代码画的」）
  *   · 目录条目：**封面图缩略**（item.cover，40px 圆角，onError 回落
@@ -32,7 +33,7 @@
  */
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import {
-  dispatchStudioModule, STUDIO_CARDS, STUDIO_GROUPS, type StudioCard,
+  MODULE_TEMPLATE_IDS, STUDIO_CARDS, STUDIO_GROUPS,
 } from './HeightLabHubPage.tsx'
 import {
   HERO_ALL_ITEMS, openCatalogItem, resolveHeroItem, type HeroCardItem,
@@ -190,16 +191,6 @@ function catalogRow(item: HeroCardItem, section: string): ShelfRow {
   }
 }
 
-function studioRow(card: StudioCard): ShelfRow {
-  return {
-    key: `studio-${card.moduleId}`,
-    name: card.name,
-    desc: card.desc,
-    icon: <span style={iconBox} aria-hidden="true">{card.svg}</span>,
-    onUse: () => { dispatchStudioModule(card); closePanel() },
-  }
-}
-
 /** 每个区块默认展示行数（2 列 × 5 行），超出折叠为「查看全部」。 */
 const PREVIEW_COUNT = 10
 
@@ -246,32 +237,34 @@ export function HeightLabInspirationShelf(): ReactNode {
    * AGENT_READY 判定原样生效）。 */
   const featuredRows = useMemo<ShelfRow[]>(() =>
     HERO_ALL_ITEMS.map(entry => catalogRow(resolveHeroItem(entry), 'featured')), [])
-  /* 视频创作 = 8 模块（模块级开台）。 */
-  const videoRows = useMemo<ShelfRow[]>(() => {
-    const replication = STUDIO_CARDS.find(c => c.moduleId === 'replication')
-    const rest = STUDIO_GROUPS.flatMap(g => g.modules)
-      .map(id => STUDIO_CARDS.find(c => c.moduleId === id))
-      .filter((c): c is StudioCard => c !== undefined)
-    return [...(replication !== undefined ? [studioRow(replication)] : []), ...rest.map(studioRow)]
+
+  /* ⭐A 方案：场景区块 = 模块 → 其映射的具体模板行（点行直接开做该模板）。
+   * 模块顺序沿用 STUDIO_GROUPS（流量转化 → 人设与知识）。 */
+  const moduleSections = useMemo<Array<{ id: string; name: string; rows: ShelfRow[] }>>(() => {
+    const byId = new Map(VIDEO_CATALOG.map(item => [item.id, item]))
+    return STUDIO_GROUPS.flatMap(g => g.modules).map((moduleId) => {
+      const card = STUDIO_CARDS.find(c => c.moduleId === moduleId)
+      const rows = (MODULE_TEMPLATE_IDS[moduleId] ?? [])
+        .map(id => byId.get(id))
+        .filter((item): item is HeroCardItem => item !== undefined)
+        .map(item => catalogRow(item, moduleId))
+      return { id: moduleId, name: card?.name ?? moduleId, rows }
+    }).filter(sec => sec.rows.length > 0)
   }, [])
-  /* 目录区块 = VIDEO_CATALOG 按真实 category 分组（数量降序）。 */
-  const catalogSections = useMemo<Array<{ cat: string; rows: ShelfRow[] }>>(() => {
-    const byCat = new Map<string, HeroCardItem[]>()
-    for (const item of VIDEO_CATALOG) {
-      const list = byCat.get(item.category) ?? []
-      list.push(item)
-      byCat.set(item.category, list)
-    }
-    return [...byCat.entries()]
-      .sort((a, b) => b[1].length - a[1].length)
-      .map(([cat, items]) => ({ cat, rows: items.map(item => catalogRow(item, cat)) }))
+
+  /* 更多玩法 = 未被任何模块引用的目录条目（41 条）。 */
+  const moreRows = useMemo<ShelfRow[]>(() => {
+    const assigned = new Set<string>(Object.values(MODULE_TEMPLATE_IDS).flat())
+    return VIDEO_CATALOG
+      .filter(item => !assigned.has(item.id))
+      .map(item => catalogRow(item, 'more'))
   }, [])
 
   const q = query.trim().toLowerCase()
   const match = (r: ShelfRow): boolean =>
     q === '' || r.name.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q)
 
-  const pills = ['精选', '视频创作', ...catalogSections.map(s => s.cat)]
+  const pills = ['精选', ...moduleSections.map(s => s.name), ...(moreRows.length > 0 ? ['更多玩法'] : [])]
 
   return (
     <div style={shelfRoot}>
@@ -298,15 +291,15 @@ export function HeightLabInspirationShelf(): ReactNode {
           >{p}</button>
         ))}
       </div>
-      {(category === '精选') && <Section title="精选" rows={featuredRows.filter(match)} />}
-      {(category === '精选' || category === '视频创作') && (
-        <Section title="视频创作" rows={videoRows.filter(match)} />
-      )}
-      {catalogSections
-        .filter(sec => category === '精选' || category === sec.cat)
+      {category === '精选' && <Section title="精选" rows={featuredRows.filter(match)} />}
+      {moduleSections
+        .filter(sec => category === '精选' || category === sec.name)
         .map(sec => (
-          <Section key={sec.cat} title={sec.cat} rows={sec.rows.filter(match)} />
+          <Section key={sec.id} title={sec.name} rows={sec.rows.filter(match)} />
         ))}
+      {(category === '精选' || category === '更多玩法') && (
+        <Section title="更多玩法" rows={moreRows.filter(match)} />
+      )}
     </div>
   )
 }
