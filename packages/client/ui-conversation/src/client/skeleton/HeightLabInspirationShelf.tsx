@@ -10,15 +10,16 @@
  *   rounded-lg。页面级：搜索框 → 分类胶囊横排 → 分区块（标题 14px）→
  *   两列行卡网格 → 区块尾「查看全部」。
  *
- * ## 数据源（⭐1205 用户拍板 A 方案：按场景归组）
- *   · 精选 = HERO_ALL_ITEMS（首页横排那 8 个产品级入口，含 PPT 等向导卡）；
- *   · 7 个场景区块 = STUDIO_GROUPS 模块（达人带货/产品评测/直播切片/IP 口播/
- *     知识讲解/情景短剧/访谈视频），每块行 = MODULE_TEMPLATE_IDS 映射到
- *     VIDEO_CATALOG 的具体模板（点行直接开做该模板，不再二次进网格选）；
- *   · 更多玩法 = 未被任何模块引用的目录条目（41 条）。
- *   ⛔ 弃用两层并列（模块入口 + 「视频创意模板」88 条大杂烩）——用户实测
- *      「分不清视频创作和视频创意模板的区别」；场景=胶囊、玩法=行，一层说清。
- *   ⛔ 也不用 TEMPLATE_CARDS（实测几乎全空的过时数据源）。
+ * ## 数据源（⭐1205 用户定稿：内容类型分页 + 页内分节，零重复）
+ *   胶囊 = 精选 | 视频玩法 | 图片与详情 | 文案与洞察 | 品牌与投放。
+ *   · 精选页只放 HERO_ALL_ITEMS 8 个产品级入口（不再铺开全集——用户实测
+ *     「第一页有全部内容+分页又拆开=严格重复」）；
+ *   · 视频玩法页内按 7 个场景分节（MODULE_TEMPLATE_IDS 映射，**只收视频类
+ *     条目**）+「更多视频」节（未被场景引用的视频类）；
+ *   · 图片与详情 / 文案与洞察 / 品牌与投放 页内按原目录分类分节。
+ *   每条模板只有一个家：视频类按场景（或更多视频），非视频类按类型节——
+ *   模块映射里的非视频条目（如知识讲解引用的详情页图解）只出现在其类型页。
+ *   ⛔ 不用 TEMPLATE_CARDS（实测几乎全空的过时数据源）。
  *
  * ## 图标策略（用户问「有的真实 logo，有的代码画的」）
  *   · 目录条目：**封面图缩略**（item.cover，40px 圆角，onError 回落
@@ -233,38 +234,48 @@ export function HeightLabInspirationShelf(): ReactNode {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string>('精选')
 
-  /* 精选 = 首页横排 8 个产品级入口（含 PPT 等向导卡，openCatalogItem 内
-   * AGENT_READY 判定原样生效）。 */
+  /* 精选页 = 只放 8 个产品级入口（⭐1205 用户：第一页不许铺开全集）。 */
   const featuredRows = useMemo<ShelfRow[]>(() =>
     HERO_ALL_ITEMS.map(entry => catalogRow(resolveHeroItem(entry), 'featured')), [])
 
-  /* ⭐A 方案：场景区块 = 模块 → 其映射的具体模板行（点行直接开做该模板）。
-   * 模块顺序沿用 STUDIO_GROUPS（流量转化 → 人设与知识）。 */
-  const moduleSections = useMemo<Array<{ id: string; name: string; rows: ShelfRow[] }>>(() => {
+  /* 视频类判据：场景节只收视频条目，非视频条目归各自类型页（零重复）。 */
+  const VIDEO_CATS = useMemo(() => new Set(['视频创意模板', 'UGC 广告']), [])
+
+  /* 视频玩法页：7 个场景节（模块映射∩视频类）+ 更多视频节。 */
+  const videoSections = useMemo<Array<{ key: string; title: string; rows: ShelfRow[] }>>(() => {
     const byId = new Map(VIDEO_CATALOG.map(item => [item.id, item]))
-    return STUDIO_GROUPS.flatMap(g => g.modules).map((moduleId) => {
+    const scenes = STUDIO_GROUPS.flatMap(g => g.modules).map((moduleId) => {
       const card = STUDIO_CARDS.find(c => c.moduleId === moduleId)
       const rows = (MODULE_TEMPLATE_IDS[moduleId] ?? [])
         .map(id => byId.get(id))
-        .filter((item): item is HeroCardItem => item !== undefined)
+        .filter((item): item is HeroCardItem => item !== undefined && VIDEO_CATS.has(item.category))
         .map(item => catalogRow(item, moduleId))
-      return { id: moduleId, name: card?.name ?? moduleId, rows }
+      return { key: moduleId, title: card?.name ?? moduleId, rows }
     }).filter(sec => sec.rows.length > 0)
-  }, [])
-
-  /* 更多玩法 = 未被任何模块引用的目录条目（41 条）。 */
-  const moreRows = useMemo<ShelfRow[]>(() => {
     const assigned = new Set<string>(Object.values(MODULE_TEMPLATE_IDS).flat())
-    return VIDEO_CATALOG
-      .filter(item => !assigned.has(item.id))
-      .map(item => catalogRow(item, 'more'))
+    const more = VIDEO_CATALOG
+      .filter(item => VIDEO_CATS.has(item.category) && !assigned.has(item.id))
+      .map(item => catalogRow(item, 'more-video'))
+    return [...scenes, { key: 'more-video', title: '更多视频', rows: more }]
+      .filter(sec => sec.rows.length > 0)
+  }, [VIDEO_CATS])
+
+  /* 非视频类型页：页内按原目录分类分节。 */
+  const typePages = useMemo<Array<{ pill: string; sections: Array<{ title: string; rows: ShelfRow[] }> }>>(() => {
+    const rowsOf = (cat: string): ShelfRow[] =>
+      VIDEO_CATALOG.filter(item => item.category === cat).map(item => catalogRow(item, cat))
+    return [
+      { pill: '图片与详情', sections: ['商品详情页', '电商图片创作'].map(t => ({ title: t, rows: rowsOf(t) })) },
+      { pill: '文案与洞察', sections: ['文案与 SEO', '创意洞察'].map(t => ({ title: t, rows: rowsOf(t) })) },
+      { pill: '品牌与投放', sections: ['品牌与人群', '广告投放'].map(t => ({ title: t, rows: rowsOf(t) })) },
+    ].map(page => ({ ...page, sections: page.sections.filter(sec => sec.rows.length > 0) }))
   }, [])
 
   const q = query.trim().toLowerCase()
   const match = (r: ShelfRow): boolean =>
     q === '' || r.name.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q)
 
-  const pills = ['精选', ...moduleSections.map(s => s.name), ...(moreRows.length > 0 ? ['更多玩法'] : [])]
+  const pills = ['精选', '视频玩法', ...typePages.map(p => p.pill)]
 
   return (
     <div style={shelfRoot}>
@@ -292,14 +303,14 @@ export function HeightLabInspirationShelf(): ReactNode {
         ))}
       </div>
       {category === '精选' && <Section title="精选" rows={featuredRows.filter(match)} />}
-      {moduleSections
-        .filter(sec => category === '精选' || category === sec.name)
-        .map(sec => (
-          <Section key={sec.id} title={sec.name} rows={sec.rows.filter(match)} />
-        ))}
-      {(category === '精选' || category === '更多玩法') && (
-        <Section title="更多玩法" rows={moreRows.filter(match)} />
-      )}
+      {category === '视频玩法' && videoSections.map(sec => (
+        <Section key={sec.key} title={sec.title} rows={sec.rows.filter(match)} />
+      ))}
+      {typePages
+        .filter(page => category === page.pill)
+        .map(page => page.sections.map(sec => (
+          <Section key={`${page.pill}-${sec.title}`} title={sec.title} rows={sec.rows.filter(match)} />
+        )))}
     </div>
   )
 }
