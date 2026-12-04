@@ -4720,6 +4720,20 @@ if (typeof window !== 'undefined') {
    * 用一个全局事件让面板自己发（面板组件挂载后才能读到 detail），
    * 避免模块级监听拿不到 React state。 */
   window.addEventListener('hl:open-ops-publish', (() => {
+    /* ⭐⭐⭐O284（2026-12-04 用户实测「点完成并去发布，没有任何反应，页面就关了」）：
+     *
+     * 原实现只转发 `hl:ops-open-publish-tab` —— 而它的监听者**只活在已挂载的
+     * 运营面板组件里**。用户在创作向导（聊天页右栏）点按钮时面板根本没挂载：
+     *   事件发了 → 没人听 → 向导把自己关了 → 用户看到「页面关了，什么都没发生」。
+     *
+     * 修法（复用 SidebarRoot 的 pending-hub 模式，双层投递）：
+     *   ① 写 `__hlPendingOpsTab='publish'`：面板**挂载后**自己消费并落到发布 tab；
+     *   ② 派发 `hl:open-hub {page:'ops'}`：真正**打开运营面板**
+     *      （ConversationRoot 已挂载则直接切；未挂载走 __hlPendingHub 挂载后消费）；
+     *   ③ 保留原 `hl:ops-open-publish-tab`：面板**已挂载**时的即时切换路径。 */
+    ;(window as unknown as { __hlPendingOpsTab?: string | null }).__hlPendingOpsTab = 'publish'
+    ;(window as unknown as { __hlPendingHub?: string | null }).__hlPendingHub = 'ops'
+    window.dispatchEvent(new CustomEvent('hl:open-hub', { detail: { page: 'ops' } }))
     window.dispatchEvent(new CustomEvent('hl:ops-open-publish-tab'))
   }) as EventListener)
 
@@ -4785,6 +4799,13 @@ export function HeightLabOpsPage() {
   const [states, setStates] = useState<Record<string, PlatformState>>({})
   /* ⭐O176：收到 cover 屏的交接事件 → 自动切到「发布」页（载荷由组件自己读 sessionStorage）。 */
   useEffect(() => {
+    /* O284：挂载时消费「待落发布 tab」标记（向导点「完成并去发布」时面板
+     * 尚未挂载的场景——事件早于挂载，只有这条挂载消费路径能接到）。 */
+    const w = window as unknown as { __hlPendingOpsTab?: string | null }
+    if (w.__hlPendingOpsTab === 'publish') {
+      w.__hlPendingOpsTab = null
+      setTab('publish')
+    }
     const onOpenPublish = (): void => setTab('publish')
     window.addEventListener('hl:ops-open-publish-tab', onOpenPublish as EventListener)
     return () => window.removeEventListener('hl:ops-open-publish-tab', onOpenPublish as EventListener)
