@@ -232,7 +232,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   copyIntro: '整个预设会在本机复制一份。标识符将成为目录名，事后无法更改；其余内容之后直接在预设自己的文件里编辑。',
   create: '创建',
   creating: '正在创建…',
-  creatorDraft: '创建自定义 Agent',
+  creatorDraft: '创建自定义智能体',
   creatorChip: '创造 Agent',
   customModelHint: '自定义模型仅支持「通用 AI 助手」。',
   creatorChipEnter: '开启创造模式：用对话起草自定义 Agent',

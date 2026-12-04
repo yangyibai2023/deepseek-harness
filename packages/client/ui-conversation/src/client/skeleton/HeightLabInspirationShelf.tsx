@@ -260,14 +260,18 @@ export function HeightLabInspirationShelf(): ReactNode {
       .filter(sec => sec.rows.length > 0)
   }, [VIDEO_CATS])
 
-  /* 非视频类型页：页内按原目录分类分节。 */
+  /* 非视频类型页：页内按原目录分类分节。
+   * ⭐1205 用户定稿业务顺序：文案 → 图片（电商图在前）→ 视频 → 品牌投放 →
+   * 发布复盘 → 出海扩张；后两页暂无模板先空着（用户：「没有模板的先空着」）。 */
   const typePages = useMemo<Array<{ pill: string; sections: Array<{ title: string; rows: ShelfRow[] }> }>>(() => {
     const rowsOf = (cat: string): ShelfRow[] =>
       VIDEO_CATALOG.filter(item => item.category === cat).map(item => catalogRow(item, cat))
     return [
-      { pill: '图片与详情', sections: ['商品详情页', '电商图片创作'].map(t => ({ title: t, rows: rowsOf(t) })) },
       { pill: '文案与洞察', sections: ['文案与 SEO', '创意洞察'].map(t => ({ title: t, rows: rowsOf(t) })) },
+      { pill: '图片与详情', sections: ['电商图片创作', '商品详情页'].map(t => ({ title: t, rows: rowsOf(t) })) },
       { pill: '品牌与投放', sections: ['品牌与人群', '广告投放'].map(t => ({ title: t, rows: rowsOf(t) })) },
+      { pill: '发布与复盘', sections: [] },
+      { pill: '出海与扩张', sections: [] },
     ].map(page => ({ ...page, sections: page.sections.filter(sec => sec.rows.length > 0) }))
   }, [])
 
@@ -275,7 +279,13 @@ export function HeightLabInspirationShelf(): ReactNode {
   const match = (r: ShelfRow): boolean =>
     q === '' || r.name.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q)
 
-  const pills = ['精选', '视频玩法', ...typePages.map(p => p.pill)]
+  /* 业务顺序（1205 用户定稿）：文案 → 图片 → 视频 → 品牌 → 发布 → 出海。 */
+  const pills = [
+    '精选',
+    ...typePages.filter(p => p.pill === '文案与洞察' || p.pill === '图片与详情').map(p => p.pill),
+    '视频与创意',
+    ...typePages.filter(p => p.pill !== '文案与洞察' && p.pill !== '图片与详情').map(p => p.pill),
+  ]
 
   return (
     <div style={shelfRoot}>
@@ -303,12 +313,16 @@ export function HeightLabInspirationShelf(): ReactNode {
         ))}
       </div>
       {category === '精选' && <Section title="精选" rows={featuredRows.filter(match)} />}
-      {category === '视频玩法' && videoSections.map(sec => (
+      {category === '视频与创意' && videoSections.map(sec => (
         <Section key={sec.key} title={sec.title} rows={sec.rows.filter(match)} />
       ))}
       {typePages
         .filter(page => category === page.pill)
-        .map(page => page.sections.map(sec => (
+        .map(page => page.sections.length === 0 ? (
+          <div key={page.pill} style={{ fontSize: 13, color: 'var(--dsw-alias-label-tertiary, rgba(0,0,0,0.4))', padding: '8px 2px' }}>
+            内容筹备中
+          </div>
+        ) : page.sections.map(sec => (
           <Section key={`${page.pill}-${sec.title}`} title={sec.title} rows={sec.rows.filter(match)} />
         )))}
     </div>

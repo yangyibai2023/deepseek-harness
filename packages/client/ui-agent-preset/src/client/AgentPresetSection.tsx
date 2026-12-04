@@ -249,7 +249,6 @@ export function AgentPresetSection({
    * 的体感，也留调试/查看入口）；自定义 Agent 与「创建」按钮原样保留。 */
   return <section className={css.section}>
     <h2 className={css.title}>{t('nav')}</h2>
-    <p className={css.intro}>{t('sectionIntro')}</p>
     {state.error === null ? null : <p className={css.error} role="alert">{state.error}</p>}
     {([true, false] as const).map((builtIn) => {
       const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn
@@ -258,14 +257,16 @@ export function AgentPresetSection({
       if (rows.length === 0 && entry === null) return null
       /* O286：内置组折叠态——收起时只渲染一行可点开的说明。 */
       if (builtIn && !showBuiltInPresets) {
+        /* ⭐O296（1205 用户：「不要加那么多注释文字，太乱了」）：折叠行只留
+         * 短签「内置（N）▸」——展开入口保留（折叠不删除原则不变），长说明删除。 */
         return <section key="builtIn-collapsed" className={css.group}>
           <button
             type="button"
             className={css.groupHead}
-            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', width: '100%' }}
+            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}
             onClick={() => { setShowBuiltInPresets(true) }}
           >
-            {t('builtInCollapsedHint')}
+            {`${t('builtInGroup')}（${String(rows.length)}）▸`}
           </button>
         </section>
       }

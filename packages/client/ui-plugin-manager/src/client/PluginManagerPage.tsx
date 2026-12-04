@@ -1635,17 +1635,17 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         <button
           type="button"
           role="tab"
-          aria-selected={pageTab === 'agents'}
-          className={clsx(css.pageTab, pageTab === 'agents' && css.pageTabActive)}
-          onClick={() => { setPageTab('agents') }}
-        ><span className={css.pageTabIcon}><IconUserOutlineMedium size={16} /></span>我的 Agent</button>
-        <button
-          type="button"
-          role="tab"
           aria-selected={pageTab === 'skills'}
           className={clsx(css.pageTab, pageTab === 'skills' && css.pageTabActive)}
           onClick={() => { setPageTab('skills') }}
         ><span className={css.pageTabIcon}><IconSparkleMedium size={16} /></span>{t('pageTabSkills')}</button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={pageTab === 'agents'}
+          className={clsx(css.pageTab, pageTab === 'agents' && css.pageTabActive)}
+          onClick={() => { setPageTab('agents') }}
+        ><span className={css.pageTabIcon}><IconUserOutlineMedium size={16} /></span>智能体</button>
         {/* O214（1203 用户：「连接暂时隐藏先不要删除，到时候还会开启」）：
          * 保留整段按钮代码，仅由 HIDE_CONNECTIONS_TAB 控制渲染。 */}
         {!HIDE_CONNECTIONS_TAB && (
@@ -1672,8 +1672,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
               <div className={css.group} data-plugin-group="connections">
                 <p className={css.groupHead}>外部连接（MCP）</p>
                 <p className={css.mcpHintText}>
-                外部 MCP 连接能力接入中——将支持配置账号连接外部数据库、API
-                与各类 MCP 服务（连接后其能力可直接在对话中使用），敬请期待。
+                  外部 MCP 连接能力接入中——将支持配置账号连接外部数据库、API
+                  与各类 MCP 服务（连接后其能力可直接在对话中使用），敬请期待。
                 </p>
               </div>
             </>
