@@ -317,7 +317,29 @@ export function apply(ctx: ClientContext): void {
       mode === 'replication' || mode === 'module' || mode === 'agent'
 
     let expandLoopRunning = false
-    const openConsoleRetrying = (expand: boolean): void => {
+    /* ⭐⭐⭐O285（2026-12-04 用户实测「点资产空间/更多能力，右栏自动弹出复刻进度，
+     * 时有时无」）——**自动恢复路径的展开重试循环必须复查页面作用域**。
+     *
+     * ## 事故链（宿主日志 + 代码双实证）
+     *   ① 用户回到「用过模板的会话」→ session-switched → 探针命中快照
+     *      （此刻 hlHub='0'，O188 守卫合法放行）→ openConsoleRetrying(true)
+     *   ② 本函数的重试循环随后在 **3.6 秒**（12×300ms）内持续尝试展开
+     *   ③ 用户在这几秒内点开 hub 页（资产空间/更多能力）→ onOpen 发
+     *      collapse-rightbar 把栏收起 → **循环的下一拍又把它顶开**
+     *   ④ 用户看到「打开资产空间，右栏自动弹出复刻向导」；是否命中取决于
+     *      点击是否落在重试窗口内 → 时有时无（用户实测交替出现）。
+     *   日志铁证：probe-hit-open 与 probe-hit-skip-hub 在相邻周期交替出现。
+     *
+     * ## 修法（带白名单，不误伤合法入口）
+     * O188 注释明确警告过：⛔ 不能在总出口无差别加 hub 守卫——
+     * 「更多能力」页的声音/形象卡片（hl:open-module-console）、模板卡
+     * （hl:open-template-console）、做同款（hl:start-replication）都是
+     * **用户在该页上的主动点击**，右栏弹出正是预期响应。
+     * 所以守卫按调用来源区分：
+     *   · 自动恢复（探针 probe-hit-open）→ 默认受守卫：循环每拍复查
+     *     dataset.hlHub==='1' 即停止，不把栏顶到 hub 页上；
+     *   · 用户主动点击（overHub: true）→ 放行，保持 O44/O175 系行为。 */
+    const openConsoleRetrying = (expand: boolean, opts?: { overHub?: boolean }): void => {
       if (expand && expandLoopRunning) return
       // V40 修复：展开判定改 DOM 实测——isExpanded() 状态可能与 DOM 脱同步
       //（实测列宽 0 但状态=已展开 → 展开被跳过，面板挂在 0 宽列上位移出屏，
@@ -338,6 +360,12 @@ export function apply(ctx: ClientContext): void {
         expandLoopRunning = true
         const tryExpand = (): void => {
           expandAttempt += 1
+          /* O285：自动恢复来源的循环，每拍复查是否已切到 hub 页。 */
+          if (opts?.overHub !== true) {
+            try {
+              if (document.body.dataset.hlHub === '1') { expandLoopRunning = false; return }
+            } catch { /* 非致命 */ }
+          }
           try { if (colWidth() < 300) controller.toggleExpanded() } catch { /* 静默重试 */ }
           if (colWidth() < 300 && expandAttempt < 12) window.setTimeout(tryExpand, 300)
           else expandLoopRunning = false
@@ -498,7 +526,7 @@ export function apply(ctx: ClientContext): void {
        * guide tab，原实现只 toggleExpanded 不开创作台 tab → 用户看到的是右栏
        * 打开但内容是默认页而非复刻工作台。改走 openConsoleRetrying(true)：
        * 幂等开 tab + DOM 实测展开重试（V40 同款），与新建路径行为一致。 */
-      window.setTimeout(() => { openConsoleRetrying(true) }, 600)
+      window.setTimeout(() => { openConsoleRetrying(true, { overHub: true }) }, 600)
     }
     // HeightLab V29：会话切换事件。V31g：切到「非复刻会话」时同步清理复刻
     // 上下文（0.2.1 适配：按切入会话 closeIn）。
@@ -861,11 +889,11 @@ export function apply(ctx: ClientContext): void {
     const onOpenConsole = (): void => { openConsoleRetrying(false) }
     // HeightLab V40：模板工作台——首页模板卡点击（hl:open-template-console）
     // 打开创作控制台 tab；ConsoleBody 按 detail.skill 的 schema 渲染模板面板。
-    const onOpenTemplateConsole = (): void => { openConsoleRetrying(true) }
+    const onOpenTemplateConsole = (): void => { openConsoleRetrying(true, { overHub: true }) }
     /* O44（2026-11-08 模块开台保障）：模块/图片/文案点击 → 复用预热空白会话
      * 时 store-create 与探针均不可靠（seed 早于 mode 写入失效；新会话服务端
      * 无状态必 probe-miss）——本监听是**不依赖探针**的确定性开台入口。 */
-    const onOpenModuleConsole = (): void => { openConsoleRetrying(true) }
+    const onOpenModuleConsole = (): void => { openConsoleRetrying(true, { overHub: true }) }
     const onModeCleared = (event: Event): void => {
       if ((event as CustomEvent<{ mode?: unknown }>).detail?.mode === '') onCloseConsole()
     }
