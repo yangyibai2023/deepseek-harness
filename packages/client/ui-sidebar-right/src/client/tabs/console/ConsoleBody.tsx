@@ -1518,12 +1518,9 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       `- 官方 skill 全文：~/.heightlab/yunj-skills/${templateSchema.skill}/SKILL.md——必须先读取该文件并严格按其工作流与产出规范执行；本任务参数与其冲突时以 skill 为准。`,
     ].join('\n')
 
-    /* ⭐⭐O298（1205 用户令「UI 规范包括无边框、间距和页面的整洁度，要完全
-     * 按照爆款视频复刻那个来」）：字段控件全部换**复刻向导同款 wiz 类**
-     * （wizFieldBlock/wizFieldLabel/wizLinkInput——PosterWizard 同款结构），
-     * 弃用旧表单的 css.field 带边框小字样式。控件与外壳分离：
-     * renderTplControl=纯控件（标准模式屏标题已当 label 用）；
-     * renderTplField=块+label+控件（高级模式列表用）。 */
+    /* ⭐⭐O298/O299：控件与外壳分离（renderTplControl=纯控件；renderTplField=
+     * 块+label+控件，高级模式用）。O299 起控件用 MiniMax 规格 twz 类
+     * （44px 高 / radius 12 / 14px 字号 / 灰底无边框），见 console.module.css。 */
     const renderTplControl = (f: TemplateField): ReactNode => {
       const value = templateValues[f.id] ?? ''
       if (f.type === 'images' || f.type === 'video') {
@@ -1532,7 +1529,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       }
       if (f.type === 'select') {
         return (
-          <select className={css.wizLinkInput} value={value}
+          <select className={css.twzInput} value={value}
             onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))}>
             {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -1540,12 +1537,12 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       }
       if (f.type === 'textarea') {
         return (
-          <textarea className={css.wizLinkInput} rows={3} placeholder={f.placeholder ?? ''} value={value}
+          <textarea className={css.twzTextarea} rows={3} placeholder={f.placeholder ?? ''} value={value}
             onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />
         )
       }
       return (
-        <input className={css.wizLinkInput} type={f.type === 'number' ? 'number' : 'text'}
+        <input className={css.twzInput} type={f.type === 'number' ? 'number' : 'text'}
           placeholder={f.placeholder ?? ''} value={value}
           onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />
       )
@@ -1599,28 +1596,29 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       return (templateValues[f.id] ?? '').trim() !== ''
     }
 
+    /* ⭐⭐O299（1205 用户令「足够简洁，不要有什么解释，也不要所有东西挤在一起；
+     * 按 MiniMax 的 UI 规范来」）：顶栏只剩一行——返回箭头（仅模块态）+
+     * 模板名（小字弱化）+ 模式切换（小字弱化）。介绍文案（schema.intro）、
+     * 大标题、「第 N 步 · 共 M 步」文字、圆点导航在标准模式全部下线。 */
     const headBlock = (
-      <div className={css.head}>
+      <div className={css.twzTop}>
         {moduleConsole !== null && (
-          <button type="button" className={css.moduleBack}
+          <button type="button" className={css.twzBack} aria-label="返回模板集"
             onClick={() => {
               setTemplateSchema(null)
               try { sessionStorage.removeItem('hl-template-console') } catch { /* 非致命 */ }
             }}
           >
-            ← 返回「{moduleConsole.name}」模板集
+            <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m14 6-6 6 6 6" />
+            </svg>
           </button>
         )}
-        <div className={css.schemaTitle}>{templateName || templateSchema.title}</div>
-        <div className={css.headHint}>{templateSchema.intro}</div>
-        {/* ⭐O297/O298 双模式切换（右上角）：标准=一屏一项（默认）；高级=一屏一组。
-         * 整页表单档已按用户令下线（O298）。切换只影响本次，默认值在 设置→通用 改。 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button type="button" className={css.moduleBack}
-            onClick={() => { setTplView(v => (v === 'standard' ? 'advanced' : 'standard')); setTplStep(0); setTplMaxStep(0) }}>
-            {tplView === 'standard' ? '标准模式 ⇄ 高级' : '高级模式 ⇄ 标准'}
-          </button>
-        </div>
+        <div className={css.twzName}>{templateName || templateSchema.title}</div>
+        <button type="button" className={css.twzMode}
+          onClick={() => { setTplView(v => (v === 'standard' ? 'advanced' : 'standard')); setTplStep(0); setTplMaxStep(0) }}>
+          {tplView === 'standard' ? '高级模式' : '标准模式'}
+        </button>
       </div>
     )
 
@@ -1641,6 +1639,49 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         ? (() => { const cur = flatFields[current]; return cur === undefined ? true : fieldFilled(cur.f) })()
         : sectionFilled(current)
 
+    /* ⭐O299 确认屏（两种模式共用）：极简汇总——节名小字弱化、行=标签+值，
+     * 无解释文案、无边框。 */
+    const confirmScreen = (
+      <div>
+        <div className={css.twzQ}>确认任务参数</div>
+        {sections.map(sec => (
+          <div key={sec.title} className={css.twzSumSec}>
+            <div className={css.twzSumSecTitle}>{sec.title}</div>
+            {sec.fields.map((f) => {
+              if (f.type === 'images' || f.type === 'video') {
+                const n = (slots[`tpl-${f.id}`] ?? []).length
+                return (
+                  <div key={f.id} className={css.twzSumRow}>
+                    <span className={css.twzSumLabel}>{f.label}</span>
+                    <span className={css.twzSumValue}>{n > 0 ? `已上传 ${String(n)} 个` : '未上传'}</span>
+                  </div>
+                )
+              }
+              const v = (templateValues[f.id] ?? '').trim()
+              if (v === '') return null
+              return (
+                <div key={f.id} className={css.twzSumRow}>
+                  <span className={css.twzSumLabel}>{f.label}</span>
+                  <span className={css.twzSumValue}>{v}</span>
+                </div>
+              )
+            })}
+          </div>
+        ))}
+        <div className={css.twzFoot}>
+          <button type="button" className={`${css.twzBtn} ${css.twzBtnGhost}`}
+            onClick={() => { gotoStep(current - 1) }}>
+            上一步
+          </button>
+          <button type="button" className={`${css.twzBtn} ${css.twzBtnPrimary}`} onClick={dispatchTask}>
+            {templateSchema.actionLabel}
+          </button>
+        </div>
+      </div>
+    )
+
+    const progressPct = confirmIdx === 0 ? 100 : Math.round((current / confirmIdx) * 100)
+
     return (
       <div
         className={css.console}
@@ -1649,113 +1690,83 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         onChangeCapture={() => { dirtyRef.current = true }}
         onClickCapture={() => { dirtyRef.current = true }}>
         {headBlock}
-        <WizardShell
-          navSeq={stepKeys}
-          navIdx={current}
-          labels={stepLabels}
-          stepLabel={`第 ${String(current + 1)} 步 · 共 ${String(stepKeys.length)} 步`}
-          onLook={(key) => {
-            const idx = stepKeys.indexOf(key)
-            if (idx >= 0 && idx <= tplMaxStep) setTplStep(idx)
-          }}
-          reached={stepKeys.slice(0, tplMaxStep + 1)}
-          classNames={{
-            shell: css.wizShell, top: css.wizTop, navGroup: css.wizNavGroup,
-            navArrow: css.wizNavArrow, navArrowOff: css.wizNavArrowOff,
-            stepLabel: css.wizStepLabel, stepDots: css.wizStepDots,
-            stepDot: css.wizStepDot, stepDotDone: css.wizStepDotDone, stepDotOn: css.wizStepDotOn,
-          }}
-        >
-          {onConfirm ? (
-            <div>
-              <div className={css.wizTitle}>确认任务参数</div>
-              {sections.map(sec => (
-                <div key={sec.title}>
-                  <div className={css.wizFieldLabel}>{sec.title}</div>
-                  <div className={css.grid2}>
-                    {sec.fields.map((f) => {
-                      if (f.type === 'images' || f.type === 'video') {
-                        const n = (slots[`tpl-${f.id}`] ?? []).length
-                        return (
-                          <div key={f.id} className={css.fieldWide}>
-                            <span>{f.label}：{n > 0 ? `已上传 ${String(n)} 个` : '未上传'}</span>
-                          </div>
-                        )
-                      }
-                      const v = (templateValues[f.id] ?? '').trim()
-                      if (v === '') return null
-                      return (
-                        <div key={f.id} className={f.wide === true || f.type === 'textarea' ? css.fieldWide : css.field}>
-                          <span>{f.label}：{v}</span>
-                        </div>
-                      )
-                    })}
-                  </div>
+        {standard ? (
+          <div>
+            <div className={css.twzProgress} aria-hidden="true">
+              <div className={css.twzProgressFill} style={{ width: `${String(progressPct)}%` }} />
+            </div>
+            {onConfirm ? confirmScreen : (
+              <div className={css.twzBody}>
+                <div className={css.twzQ}>{flatFields[current]?.f.label ?? ''}</div>
+                <div>
+                  {(() => { const cur = flatFields[current]; return cur === undefined ? null : renderTplControl(cur.f) })()}
                 </div>
-              ))}
-              <div className={css.wizActions}>
-                <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`}
-                  onClick={() => { gotoStep(current - 1) }}>
-                  ← 返回修改
-                </button>
-                <button type="button" className={`${css.wizBtn} ${css.wizBtnPrimary}`} onClick={dispatchTask}>
-                  {templateSchema.actionLabel} ↗
-                </button>
-              </div>
-              <div className={css.headHint}>任务进入左侧对话执行</div>
-            </div>
-          ) : standard ? (
-            <div>
-              {/* 标准模式：一屏只填一个输入（O297 用户定稿）。O298：标题/间距
-               * 全套 wiz 类（wizSub 眉标 + wizTitle 屏标题 + 纯控件），与复刻
-               * 向导逐类对齐。 */}
-              <div className={css.wizSub}>{flatFields[current]?.secTitle ?? ''}</div>
-              <div className={css.wizTitle}>{flatFields[current]?.f.label ?? ''}</div>
-              <div>
-                {(() => { const cur = flatFields[current]; return cur === undefined ? null : renderTplControl(cur.f) })()}
-              </div>
-              <div className={css.wizActions}>
-                {current > 0 ? (
-                  <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`}
-                    onClick={() => { gotoStep(current - 1) }}>
-                    ← 上一步
+                <div className={css.twzFoot}>
+                  {current > 0 ? (
+                    <button type="button" className={`${css.twzBtn} ${css.twzBtnGhost}`}
+                      onClick={() => { gotoStep(current - 1) }}>
+                      上一步
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={`${css.twzBtn} ${css.twzBtnPrimary} ${currentFilled ? '' : css.twzBtnDisabled}`}
+                    disabled={!currentFilled}
+                    onClick={() => { gotoStep(current + 1) }}
+                  >
+                    下一步
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  className={`${css.wizBtn} ${css.wizBtnPrimary} ${currentFilled ? '' : css.wizBtnDisabled}`}
-                  disabled={!currentFilled}
-                  onClick={() => { gotoStep(current + 1) }}
-                >
-                  {current === confirmIdx - 1 ? '下一步：确认参数 →' : '下一步 →'}
-                </button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <div>
-              <div className={css.wizTitle}>{sections[current]?.title ?? ''}</div>
-              <div>
-                {(sections[current]?.fields ?? []).map(f => renderTplField(f))}
-              </div>
-              <div className={css.wizActions}>
-                {current > 0 ? (
-                  <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`}
-                    onClick={() => { gotoStep(current - 1) }}>
-                    ← 上一步
+            )}
+          </div>
+        ) : (
+          <WizardShell
+            navSeq={stepKeys}
+            navIdx={current}
+            labels={stepLabels}
+            stepLabel={`第 ${String(current + 1)} 步 · 共 ${String(stepKeys.length)} 步`}
+            onLook={(key) => {
+              const idx = stepKeys.indexOf(key)
+              if (idx >= 0 && idx <= tplMaxStep) setTplStep(idx)
+            }}
+            reached={stepKeys.slice(0, tplMaxStep + 1)}
+            classNames={{
+              shell: css.wizShell, top: css.wizTop, navGroup: css.wizNavGroup,
+              navArrow: css.wizNavArrow, navArrowOff: css.wizNavArrowOff,
+              stepLabel: css.wizStepLabel, stepDots: css.wizStepDots,
+              stepDot: css.wizStepDot, stepDotDone: css.wizStepDotDone, stepDotOn: css.wizStepDotOn,
+            }}
+          >
+            {onConfirm ? confirmScreen : (
+              <div className={css.twzBody}>
+                <div className={css.twzQ}>{sections[current]?.title ?? ''}</div>
+                <div>
+                  {(sections[current]?.fields ?? []).map(f => renderTplField(f))}
+                </div>
+                <div className={css.twzFoot}>
+                  {current > 0 ? (
+                    <button
+                      type="button"
+                      className={`${css.twzBtn} ${css.twzBtnGhost}`}
+                      onClick={() => { gotoStep(current - 1) }}
+                    >
+                      上一步
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={`${css.twzBtn} ${css.twzBtnPrimary} ${currentFilled ? '' : css.twzBtnDisabled}`}
+                    disabled={!currentFilled}
+                    onClick={() => { gotoStep(current + 1) }}
+                  >
+                    下一步
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  className={`${css.wizBtn} ${css.wizBtnPrimary} ${currentFilled ? '' : css.wizBtnDisabled}`}
-                  disabled={!currentFilled}
-                  onClick={() => { gotoStep(current + 1) }}
-                >
-                  {current === confirmIdx - 1 ? '下一步：确认参数 →' : '下一步 →'}
-                </button>
+                </div>
               </div>
-            </div>
-          )}
-        </WizardShell>
+            )}
+          </WizardShell>
+        )}
       </div>
     )
   }
