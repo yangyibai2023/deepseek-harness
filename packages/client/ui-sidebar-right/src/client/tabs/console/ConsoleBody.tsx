@@ -222,12 +222,12 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * tplView 三档（⭐O297 双模式规范）：
    *   · standard（默认）=**一屏只填一个输入**——「人是很笨的，内容多了就觉得乱」；
    *   · advanced=一屏一节（多个输入）；
-   *   · form=旧整页表单（回滚档）。
    * 默认值来自 设置→通用「模板向导默认模式」（localStorage hl-tpl-wizard-mode），
    * 头部切换只影响本次，不写默认值。 */
   const [tplStep, setTplStep] = useState(0)
   const [tplMaxStep, setTplMaxStep] = useState(0)
-  const [tplView, setTplView] = useState<'standard' | 'advanced' | 'form'>(() => {
+  /* ⭐O298（1205 用户令）：整页表单档**下线**——只留 standard/advanced 两档。 */
+  const [tplView, setTplView] = useState<'standard' | 'advanced'>(() => {
     try { return localStorage.getItem('hl-tpl-wizard-mode') === 'advanced' ? 'advanced' : 'standard' } catch { return 'standard' }
   })
   /* O295：换模板（schema 变化）时步序归零——不复位会把上一个模板的
@@ -237,6 +237,21 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     setTplMaxStep(0)
     try { setTplView(localStorage.getItem('hl-tpl-wizard-mode') === 'advanced' ? 'advanced' : 'standard') } catch { /* 非致命 */ }
   }, [templateSchema])
+
+  /* ⭐⭐⭐O298（2026-12-05 用户实测「选的是车内主播，tab 却叫爆款视频复刻，
+   * 中间还高亮复刻卡」）：**通用模板工作台的身份通道**。
+   *
+   * 复用 O206/O235 的双通道模式（storage 供后挂载者补读 + 事件供实时同步）：
+   *   · sessionStorage['hl-console-template'] = 当前通用模板名（'' = 未打开）
+   *   · 事件 'hl:console-template-changed'
+   * 消费方：① ConsoleTitle（tab 名=模板名，优先级 模块态>模板>agent）
+   *        ② HeroCategoryDock（打开通用模板时 8 卡一律不高亮——
+   *           修复「agentId 残留 replication → 复刻卡误亮」）。 */
+  useEffect(() => {
+    const name = templateSchema !== null ? (templateName !== '' ? templateName : templateSchema.title) : ''
+    try { sessionStorage.setItem('hl-console-template', name) } catch { /* 非致命 */ }
+    window.dispatchEvent(new CustomEvent('hl:console-template-changed', { detail: { name } }))
+  }, [templateSchema, templateName])
   /* 0.5.7 模块创作台（2026-11-08，用户拍板「一个功能驾驭多个模板」）：视频创作
    * 一级页模块卡进入（hl:start-module -> ui-workspace 建新会话 + 写
    * sessionStorage）后，控制台先渲染**该模块的模板选择网格**，点模板卡再进
@@ -1478,7 +1493,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * 模板工作台升级为**分步向导**——schema 的每个 section 天然就是一步
    * （一页一件事），末尾加「确认开做」屏；派发链路与旧整页表单**逐字同源**
    * （同一份 taskText + hl:send-template，零新链路）。
-   * 旧整页表单保留为「整页表单」切换档（回滚开关，同 O172 向导⇄经典互切惯例）。
+   * ⭐O298：整页表单档已下线（用户令），只留标准/高级。
    *
    * 遵守 template-agent skill 的既有原则：
    *   · 原则 2 显式选项：select 逐项列出，必填未填禁下一步；
@@ -1503,36 +1518,52 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       `- 官方 skill 全文：~/.heightlab/yunj-skills/${templateSchema.skill}/SKILL.md——必须先读取该文件并严格按其工作流与产出规范执行；本任务参数与其冲突时以 skill 为准。`,
     ].join('\n')
 
-    const renderTplField = (f: TemplateField): ReactNode => {
-      const wide = f.wide === true || f.type === 'textarea'
+    /* ⭐⭐O298（1205 用户令「UI 规范包括无边框、间距和页面的整洁度，要完全
+     * 按照爆款视频复刻那个来」）：字段控件全部换**复刻向导同款 wiz 类**
+     * （wizFieldBlock/wizFieldLabel/wizLinkInput——PosterWizard 同款结构），
+     * 弃用旧表单的 css.field 带边框小字样式。控件与外壳分离：
+     * renderTplControl=纯控件（标准模式屏标题已当 label 用）；
+     * renderTplField=块+label+控件（高级模式列表用）。 */
+    const renderTplControl = (f: TemplateField): ReactNode => {
       const value = templateValues[f.id] ?? ''
       if (f.type === 'images' || f.type === 'video') {
         // V41：真实上传槽位（复用复刻控制台上传链：缩略图/删除/资产库）。
-        return (
-          <div key={f.id} className={css.fieldWide}>
-            {renderImageSlot(`tpl-${f.id}`)}
-          </div>
-        )
+        return renderImageSlot(`tpl-${f.id}`)
       }
       if (f.type === 'select') {
         return (
-          <label key={f.id} className={wide ? `${css.field} ${css.fieldWide}` : css.field}>
-            <span>{f.label}</span>
-            <select value={value} onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))}>
-              {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </label>
+          <select className={css.wizLinkInput} value={value}
+            onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))}>
+            {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        )
+      }
+      if (f.type === 'textarea') {
+        return (
+          <textarea className={css.wizLinkInput} rows={3} placeholder={f.placeholder ?? ''} value={value}
+            onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />
         )
       }
       return (
-        <label key={f.id} className={wide ? `${css.field} ${css.fieldWide}` : css.field}>
-          <span>{f.label}</span>
-          {f.type === 'textarea'
-            ? <textarea rows={3} placeholder={f.placeholder ?? ''} value={value}
-              onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />
-            : <input type={f.type === 'number' ? 'number' : 'text'} placeholder={f.placeholder ?? ''} value={value}
-              onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />}
-        </label>
+        <input className={css.wizLinkInput} type={f.type === 'number' ? 'number' : 'text'}
+          placeholder={f.placeholder ?? ''} value={value}
+          onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))} />
+      )
+    }
+    const renderTplField = (f: TemplateField): ReactNode => {
+      if (f.type === 'images' || f.type === 'video') {
+        return (
+          <div key={f.id} className={css.wizFieldBlock}>
+            <div className={css.wizFieldLabel}>{f.label}</div>
+            {renderTplControl(f)}
+          </div>
+        )
+      }
+      return (
+        <div key={f.id} className={css.wizFieldBlock}>
+          <div className={css.wizFieldLabel}>{f.label}</div>
+          {renderTplControl(f)}
+        </div>
       )
     }
 
@@ -1556,6 +1587,17 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       setTplStep(clamped)
       setTplMaxStep(prev => Math.max(prev, clamped))
     }
+    /* ⭐O297 标准模式：把各节字段拍平成「一屏一个输入」序列（节名做眉标）。
+     * ⭐O298 误删修复：这两个定义随整页表单档下线被误删——标准模式全依赖它们。 */
+    const flatFields = sections.flatMap((sec, si) =>
+      sec.fields.map(f => ({ key: `fld-${String(si)}-${f.id}`, secTitle: sec.title, f })))
+    /** 单字段必填判据（与 sectionFilled 同口径：素材=槽位非空，select 有默认即算填）。 */
+    const fieldFilled = (f: { id: string; type: string; required?: boolean }): boolean => {
+      if (f.required !== true) return true
+      if (f.type === 'images' || f.type === 'video') return (slots[`tpl-${f.id}`] ?? []).length > 0
+      if (f.type === 'select') return true
+      return (templateValues[f.id] ?? '').trim() !== ''
+    }
 
     const headBlock = (
       <div className={css.head}>
@@ -1571,56 +1613,17 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         )}
         <div className={css.schemaTitle}>{templateName || templateSchema.title}</div>
         <div className={css.headHint}>{templateSchema.intro}</div>
-        {/* ⭐O297 双模式切换（右上角）：标准=一屏一项（默认）；高级=一屏一组；
-         * 整页表单=回滚档小链。切换只影响本次，默认值在 设置→通用 改。 */}
+        {/* ⭐O297/O298 双模式切换（右上角）：标准=一屏一项（默认）；高级=一屏一组。
+         * 整页表单档已按用户令下线（O298）。切换只影响本次，默认值在 设置→通用 改。 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button type="button" className={css.moduleBack}
             onClick={() => { setTplView(v => (v === 'standard' ? 'advanced' : 'standard')); setTplStep(0); setTplMaxStep(0) }}>
             {tplView === 'standard' ? '标准模式 ⇄ 高级' : '高级模式 ⇄ 标准'}
           </button>
-          <button type="button" className={css.moduleBack}
-            onClick={() => { setTplView(v => (v === 'form' ? 'standard' : 'form')); setTplStep(0); setTplMaxStep(0) }}>
-            {tplView === 'form' ? '→ 分步向导' : '→ 整页表单'}
-          </button>
         </div>
       </div>
     )
 
-    if (tplView === 'form') {
-      return (
-        <div
-          className={css.console}
-          onChangeCapture={() => { dirtyRef.current = true }}
-          onClickCapture={() => { dirtyRef.current = true }}>
-          {headBlock}
-          {sections.map(sec => (
-            <div key={sec.title}>
-              <div className={css.sectionTitle}>{sec.title}</div>
-              <div className={css.grid2}>
-                {sec.fields.map(f => renderTplField(f))}
-              </div>
-            </div>
-          ))}
-          <button type="button" className={css.paramsSummary} onClick={dispatchTask}>
-            <span className={css.paramsTitle}>{templateSchema.actionLabel} ↗</span>
-            <span className={css.paramsMeta}>任务进入左侧对话执行</span>
-          </button>
-        </div>
-      )
-    }
-
-    /* ⭐O297 双模式步序：
-     *   · standard=每个输入一屏（flatFields），屏标题=字段名，节名做眉标；
-     *   · advanced=每节一屏（sections）。
-     * 两种模式共用同一个确认屏与同一个 dispatchTask。 */
-    const flatFields = sections.flatMap((sec, si) =>
-      sec.fields.map(f => ({ key: `fld-${String(si)}-${f.id}`, secTitle: sec.title, f })))
-    const fieldFilled = (f: TemplateField): boolean => {
-      if (f.required !== true) return true
-      if (f.type === 'images' || f.type === 'video') return (slots[`tpl-${f.id}`] ?? []).length > 0
-      if (f.type === 'select') return true
-      return (templateValues[f.id] ?? '').trim() !== ''
-    }
     const standard = tplView === 'standard'
     const stepKeys = standard
       ? [...flatFields.map(x => x.key), 'confirm']
@@ -1665,10 +1668,10 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         >
           {onConfirm ? (
             <div>
-              <div className={css.sectionTitle}>确认任务参数</div>
+              <div className={css.wizTitle}>确认任务参数</div>
               {sections.map(sec => (
                 <div key={sec.title}>
-                  <div className={css.sectionTitle}>{sec.title}</div>
+                  <div className={css.wizFieldLabel}>{sec.title}</div>
                   <div className={css.grid2}>
                     {sec.fields.map((f) => {
                       if (f.type === 'images' || f.type === 'video') {
@@ -1703,12 +1706,13 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
             </div>
           ) : standard ? (
             <div>
-              {/* 标准模式：一屏只填一个输入（O297 用户定稿——「人是很笨的，
-               * 内容多了就觉得乱」）。节名做眉标，字段名做屏标题。 */}
-              <div className={css.headHint}>{flatFields[current]?.secTitle ?? ''}</div>
-              <div className={css.sectionTitle}>{flatFields[current]?.f.label ?? ''}</div>
-              <div className={css.grid2}>
-                {(() => { const cur = flatFields[current]; return cur === undefined ? null : renderTplField(cur.f) })()}
+              {/* 标准模式：一屏只填一个输入（O297 用户定稿）。O298：标题/间距
+               * 全套 wiz 类（wizSub 眉标 + wizTitle 屏标题 + 纯控件），与复刻
+               * 向导逐类对齐。 */}
+              <div className={css.wizSub}>{flatFields[current]?.secTitle ?? ''}</div>
+              <div className={css.wizTitle}>{flatFields[current]?.f.label ?? ''}</div>
+              <div>
+                {(() => { const cur = flatFields[current]; return cur === undefined ? null : renderTplControl(cur.f) })()}
               </div>
               <div className={css.wizActions}>
                 {current > 0 ? (
@@ -1729,8 +1733,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
             </div>
           ) : (
             <div>
-              <div className={css.sectionTitle}>{sections[current]?.title ?? ''}</div>
-              <div className={css.grid2}>
+              <div className={css.wizTitle}>{sections[current]?.title ?? ''}</div>
+              <div>
                 {(sections[current]?.fields ?? []).map(f => renderTplField(f))}
               </div>
               <div className={css.wizActions}>

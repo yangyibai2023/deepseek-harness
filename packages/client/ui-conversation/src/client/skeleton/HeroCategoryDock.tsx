@@ -377,6 +377,12 @@ export function HeroCategoryCards({ category, compact = false }: {
   const [activeAgent, setActiveAgent] = useState<string>('')
   const [panelOpen, setPanelOpen] = useState<boolean>(false)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
+  /* ⭐O298（2026-12-05 用户令）：通用模板向导打开时 8 张卡一律不高亮。
+   * 用户原话：「如果不是这 8 个里面的，就不要出现这 8 个里面的选中态」——
+   * 车内主播等通用模板打开时 agentId 还停在 replication，复刻卡假高亮。 */
+  const [templateOpen, setTemplateOpen] = useState<boolean>(() => {
+    try { return (sessionStorage.getItem('hl-console-template') ?? '') !== '' } catch { return false }
+  })
 
   useEffect(() => {
     const onAgentChanged = (e: Event): void => {
@@ -384,6 +390,11 @@ export function HeroCategoryCards({ category, compact = false }: {
       setActiveAgent(typeof id === 'string' ? id : '')
     }
     window.addEventListener('hl:console-agent-changed', onAgentChanged)
+    const onTemplateChanged = (e: Event): void => {
+      const name = (e as CustomEvent<{ name?: unknown }>).detail?.name
+      setTemplateOpen(typeof name === 'string' ? name !== '' : false)
+    }
+    window.addEventListener('hl:console-template-changed', onTemplateChanged)
 
     /* 观测右栏展开态：属性增删（展开↔收起）+ 结构变化（面板整体挂载/卸载，
      * 例如无会话时面板根本不渲染）—— 两个维度都要看，只看属性会漏后者。 */
@@ -391,7 +402,7 @@ export function HeroCategoryCards({ category, compact = false }: {
       let open = false
       try { open = document.querySelector('[data-sidebar-right-open]') !== null } catch { open = false }
       setPanelOpen(open)
-      if (!open) setActiveAgent('')
+      if (!open) { setActiveAgent(''); setTemplateOpen(false) }
     }
     syncPanelState()
     const observer = new MutationObserver(syncPanelState)
@@ -406,6 +417,7 @@ export function HeroCategoryCards({ category, compact = false }: {
 
     return () => {
       window.removeEventListener('hl:console-agent-changed', onAgentChanged)
+      window.removeEventListener('hl:console-template-changed', onTemplateChanged)
       observer.disconnect()
     }
   }, [])
@@ -425,6 +437,8 @@ export function HeroCategoryCards({ category, compact = false }: {
   /** 该卡片是否为当前选中（双条件：agentId 匹配 **且** 右栏开着）。 */
   const isCardActive = (item: HeroCardItem): boolean => {
     if (activeAgent === '' || !panelOpen) return false
+    /* ⭐O298：通用模板向导开着 → 8 卡全部不高亮（哪怕 agentId 还残留）。 */
+    if (templateOpen) return false
     if (item.id.includes('baokuan') || item.name === '爆款视频复刻') {
       return activeAgent === 'replication'
     }

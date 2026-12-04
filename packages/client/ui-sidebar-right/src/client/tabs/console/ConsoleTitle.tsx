@@ -16,12 +16,20 @@ import { consoleTitleOf } from '../../templateAttribution.ts'
 export type ConsoleTitleProps = PropsRuntime<'sidebar.right.pane.tab'>
 
 const AGENT_KEY = 'hl-console-agent'
+/* ⭐O298（2026-12-05 用户令「选中了哪个标签页，就应该叫什么名字」）：
+ * 通用模板向导打开时 ConsoleBody 写入的模板名。不写它时本键为空串。 */
+const TEMPLATE_KEY = 'hl-console-template'
 /* ConsoleBody 在 onModuleOpen / 挂载恢复时写入的模块态（含 name）。
  * 这是**资产面板**（声音克隆 / 形象定制 / 人物）的唯一真源。 */
 const MODULE_KEY = 'hl-module-console'
 
 const readAgent = (): string => {
   try { return sessionStorage.getItem(AGENT_KEY) ?? '' } catch { return '' }
+}
+
+/** 读通用模板名。返回 '' 表示「当前开的是 8 个产品级模板 / 资产模块」。 */
+const readTemplateName = (): string => {
+  try { return sessionStorage.getItem(TEMPLATE_KEY) ?? '' } catch { return '' }
 }
 
 /** 读当前模块态的名称。返回 '' 表示「当前不是资产模块态」。 */
@@ -42,6 +50,7 @@ const readModuleName = (): string => {
 export function ConsoleTitle(_props: ConsoleTitleProps): ReactNode {
   const [agentId, setAgentId] = useState<string>(readAgent)
   const [moduleName, setModuleName] = useState<string>(readModuleName)
+  const [templateName, setTemplateName] = useState<string>(readTemplateName)
 
   useEffect(() => {
     const onAgent = (e: Event): void => {
@@ -67,17 +76,27 @@ export function ConsoleTitle(_props: ConsoleTitleProps): ReactNode {
      * ⛔ 不要只加事件不读 storage —— Body 卸载后 tab 仍在，标题要能恢复。
      * ⛔ 不要在模块态为空时把标题置空 —— 回落模板名/兜底名。 */
     const onModule = (): void => { setModuleName(readModuleName()) }
+    /* ⭐O298：模板名事件（detail.name 由 ConsoleBody 写入，空串=关掉通用模板）。 */
+    const onTemplate = (e: Event): void => {
+      const name = (e as CustomEvent<{ name?: unknown }>).detail?.name
+      setTemplateName(typeof name === 'string' ? name : readTemplateName())
+    }
     window.addEventListener('hl:console-agent-changed', onAgent)
     window.addEventListener('hl:console-module-changed', onModule)
+    window.addEventListener('hl:console-template-changed', onTemplate)
     /* 兜底：Title 可能早于 Body 挂载，挂载后补读一次。 */
     setAgentId(readAgent())
     setModuleName(readModuleName())
+    setTemplateName(readTemplateName())
     return () => {
       window.removeEventListener('hl:console-agent-changed', onAgent)
       window.removeEventListener('hl:console-module-changed', onModule)
+      window.removeEventListener('hl:console-template-changed', onTemplate)
     }
   }, [])
 
-  /* 模块态优先：它代表「右栏当前正在做的那件事」。 */
-  return <span>{moduleName !== '' ? moduleName : consoleTitleOf(agentId)}</span>
+  /* 优先级（O298）：模块态 > 通用模板名 > 8 个产品级模板（agentId）> 兜底名。
+   * 用户原话：「选中了哪个标签页，就应该叫什么名字」——车内主播不能再叫
+   * 爆款视频复刻。 */
+  return <span>{moduleName !== '' ? moduleName : (templateName !== '' ? templateName : consoleTitleOf(agentId))}</span>
 }
