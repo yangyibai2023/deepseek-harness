@@ -1760,6 +1760,31 @@
   box-shadow: none;
 }
 
+/* ⭐⭐⭐O304（2026-12-05 用户令「视频在 logo 和 HEIGHTLAB 高能实验室上方会漏着
+ * 一条缝。认真解决」）——品牌层的**向上兜底遮挡**。
+ *
+ * ## 实测根因（getBoundingClientRect，压缩栈高后滚到底）
+ * 滚动时输入卡/模板卡会上浮（--hl-card-rise），实测卡片顶比品牌层底再高 39px，
+ * 钻进品牌层背后。品牌层只对**自己的盒子**涂不透明白底——盒子以上（logo 上方
+ * 那段滚动区）没有任何遮挡物，卡片从那里露出细条（用户截图顶部那排缩略图）。
+ *
+ * ## 修法
+ * ::before 从品牌层顶边向上延伸 240px，用同色背景形成连续不透明白底。
+ * · 不占布局（绝对定位，不参与 flex 流）
+ * · pointer-events:none（纯遮挡，不挡交互）
+ * · 层级继承父级 sticky 的 z:3 → 高于输入卡(z:2)与模板卡
+ * ⛔ 不要删：删了即复现「logo 上方漏一条缝」。 */
+.heroBrandWrap::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 240px;
+  background: var(--dsw-alias-bg-base, #f5f6f7);
+  pointer-events: none;
+}
+
 /* 全宽遮挡带：卡片滚到头部区域后完全不可见。
  *
  * 为什么需要：输入卡宽 max-width 920，模板网格宽 = 容器 − 32px，卡片会从

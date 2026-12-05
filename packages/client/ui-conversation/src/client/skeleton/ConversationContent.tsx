@@ -243,7 +243,25 @@ export function ConversationContent(props: ConversationContentProps) {
   useEffect(() => {
     applySqueezeRef.current = (el: HTMLDivElement): void => {
       const target = Math.min(1, Math.max(0, Math.round(el.scrollTop) / 24))
-      const CARD_RISE_MAX = 29
+      /* ⭐⭐⭐O304（2026-12-05 用户令「输入框和横排按钮还是挤一块儿，要认真解决」）：
+       * rise 上限 29 → 10。
+       *
+       * ## 实测取证（浏览器 getBoundingClientRect，滚到底）
+       * rise=29 时：胶囊底 248 → 卡片顶 242 = **-6px（重叠）**，缝隙被完全吃掉；
+       * 静止态本有 40px（margin 32 + 栈 gap 8）。这条 rise 是 O153 为「吃掉与
+       * 横排条之间 41px 多余间距」设计的——当时缝隙冗余多，如今用户明确要求
+       * **保留缝隙**，这条吃掉缝隙的动画必须让步。
+       *
+       * ## 定值依据（实测两轮，不是推算）
+       * rise=29 → 滚到底净空 **-6px（重叠）**，用户截图「挤一块儿」。
+       * rise=10 → 滚到底净空 **13px**，仍不足 20px 目标（肉眼仍读作贴边）。
+       * rise=0  → 净空回到静止态的 40px，滚动全程不变。
+       *
+       * → 取 **0**：缝隙优先。折叠动效（输入框两行→一行）由 --hl-squeeze
+       *   独立驱动，不依赖卡片位移，所以视觉收缩仍在，只是不再上浮吃缝。
+       * ⛔ 不得回到 29/10：两者实测都让滚动时净空 < 20px。
+       * 回滚：改回 29 即复现用户截图「挤一块儿」。 */
+      const CARD_RISE_MAX = 0
       const cur = squeezeCurRef.current
       const next = Math.abs(target - cur) <= 0.02 ? target : cur + (target - cur) * 0.4
       squeezeCurRef.current = next
