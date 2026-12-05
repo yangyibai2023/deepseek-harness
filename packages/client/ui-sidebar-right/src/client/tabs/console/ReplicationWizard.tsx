@@ -97,7 +97,7 @@ interface WizardSnapshot {
   /** O176e：从资产空间选中的整装人物（形象+声音）。null/缺省 = 用户自己传图。 */
   characterAsset?: CharacterAssetRow | null
   sceneImgs: PickedFile[]
-  copyMode: 'keep' | 'rewrite'
+  copyMode: 'keep' | 'rewrite' | 'keep_product' | 'full'
   voiceMode: 'keep' | 'ai' | 'asset'
   voiceAsset: VoiceAssetRow | null
   ratio: '9:16' | '16:9' | '1:1'
@@ -282,7 +282,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [productImgs, setProductImgs] = useState<PickedFile[]>([])
   const [characterImgs, setCharacterImgs] = useState<PickedFile[]>([])
   const [sceneImgs, setSceneImgs] = useState<PickedFile[]>([])
-  const [copyMode, setCopyMode] = useState<'keep' | 'rewrite'>('keep')
+  const [copyMode, setCopyMode] = useState<'keep' | 'rewrite' | 'keep_product' | 'full'>('keep')
   const [voiceMode, setVoiceMode] = useState<'keep' | 'ai' | 'asset'>('keep')
   const [voiceAsset, setVoiceAsset] = useState<VoiceAssetRow | null>(null)
   const [assetList, setAssetList] = useState<VoiceAssetRow[]>([])
@@ -542,7 +542,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (Array.isArray(snap.productImgs)) setProductImgs(rehydrateImages(snap.productImgs))
         if (Array.isArray(snap.characterImgs)) setCharacterImgs(rehydrateImages(snap.characterImgs))
         if (Array.isArray(snap.sceneImgs)) setSceneImgs(rehydrateImages(snap.sceneImgs))
-        if (snap.copyMode === 'keep' || snap.copyMode === 'rewrite') setCopyMode(snap.copyMode)
+        if (snap.copyMode === 'keep' || snap.copyMode === 'rewrite' || snap.copyMode === 'keep_product' || snap.copyMode === 'full') setCopyMode(snap.copyMode)
         if (snap.voiceMode === 'keep' || snap.voiceMode === 'ai' || snap.voiceMode === 'asset') setVoiceMode(snap.voiceMode)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset as VoiceAssetRow)
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset as CharacterAssetRow)
@@ -775,7 +775,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '【视频复刻 · 向导第一步：拆解原片】',
       '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话）',
       `[用户上传了一个视频，本地路径：${source.path}]`,
-      '请执行视频复刻工作流的阶段1/2（拆解，抽帧密度每 1 秒一帧）：',
+      '⭐拆解首选工具：heightlab_video_decompose（rea-video 引擎，零 token、确定性、秒级）——',
+      '  调用：heightlab_video_decompose(video_path="<上面的本地路径>")',
+      '  返回：分镜切点 + 每镜制作方式（实拍/AI/数字人/3D/代码渲染）+ 复刻方案（production_plan）+ 人声/配乐/音效分轨',
+      '  ⭐需要更精确的制作方式判断时加 want_vlm=true（走 luna，按次计费）',
+      '  降级：仅当工具返回「服务未就绪/不可用」时，才用旧方法（模型读帧推理，抽帧密度每 1 秒一帧）',
       '- 摸清原片时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
       '- 只做拆解，不生成任何画面；改造参数由向导后续步骤下发',
       '- ⭐开工第一件事先调 workflow_stage（template=视频复刻，stage=拆解，status=active）；拆解全部完成必须再调 workflow_stage（template=视频复刻，stage=拆解，status=done，detail=一句话摘要：时长/分镜数/钩子）——右侧向导轮询它驱动进度，漏调=用户界面卡死，此调用为硬性要求',
@@ -788,6 +792,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     dispatchedRef.current = 'generate'
     setDispatched('generate')
     const markers: string[] = []
+    /* ⭐O309：拆解结果（production_plan）直接作为复刻任务输入——
+     * rea-video 的拆解已经给出了「该用什么模型、参考什么素材、每个镜头的分镜简报」，
+     * 不需要模型重新推理。这是「拆解即任务」的核心。 */
+    markers.push('⭐拆解结果（production_plan）已生成，直接作为复刻任务输入——')
+    markers.push('  · 模型：minimax-h3（拆解已推荐，与我们的默认一致）')
+    markers.push('  · 策略：keyframes（关键帧驱动，保留原片构图/景别/机位）')
+    markers.push('  · 参考素材：原片关键帧（@图片1 等，拆解已标出）')
+    markers.push('  · 分镜简报：每镜的景别/运镜/动作/时长（拆解已提取）')
+    markers.push('  ⛔不要重新推理分镜——拆解结果已经是可执行的复刻任务，直接按它生成。')
     if (source?.path !== undefined) markers.push(`[用户上传了一个视频，本地路径：${source.path}]`)
     /* ⭐O175v（1130 用户拍板「封面产品一定是我们视频里的产品」）：三类图必须**各自标注**。
      * 旧实现把产品/人物/场景混成一条「[用户上传了一张图片，本地路径：…]」，
@@ -837,7 +850,17 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         req.push('  ⛔原片品牌名/产品名一律不得出现在成片口播里（原片品牌是对标对象，不是我们的品牌）；')
         req.push('  ⛔原产品独有成分/参数/卖点若新产品不具备，必须删除或替换为新产品真实卖点。')
       } else {
-        req.push(copyMode === 'keep' ? '- 文案：保留原片文案（本片不换产品，同款）' : '- 文案：按原片结构重写')
+        if (copyMode === 'keep') req.push('- 文案：保留原片文案（本片不换产品，同款）')
+        else if (copyMode === 'rewrite') req.push('- 文案：按原片结构重写（钩子保留，卖点按新产品重写）')
+        else if (copyMode === 'keep_product') req.push('- 文案：产品没变，文案不动（只换了人或场景）')
+        else if (copyMode === 'full') {
+          req.push('- 文案：全部重写（⭐rea-video match 模式：叙事骨架照抄 + 镜头语言照抄 + 内容全部换新）')
+          req.push('  · 保留：叙事骨架（hook→context→info→proof→turn 的节拍顺序与时长分配）')
+          req.push('  · 保留：镜头语言（每镜的景别/运镜/主体位置，拆解已提取）')
+          req.push('  · 保留：钩子（hook）与转折（turn）——爆款的灵魂，不换')
+          req.push('  · 重写：信息（info）与证据（proof）——按新产品/新方向重写')
+          req.push('  ⛔不是让模型自由发挥——是按原片的配方，换一批原料重新做一遍。')
+        }
       }
     }
     /* O175 v12：用户在文案预览屏确认（可编辑）的草案是最终口播稿——优先级
@@ -1893,12 +1916,13 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     return shell(
       <>
         <div className={css.wizTitle}>上传要复刻的视频</div>
+        <div className={css.wizSub}>{repMode === 'storyboard' ? '学它的打法，拍一条全新的（画面重新生成）' : '就要这条，换掉里面的人/货/场（画面保留，只换你选的）'}</div>
         {/* O175 v2（用户拍板）：复刻方式=滑块分段（个人/OPC 团队同款；默认分镜驱动）。 */}
         <div className={css.wizFieldBlock}>
           <span className={css.wizFieldLabel}>复刻方式</span>
           <div className={css.wizSegCtrl}>
-            <button type="button" className={`${css.wizSeg} ${repMode === 'storyboard' ? css.wizSegOn : ''}`} onClick={() => setRepMode('storyboard')}>分镜驱动</button>
-            <button type="button" className={`${css.wizSeg} ${repMode === 'pixel' ? css.wizSegOn : ''}`} onClick={() => setRepMode('pixel')}>像素复刻</button>
+            <button type="button" className={`${css.wizSeg} ${repMode === 'storyboard' ? css.wizSegOn : ''}`} onClick={() => setRepMode('storyboard')}>学它的打法</button>
+            <button type="button" className={`${css.wizSeg} ${repMode === 'pixel' ? css.wizSegOn : ''}`} onClick={() => setRepMode('pixel')}>就要这条</button>
           </div>
         </div>
         {/* O175 v2（用户拍板）：素材来源胶囊撤掉——链接入口并入上传卡（傻瓜式）。 */}
@@ -2102,10 +2126,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         <div className={css.wizTitle}>想改哪些东西？</div>
         <div className={css.wizSub}>选中的会依次出现一页让你填；不选 = 完全保持原片。</div>
         <div className={css.wizChoices}>
-          {item('product', '换产品', '把原片里的产品换成你的')}
           {item('character', '换人物', '换成你的形象或资产人物')}
+          {item('product', '换产品', '把原片里的产品换成你的')}
           {item('scene', '换场景', '换成你的拍摄场景')}
-          {item('copy', '文案与声音', '保留原片文案，或按结构重写')}
+        </div>
+        {/* ⭐O309：人/货/场自由组合（7 种），骨架永远不动。文案单独一屏选。 */}
+        <div className={css.wizSub} style={{ marginTop: 8 }}>
+          {changes.character || changes.product || changes.scene
+            ? `已选：${[changes.character && '人物', changes.product && '产品', changes.scene && '场景'].filter(Boolean).join(' + ')}（原片动作/节奏/镜头保留）`
+            : '不选 = 完全保持原片'}
         </div>
         <div className={css.wizActions}>
           {ghostBtn('全不选，保持原片', () => { setChanges({ product: false, character: false, scene: false, copy: false }); goNext('specs') })}
@@ -2264,7 +2293,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           </button>
           <button type="button" className={`${css.wizChoice} ${copyMode === 'rewrite' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('rewrite')}>
             <span className={css.wizChoiceTitle}>按原片结构重写</span>
-            <span className={css.wizChoiceDesc}>AI 仿写同节奏新文案</span>
+            <span className={css.wizChoiceDesc}>钩子保留，卖点按新产品重写（换了产品时用）</span>
+          </button>
+          {/* ⭐O309：文案四选项（对应 rea-video 叙事角色方法论）*/}
+          <button type="button" className={`${css.wizChoice} ${copyMode === 'keep_product' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('keep_product')}>
+            <span className={css.wizChoiceTitle}>产品没变，文案不动</span>
+            <span className={css.wizChoiceDesc}>只换了人或场景，文案保留</span>
+          </button>
+          <button type="button" className={`${css.wizChoice} ${copyMode === 'full' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('full')}>
+            <span className={css.wizChoiceTitle}>全部重写</span>
+            <span className={css.wizChoiceDesc}>叙事骨架照抄，内容全部换新（换方向时用）</span>
           </button>
           {/* O175 v16（用户实测「每个细节都该有选项」+ 声音链路假成功）：
            * 声音改成三档并列单选，语义互斥、成本递增，模型必须严格照做：
