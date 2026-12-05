@@ -298,8 +298,22 @@ const barStyle: CSSProperties = {
    * 首末贴胶囊内缘、中间等距（space-between），不再两侧留白。gap 仅作
    * 换行兜底的最小间距。 */
   display: 'inline-flex', gap: 2, flexWrap: 'wrap', justifyContent: 'space-between',
-  /* ⭐O302：胶囊底与输入卡之间的真实留白 10→16（用户「不能接触在一块儿」）。 */
-  margin: '14px auto 16px',
+  /* ⭐⭐⭐O303（2026-12-05 用户第三次反馈「横排按钮和输入框上边缘也不能挤一块儿」）：
+   * 胶囊底留白 16 → 32px。
+   *
+   * ## 为什么 16px 实测还有 24px 间距，用户仍然觉得"挤一块儿"
+   * 实测量过（浏览器 getBoundingClientRect）：静止态胶囊底 248 → 卡片顶 272
+   * = 24px 间距，几何上是分开的。**但视觉上不是**，两个原因叠加：
+   *   ① 输入卡的阴影是 `0 4px 16px rgba(0,0,0,0.1)` —— 16px 模糊向上蔓延
+   *      约 12px，把这 24px 缝隙从顶部吃掉了近一半；
+   *   ② 胶囊底色 #f9fafb 本身接近白色，与白底、白卡的对比极低。
+   * → 剩余真正「露白」的净空只有十来像素，肉眼读作粘连。
+   *
+   * ## 判据（以后调这个值按此计算，不要凭感觉）
+   * 净空 = margin + 栈 gap(8) − 卡片阴影上溢(≈12) ，需 ≥ 20px 才读得出分层。
+   * 32 + 8 − 12 = 28px 净空。
+   * ⛔ 不要再回到 16 及以下——那是 O302 的失败值。 */
+  margin: '14px auto 32px',
   /* O134（2026-11-28 用户六次拍板）：全页灰色统一——胶囊底/托盘底/侧栏底
    * 同一个 token（--dsw-specific-sidebar-fill），不再各调各的 rgba。 */
   background: 'var(--dsw-specific-sidebar-fill, #f9fafb)',

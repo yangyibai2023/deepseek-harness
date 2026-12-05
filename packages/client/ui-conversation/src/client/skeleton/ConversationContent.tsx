@@ -556,10 +556,12 @@ export function ConversationContent(props: ConversationContentProps) {
        * 这是一个独立的 flex 兄弟，高度 20px，背景透明（露出页面底色）。
        * 它排在 inputBar（含托盘）之后、模板网格之前，所以不论托盘向下延伸
        * 多少，卡片都不会再贴上去；这块白是货真价实的「缝」，不是同色补法。
+       * 高度 36px（不是 20/28）：托盘底色 #f9fafb 与白底对比极低，太薄的间隔
+       * 在视觉上读不出来（O302 用 28px 实测仍被判「挤一块儿」）。36px 才够。
        * ⛔ 不要再改用 box-shadow / 同色伪元素补缝——用户明确要「留边距」。
        * ⛔ 不要动 .composerHero 的 padding-bottom:40px（滚动行程契约，O207 七轮）。 */}
       {hero && !replicationMode ? (
-        <div aria-hidden style={{ height: 28, flex: 'none' }} data-hl-hero-gap="tpl" />
+        <div aria-hidden style={{ height: 36, flex: 'none' }} data-hl-hero-gap="tpl" />
       ) : null}
       {/* O131（2026-11-27 用户拍板）：输入框下方=类目模板大卡区。原「精选
           模板网格」HeightLabVideoGrid 隐藏保留（回滚=恢复下行、摘除
