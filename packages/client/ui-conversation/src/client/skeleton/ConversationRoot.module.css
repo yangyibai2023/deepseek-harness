@@ -1758,6 +1758,23 @@
    * .composerHero :has 规则）：卡片 z-index 更低，投影会被本层（z=3）挡住，
    * 只在两者之间的 gap 里可见，因此不会重现 O141 的白横带。 */
   box-shadow: none;
+  /* ⭐⭐O307（2026-12-05 用户实测「输入框左上角和右上角会漏，这个也不应该」）：
+   * 品牌层宽度必须与输入卡**同宽**。
+   *
+   * ## 实测根因
+   * 品牌层是栈内 flex 子项，宽度撑满栈（实测 744px）；而输入卡受
+   * `max-width: 920 + 两侧 clearance` 约束（实测 712px）——品牌层左右各比
+   * 卡片宽 **16px**。卡片有 28px 圆角，滚动停靠时卡片上两角缩进，那两侧各
+   * 16px 的品牌层白底就从圆角外侧露出来 = 用户看到的「左上角/右上角漏」。
+   *
+   * ## 修法
+   * 品牌层与卡片同宽 + 同侧距，圆角外不再有可露的底。
+   * 公式与 .composerHero 的宽度定义一致（卡宽 + 2×clearance）。
+   * ⛔ 不要再改成 width:100%——那会退回 744px 的错位形态。 */
+  /* 关键：必须**减去两侧 clearance**（卡片在 .root 的 padding 内，比栈窄 2×16）。
+   * 只用 min(卡宽+2c, 100%) 会取到 100% = 栈宽 = 比卡片宽 32px（实测 744 vs 712）。 */
+  width: min(calc(var(--dsh-composer-card-max-width) + 2 * var(--dsh-composer-side-clearance)), calc(100% - 2 * var(--dsh-composer-side-clearance)));
+  align-self: center;
 }
 
 /* ⭐⭐⭐O304（2026-12-05 用户令「视频在 logo 和 HEIGHTLAB 高能实验室上方会漏着
@@ -1826,7 +1843,20 @@
   /* O173（1130 抖动根治）：把 O153 的 rise **并入 sticky top**（skill 五.4
    * 处方：sticky 上再叠 transform=两层合成打架=抖动源）。top 每帧随
    * --hl-card-rise 变化，视觉位置与 transform 版逐像素一致，少一层合成。 */
-  top: calc(150px - var(--hl-card-rise, 0px));
+  /* ⭐⭐⭐O305（2026-12-05 用户令「输入框上方会被上方的横排按钮挡住边缘，
+   * 这是不可以的，不能接受」）——sticky top 改为**运行时实测品牌层高度**。
+   *
+   * ## 实测根因（浏览器 getBoundingClientRect）
+   * 品牌层实高 **160px**（logo 行 + 横排胶囊 43px + gap），但这里写死 `150px`
+   * （旧值，胶囊加高之前测的）。滚到底时卡片顶 271 < 品牌层底 280 →
+   * **卡片上边缘被品牌层压住 10px**（用户截图正是这条被切掉的边）。
+   *
+   * ## 修法
+   * 由 ConversationContent 的 ResizeObserver 实测品牌层高度写入
+   * `--hl-brand-h`，这里只消费；缺失时回落 150px（首帧/极端环境）。
+   * ⛔ 不要再写死像素值——品牌层内容（胶囊高度/留白）一变就会重新错位，
+   *    这正是本次 O302/O303 加间距后立刻复发的原因。 */
+  top: calc(var(--hl-brand-h, 150px) + 8px - var(--hl-card-rise, 0px));
   z-index: 2;
   /* O153：折叠时输入卡整体上移（--hl-card-rise 由滚动进度驱动 0→29px），
    * 吃掉与横排条之间 41px 的多余间距，只留一条 12px 的缝。（原实现是

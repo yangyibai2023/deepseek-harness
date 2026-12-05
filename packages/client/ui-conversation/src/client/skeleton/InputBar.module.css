@@ -30,7 +30,12 @@
   margin: -16px 0 0;
   border-radius: 0 0 var(--dsw-radius-panel) var(--dsw-radius-panel);
   background: var(--dsw-specific-sidebar-fill, #f9fafb);
-  padding: 26px 20px 10px;
+  /* ⭐O307（1205 用户：「内容离输入框有点远，整体再上移一点点」）：上内距 26 是
+   * 为「托盘灰从卡底伸出」服务的视觉缓冲，但它把托盘底沿往下推，卡片→模板的
+   * 实测距离被撑到 84px。收到 18px：灰仍从卡底伸出、托盘文字仍有呼吸，
+   * 内容整体上移 8px。下半边距 10→8 同类收紧。
+   * ⛔ 不要低于 16：低于后「我的工作区」文字会贴住卡片圆角下沿。 */
+  padding: 18px 20px 8px;
 }
 
 /* 托盘层权限 seat——字体颜色大小与工作区 chip 一致（13px/500/secondary）。 */

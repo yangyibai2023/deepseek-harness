@@ -297,7 +297,11 @@ const barStyle: CSSProperties = {
   /* O134 十七轮（用户拍板）：胶囊 width=输入框宽后药丸**分布两端顶满**——
    * 首末贴胶囊内缘、中间等距（space-between），不再两侧留白。gap 仅作
    * 换行兜底的最小间距。 */
-  display: 'inline-flex', gap: 2, flexWrap: 'wrap', justifyContent: 'space-between',
+  /* ⭐O307：`flexWrap: 'wrap'` → `'nowrap'`。品牌层收窄到与卡片同宽后（防四角漏），
+   * 7 个胶囊在 712px 里放不下就换行了——「出海扩张」掉到第二行，很难看。
+   * 改为 nowrap + 每项 flex-shrink 允许压缩（文字 13px，实测 7 项可放下）。
+   * 若未来再加分类，应改为「两侧留白随宽度收缩」而不是换行。 */
+  display: 'inline-flex', gap: 2, flexWrap: 'nowrap', justifyContent: 'space-between',
   /* ⭐⭐⭐O303（2026-12-05 用户第三次反馈「横排按钮和输入框上边缘也不能挤一块儿」）：
    * 胶囊底留白 16 → 32px。
    *
@@ -360,7 +364,8 @@ export function HeroCategoryBar({ selected, onSelect, compact = false }: {
                 color: active ? 'var(--dsw-alias-label-primary, #1a1a1a)' : 'var(--dsw-alias-label-secondary, #666)',
                 /* O134 十六轮：压缩态药丸收窄（6/9 vs 完整态 8/13）——挤压态
                  * 一排 6 颗正好放下（16 轮实锤：8/13 在 413px 里换行）。 */
-                borderRadius: 999, padding: compact ? '6px 9px' : '8px 13px', fontSize: 13, cursor: 'pointer',
+                borderRadius: 999, flexShrink: 1, minWidth: 0,
+                padding: compact ? '6px 9px' : '8px 13px', fontSize: 13, cursor: 'pointer',
                 transition: 'background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease',
                 boxShadow: active ? '0 1px 4px rgba(0,0,0,0.10)' : 'none',
               }}
@@ -545,11 +550,12 @@ export function HeroCategoryCards({ category, compact = false }: {
        * 一块儿了，需要分开」）：压缩态上间距 18→32——托盘灰与卡片浅灰同为
        * 低对比灰，18px 在视觉上糊成一片；32px 才读得出"两层分开"。
        * 完整态保持 56（用户已验收形态不动）。 */
-      /* ⭐O302：这就是「输入框/灰托盘 ↔ 模板」之间那道真实空隙——必须整段露出
-       * 页面底色，任何同色补缝（box-shadow 实心投影）都不算缝。
-       * 完整态 56px（O149 已验收值，不动）；压缩态 20→28（右栏打开时托盘与
-       * 卡片都被挤近，20 读不出分层）。 */
-      margin: compact ? '28px auto 0' : '56px auto 0',
+      /* ⭐⭐O307（2026-12-05 用户：「内容离输入框都有点远，可以整体再上移一点点，
+       * 相当于展示 3 排就行了」）——实测卡片底→网格顶 108px 太远。
+       * 完整态 56→**20**、压缩态 28→**14**：缝隙仍清晰可见（托盘灰底在卡片下方
+       * 露出约 20px 白），但内容整体上移约 36px，一屏可见 3 排卡。
+       * ⛔ 完整态不得低于 16px（低于则与托盘灰糊成一片，O149 实测结论）。 */
+      margin: compact ? '14px auto 0' : '20px auto 0',
       /* O151（1129 用户：「不要融合就行」）：压缩态模板区**自身可滚 + 限高**——
        * 外层栈滚动时它整体上移到"贴住托盘下方"为止，之后只剩它自己内滚，
        * 因此永远钻不到托盘底下（不靠 JS clamp，无回弹/抖动）。 */

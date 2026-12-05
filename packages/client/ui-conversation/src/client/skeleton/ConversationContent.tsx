@@ -418,6 +418,39 @@ export function ConversationContent(props: ConversationContentProps) {
     seatObserver.current.observe(scroller)
   }, [])
 
+  /* ⭐⭐⭐O305（2026-12-05 用户令「输入框上方会被上方的横排按钮挡住边缘，
+   * 这是不可以的，不能接受」）——**实测品牌层高度**并写入 --hl-brand-h，
+   * 供 .composerHero :has(> [data-composer-card]) 的 sticky top 消费。
+   *
+   * ## 为什么必须实测，不能写死
+   * 品牌层 = logo 行 + 横排胶囊（含其上下 margin）。胶囊高度/留白任何一次
+   * 调整都会改变品牌层总高：O302/O303 加间距后品牌层从 150 变成 160，而
+   * sticky top 还写死 150 → 输入卡上边缘被压住 10px（用户截图）。
+   * 这类「布局参数变了、别处的魔法数字没跟着变」的事故已发生多次
+   * （见 heightlab-composer-scroll skill 的「上移 vs 折叠」节）。
+   *
+   * ## 实现要点
+   * · 与 seatObserver 同款模式：回调 ref + ResizeObserver，取整防亚像素抖动
+   * · 只在值变化时写 DOM（ResizeObserver 高频回调，避免无谓重排）
+   * · 观察 brandWrap 本身；品牌层不存在（复刻/模块态）时清掉变量回落默认 */
+  const brandObserver = useRef<ResizeObserver | null>(null)
+  const brandResizeRef = useCallback((brand: HTMLDivElement | null): void => {
+    brandObserver.current?.disconnect()
+    brandObserver.current = null
+    const scroller = brand?.closest<HTMLElement>('[class*="composerHero"], [class*="composerStack"]') ?? null
+    if (brand === null || scroller === null) return
+    brandObserver.current = new ResizeObserver(() => {
+      const brandH = Math.round(brand.offsetHeight)
+      if (brandH <= 0) return
+      if (scroller.style.getPropertyValue('--hl-brand-h') === `${brandH}px`) return
+      scroller.style.setProperty('--hl-brand-h', `${brandH}px`)
+    })
+    brandObserver.current.observe(brand)
+    /* 首帧立即量一次（ResizeObserver 首次回调也在下一帧，先同步写更稳）。 */
+    const initial = Math.round(brand.offsetHeight)
+    if (initial > 0) scroller.style.setProperty('--hl-brand-h', `${initial}px`)
+  }, [])
+
   const sessionWorkspace = sessionId === undefined
     ? undefined
     : workspaces.items.find(workspace => workspace.sessionIds.includes(sessionId))
@@ -552,7 +585,7 @@ export function ConversationContent(props: ConversationContentProps) {
       ) : (
         // V32：品牌收缩包装层——收缩淡出只作用于普通 hero；复刻态布局
         // （贴顶引导）不参与，保持原结构。
-        <div className={css.heroBrandWrap}>
+        <div className={css.heroBrandWrap} ref={brandResizeRef}>
           <HeroShell t={t} renderSlot={renderSlot} />
           {/* O131（2026-11-27 用户二次修正）：按钮条在**标题与工作区行中间**。
               O134（2026-11-28）：工作区行挪到输入框下方（见 inputBar 之后）。 */}
@@ -574,12 +607,15 @@ export function ConversationContent(props: ConversationContentProps) {
        * 这是一个独立的 flex 兄弟，高度 20px，背景透明（露出页面底色）。
        * 它排在 inputBar（含托盘）之后、模板网格之前，所以不论托盘向下延伸
        * 多少，卡片都不会再贴上去；这块白是货真价实的「缝」，不是同色补法。
-       * 高度 36px（不是 20/28）：托盘底色 #f9fafb 与白底对比极低，太薄的间隔
-       * 在视觉上读不出来（O302 用 28px 实测仍被判「挤一块儿」）。36px 才够。
-       * ⛔ 不要再改用 box-shadow / 同色伪元素补缝——用户明确要「留边距」。
+       * ⭐O307（2026-12-05 用户：「内容离输入框都有点远，我们原来好像没有这么远」）：
+       * 高度 36 → **0（整层删除）**。O302/O303 连加 margin+间隔层后实测
+       * 卡片底→网格顶达到 **108px**（用户判「太远」），远超当时的缝需求。
+       * 缝隙现在由 .composerHero 的栈 gap + 托盘下沿自身留白保证，
+       * 不需要额外挂一层。⛔ 不要再加回来——需要更大缝时调托盘 padding。
+       * ⛔ 也不许改用 box-shadow / 同色伪元素补缝（用户明确要「留边距」）。
        * ⛔ 不要动 .composerHero 的 padding-bottom:40px（滚动行程契约，O207 七轮）。 */}
       {hero && !replicationMode ? (
-        <div aria-hidden style={{ height: 36, flex: 'none' }} data-hl-hero-gap="tpl" />
+        <div aria-hidden style={{ height: 0, flex: 'none' }} data-hl-hero-gap="tpl" />
       ) : null}
       {/* O131（2026-11-27 用户拍板）：输入框下方=类目模板大卡区。原「精选
           模板网格」HeightLabVideoGrid 隐藏保留（回滚=恢复下行、摘除
