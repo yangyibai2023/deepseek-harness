@@ -499,7 +499,11 @@ export function HeroCategoryCards({ category, compact = false }: {
       /* O137 v2 修正（用户澄清）：压缩=**只调位置不改形态**——创作台打开
        * 时 4 列→2 列（一排两张、共 4 排，正好 8 张卡），卡片文字与不压缩
        * 完全一致（全名+简介+叠图）。回滚=checkout o135-compact-baseline。 */
-      display: 'grid', gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: 10,
+      display: 'grid', gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)',
+      /* ⭐O301（2026-12-05 用户令「让他们每一个中间都不要紧靠上，最起码留一条缝」）：
+       * 行间距 10→14——多列分类页（90 个视频模板）滚动时行与行会视觉粘连，
+       * 14px 才读得出两排分开。列间距保持 10（横向有文字留白，不拥挤）。 */
+      rowGap: 14, columnGap: 10,
       /* ⭐O207 三轮修正（2026-12-03 用户：「最下面那一行…好像有白色的内边距，
        * 它把卡片给挡住了。这个内边距可以调小或者调低，往更靠下的边缘方向调」）：
        *
@@ -512,7 +516,8 @@ export function HeroCategoryCards({ category, compact = false }: {
        * 阴影也不会撞上 composerSeat 底部那条 36px 白色渐变带。
        * 左右 6px 仅用于容纳 hover 的 scale(1.02) 横向溢出。
        * ⛔ 不动列数/卡高/宽度 —— 卡片视觉与排布不变。 */
-      padding: '4px 6px 0',
+      /* ⭐O301：上内距 4→10——第一排卡不再紧贴横排胶囊下沿（用户「最起码留一条缝」）。 */
+      padding: '10px 6px 0',
       width: 'min(var(--dsh-composer-card-max-width, 100%), calc(100% - 32px))',
       /* O149（2026-11-29 用户：「模板和输入框下方没有缝，被灰条挡住融合到
        * 一块儿了，需要分开」）：压缩态上间距 18→32——托盘灰与卡片浅灰同为
