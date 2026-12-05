@@ -850,6 +850,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         req.push('  ⛔原片品牌名/产品名一律不得出现在成片口播里（原片品牌是对标对象，不是我们的品牌）；')
         req.push('  ⛔原产品独有成分/参数/卖点若新产品不具备，必须删除或替换为新产品真实卖点。')
       } else {
+        /* ⭐O309 P0：三档声音来源（对应「换人物必须换声音」） */
+        if (changes.character) {
+          if (voiceMode === 'asset' || characterAsset !== null) {
+            req.push('- 声音：**用人物资产自带的声音**（音色+形象一体，口型按新台词驱动）')
+          } else if (voiceMode === 'ai') {
+            req.push('- 声音：**AI 生成人声**（按定稿文案合成，音色由 voice_studio 决定）')
+          }
+        }
         if (copyMode === 'keep') req.push('- 文案：保留原片文案（本片不换产品，同款）')
         else if (copyMode === 'rewrite') req.push('- 文案：按原片结构重写（钩子保留，卖点按新产品重写）')
         else if (copyMode === 'keep_product') req.push('- 文案：产品没变，文案不动（只换了人或场景）')
@@ -886,6 +894,13 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
      * 同时传 `video_urls`（人物视频，形象+口型参考）/ `audio_urls`（人物音色）。
      * ⛔ 不要再让模型去调 voice_studio 合成一条独立音轨——那是「人物没声音」
      *   的降级路径，会让口型和声音两条链分开、极易错位。 */
+    /* ⭐⭐O309 P0（2026-12-06 用户实测「换了人脸但声音没换，口型对不上，不是百分百复刻」）：
+     * **换人物必须连带换声音**——人脸换了、声音还是原片那个人的，嘴型必然对不上。
+     * 三档声音来源（资产人物自带 / AI 生成 / 用户录音），都不选则拒绝生成。 */
+    if (changes.character && voiceMode === 'keep') {
+      req.push('- ⛔换人物必须换声音：人脸已换、声音若沿用原片，口型与音色必然对不上。')
+      req.push('  请在「文案与声音」里改选「AI 生成人声」或「我的资产声音」，否则本片不可生成。')
+    }
     const voiceLine = characterAsset !== null
       ? `- 语音：**用人物资产自带的声音**（「${characterAsset.name}」）——`
         + '把台词的逐字原文写进每段 prompt（他对着镜头说：「<台词>」），'
@@ -924,10 +939,37 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '  · 原片有字幕 → 必须传（位置/样式尽量贴近原片，可用 subtitle_style）；原片无字幕 → 不传；',
       '  · ⛔ 禁止把「烧字幕」交给视频生成模型——它会漏句且烧进像素后不可改；',
       '  · 注意区分：**台词写进 prompt 是给模型「说」的（口播/口型），不是让它「显示」的**——画面里仍不得出现文字。',
+      /* ⭐⭐O309 P0（Hypit 词级锚定方法论）：改一句台词后字幕/B-roll/特效必须自动重排。
+       * Hypit 的核心不是「按秒对齐」而是「按词对齐」——每个词有起止时间，
+       * 改词后按新词序列重算时间轴，不需要人工调秒。
+       * 我们落地的判据：SRT 生成必须用词级时间戳（ASR/字幕产物里带 word timings）。 */
+      '- ⭐词级锚定（硬令）：字幕与画面元素必须**按词对齐**，不是按秒估算——',
+      '  · 每条台词拆成词序列，每个词有自己的起止时间（来自 ASR 词级时间戳或原片字幕）',
+      '  · 改一句台词后，按新词序列**重算**该句的时间轴（动词变了就按新词数分摊原句时长）',
+      '  · ⛔禁止：改文案后沿用旧时间轴硬套（会出现「话说完了字还在」或「字跳得太快」）',
+      '  · B-roll / 特效 / 贴纸的出入点绑定到**词**（不是绑定到秒）',
       /* O175：复刻方式由第一步胶囊选择（与经典 generate() 逐字同源）。 */
       repMode === 'pixel'
-        ? '- 复刻方式：像素复刻——先用 ffmpeg 按分镜切点把原片分段（落盘工作区），逐段调 heightlab_video_generate 时必须传 video_paths=[该段原片分段]（视频参考生视频），prompt 只描述「保持该段原片画面构图节奏 + 替换控制台指定元素」，上一段末帧作为下一段 image_paths 首图压跳变'
-        : '- 复刻方式：分镜驱动（原版）——按分镜方案逐段生成新画面，携带产品/人物/场景参考图（image_paths），以分镜提示词驱动，不要求也不得伪造原片分段视频参考',
+        ? [
+          '- 复刻方式：像素复刻（1:1 主体替换）——**rea-video 的 V2V 编辑方法论**：',
+          '  · 原片按分镜切点分段（ffmpeg，落盘工作区），逐段调 heightlab_video_generate 时**必须**传 video_paths=[该段原片分段]',
+          '  · 上一段末帧作为下一段 image_paths 首图压跳变',
+          '  · ⭐**只替换用户勾选的图层**（人物/产品/场景，见下方 markers），其余全部保留：',
+          '    - 保留：动作、表情、口型、手势',
+          '    - 保留：镜头运动（推/拉/摇/移）、景别、机位、构图',
+          '    - 保留：背景（除非用户勾了「换场景」）、光线、色调',
+          '    - 保留：节奏、时长、切点位置、字幕位置',
+          '    - 保留：BGM 与音效（用 stems 分轨里的 music/effects，不要重新生成）',
+          '  · ⛔禁止：重新生成背景、改变动作幅度、改变镜头运动、改变节奏、改变时长',
+          '  · ⛔禁止：把「保持原片构图」理解成「重新画一个类似构图」——是**在原片画面上替换**，不是重建',
+          '  · prompt 只写一句：替换什么 + 其余保持不变（rea-video 原则：写多了模型会自己发挥）',
+        ].join('\n')
+        : [
+          '- 复刻方式：学它的打法（结构重做）——按分镜方案逐段生成新画面：',
+          '  · 携带产品/人物/场景参考图（image_paths），以分镜提示词驱动',
+          '  · 保留原片的叙事结构与节奏（hook 位置、切点密度），但画面全新',
+          '  · ⛔不要求也不得伪造原片分段视频参考',
+        ].join('\n'),
       '- 执行方式：一次生成——无需中途确认，但每个阶段完成时必须调用 workflow_stage 输出进度',
       /* ⭐⭐⭐O176g（1202 用户实测「拆了脚本却没用上」——本轮最贵的教训）
        *
@@ -2190,6 +2232,13 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     return shell(
       <>
         <div className={css.wizTitle}>换上你的人物</div>
+        {/* ⭐O309 P0：选自己照片时提示必须同时配声音（口型对不上） */}
+        {characterAsset === null && characterImgs.length > 0 ? (
+          <div className={css.wizSub} style={{ color: 'var(--dsw-alias-label-secondary, #8a6d3b)' }}>
+            已传照片：还需要一个声音（选资产人物自带，或在「文案与声音」里选 AI 生成人声）。
+            只换脸不换声音会导致口型对不上。
+          </div>
+        ) : null}
         <div className={css.wizSub}>
           从「我的资产」里选一个现成人物，或自己传 1~3 张照片；都不选 = 保持原片人物。
         </div>
