@@ -1878,6 +1878,40 @@
    * ⛔ 不要改成给品牌层加向下投影（那会压到 logo 上方，O141 已否决）。 */
   box-shadow: 0 -60px 0 0 var(--dsw-alias-bg-base, #f5f6f7);
 }
+
+/* ⭐⭐⭐O308（2026-12-05 用户最后一次实测：「一直往下滑的时候，在输入框的左上角
+ * 和右上角还是会露出来模板的边缘」）——**圆角缺口的底片遮挡**。
+ *
+ * ## 实测根因
+ * 输入卡 `.card` 的 `border-radius: 28px`。圆角意味着卡片盒子的**方形角落**
+ * （左上/右上各约 28×28px 的三角区）**不属于卡片的绘制区域**——那里是透明的。
+ * sticky 容器本身没有背景，所以滚动时模板卡从这两个三角缺口透出来
+ * （用户截图：输入框左上、右上各露出一点彩色模板边）。
+ *
+ * ## 为什么之前所有遮挡都没解决它
+ * O301 的上向投影（`box-shadow: 0 -60px`）只铺在卡片**上方**；品牌层遮挡只覆盖
+ * 品牌层自身范围。**卡片方框内的圆角缺口**是第三块区域，两者都不覆盖。
+ *
+ * ## 修法
+ * 容器 ::before 在**顶部**铺一条与页面同色的实心带（高度覆盖 28px 圆角 + 余量），
+ * z-index:-1 落在卡片与托盘之下（与 .footer 的 -1 同级，DOM 顺序由卡片压住）、
+ * 但在模板之上（父级 sticky 容器 z=2 建立层叠上下文）。
+ * · pointer-events:none（纯遮挡，不挡输入）
+ * · 只覆盖顶部 40px——底部圆角区由灰色托盘（.footer）天然盖住，无需重复
+ * ⛔ 不要改成给 .card 加 box-shadow 外扩：那会在卡片四周补白，把托盘的灰
+ *    一起盖掉（底部圆角处托盘要露出来）。
+ * ⛔ 不要给本容器整体加 background：会把 .footer 的灰底整块盖住。 */
+.composerHero :has(> [data-composer-card])::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 40px;
+  background: var(--dsw-alias-bg-base, #f5f6f7);
+  z-index: -1;
+  pointer-events: none;
+}
 .libraryLeft {
   width: 112px;
   flex-shrink: 0;
