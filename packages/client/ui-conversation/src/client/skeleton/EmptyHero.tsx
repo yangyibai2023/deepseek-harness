@@ -76,18 +76,37 @@ import { REPLICATION_GROUPS } from './HeightLabTemplateDock.tsx'
 // 与新官网 hero 完全一致的两句轮播（data-hero-typewriter / -secondary）。
 /* 2026-11-27（用户拍板）：末尾加品牌句；全部跑完一遍后**永久固定**在
  * 最后一句（不再循环删除）。 */
+/* ⭐O300（2026-12-05 用户令）：「只有在打开 APP 的时候才会走一遍，然后停在
+ * HeightLab 高能实验室。只要不重启，就一直停在 HeightLab 高能实验室就行了。
+ * 这就不用一直动了，不要太乱了。」
+ * 原实现只做了「打完不循环」，但 HeroShell 每次导航/切会话都会重挂载 →
+ * 动画又从头跑一遍。改为 sessionStorage 记忆「本进程已跑完」：
+ *   · 重启 App = 新会话 = sessionStorage 清空 → 再跑一次（符合「打开 APP 时走一遍」）
+ *   · 应用内导航/重挂载 → 直接渲染最终句 + done，无动画（符合「不重启就不要动」） */
 const HERO_TYPING_PHRASES = [
   '从一张产品图，到一支带货视频',
   '文案、图片、视频，电商内容一站生成',
   'HeightLab 高能实验室',
 ]
+const TYPED_DONE_KEY = 'hl-hero-typed-done'
+
+function typedAlreadyDone(): boolean {
+  try { return sessionStorage.getItem(TYPED_DONE_KEY) === '1' } catch { return false }
+}
 
 function useTypewriter(
   phrases: readonly string[], typeMs = 95, holdMs = 2600, deleteMs = 42, gapMs = 600,
 ): { text: string; done: boolean } {
-  const [text, setText] = useState('')
-  const [done, setDone] = useState(false)
+  const finalText = phrases[phrases.length - 1] ?? ''
+  const [text, setText] = useState(() => typedAlreadyDone() ? finalText : '')
+  const [done, setDone] = useState<boolean>(typedAlreadyDone)
   useEffect(() => {
+    /* 本进程已跑过 → 不再动画（用户令：不重启就一直停住）。 */
+    if (typedAlreadyDone()) {
+      setText(finalText)
+      setDone(true)
+      return
+    }
     let phrase = 0
     let chars = 0
     let deleting = false
@@ -101,6 +120,7 @@ function useTypewriter(
           /* 2026-11-27（用户拍板）：最后一句打完即永久固定（不删除不循环）。 */
           if (phrase === phrases.length - 1) {
             setDone(true)
+            try { sessionStorage.setItem(TYPED_DONE_KEY, '1') } catch { /* 非致命 */ }
             return
           }
           deleting = true
@@ -122,7 +142,7 @@ function useTypewriter(
     }
     timer = window.setTimeout(step, 500)
     return () => { window.clearTimeout(timer) }
-  }, [phrases, typeMs, holdMs, deleteMs, gapMs])
+  }, [phrases, typeMs, holdMs, deleteMs, gapMs, finalText])
   return { text, done }
 }
 

@@ -60,7 +60,8 @@ export function ConversationContent(props: ConversationContentProps) {
   // HeightLab V24b：视频复刻模式（侧边栏「视频创作」→「爆款复刻」进入）——
   // 空状态布局切换：hero 引导贴顶、输入卡贴底（.composerHeroReplication）。
   /* O131（2026-11-27 用户拍板）：主页分类选中态——按钮条（输入框上方）与大卡区（下方）共享。 */
-  const [heroCategory, setHeroCategory] = useState<HeroCategory>('all')
+  /* ⭐O300：默认「精选」——与灵感中心默认页一致。 */
+  const [heroCategory, setHeroCategory] = useState<HeroCategory>('featured')
   void HeightLabVideoGrid // O131 回滚保留（见下方 JSX 注释）
   const [replicationMode, setReplicationMode] = useState(
     () => localStorage.getItem('hl-console-mode') === 'replication',

@@ -20,7 +20,12 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { VIDEO_CATALOG } from './HeightLabVideoCatalog.ts'
 
-export type HeroCategory = 'all' | 'copy' | 'image' | 'video' | 'ops' | 'marketing'
+/* ⭐O300（2026-12-05 用户令「输入框上方这个横排按钮应该和灵感中心保持统一」）：
+ * 分类键与灵感中心胶囊一一对应（文字也必须一致，两者共用 INSPIRATION_PILLS）。
+ * 旧的 copy/image/video/ops/marketing 五类已废弃——那是另一套分法，
+ * 与灵感中心对不上，用户实测判定「两者应该完全统一」。 */
+export type HeroCategory =
+  | 'featured' | 'copy' | 'image' | 'video' | 'brand' | 'publish' | 'global'
 
 /* 2026-11-28（用户六次修正）：去彩色 logo（太抢眼）——六个单色线性图标
  * （currentColor，与 DSH 原生 Outline 图标同视觉语言）。 */
@@ -64,20 +69,34 @@ const ArtMarketing = (): ReactNode => (
   </svg>
 )
 
-const CATEGORIES: Array<{ id: HeroCategory; label: string; short: string; Art: () => ReactNode }> = [
-  { id: 'all', label: '全能创作', short: '全能', Art: ArtAll },
-  { id: 'copy', label: '文案编写', short: '文案', Art: ArtCopy },
-  { id: 'image', label: '图片生成', short: '图片', Art: ArtImage },
-  { id: 'video', label: '视频创作', short: '视频', Art: ArtVideo },
-  { id: 'ops', label: '账号运营', short: '账号', Art: ArtOps },
-  { id: 'marketing', label: '营销策略', short: '营销', Art: ArtMarketing },
+/* ⭐O300（2026-12-05 用户令）：「输入框上方这个横排按钮应该和灵感中心保持统一」
+ * ——**唯一权威表**，横排按钮与灵感中心胶囊同用这一份（文字+顺序+内容集合）。
+ *   ① 文字统一：去掉「与」→ 精选/文案洞察/图片详情/视频创意/品牌投放/发布复盘/出海扩张
+ *   ② 内容统一：点某一类 = 灵感中心该类页的同一批模板（itemsFor 同口径过滤）
+ * 定位差异（用户拍板）：「横排=方便用户快速使用；灵感中心=一次性查看」。 */
+export const INSPIRATION_PILLS: Array<{ id: HeroCategory; label: string; Art: () => ReactNode }> = [
+  { id: 'featured', label: '精选', Art: ArtAll },
+  { id: 'copy', label: '文案洞察', Art: ArtCopy },
+  { id: 'image', label: '图片详情', Art: ArtImage },
+  { id: 'video', label: '视频创意', Art: ArtVideo },
+  { id: 'brand', label: '品牌投放', Art: ArtMarketing },
+  { id: 'publish', label: '发布复盘', Art: ArtOps },
+  { id: 'global', label: '出海扩张', Art: ArtAll },
 ]
 
-const CATEGORY_SOURCES: Record<Exclude<HeroCategory, 'all' | 'ops'>, string[]> = {
-  copy: ['文案与 SEO', '品牌与人群'],
+/* 横排按钮在挤压态用的两字缩写（只在创作台挤压时显示，完整态用全名）。 */
+const PILL_SHORT: Record<HeroCategory, string> = {
+  featured: '精选', copy: '文案', image: '图片', video: '视频',
+  brand: '品牌', publish: '发布', global: '出海',
+}
+
+/* 分类 → 目录 category（与灵感中心 HeightLabInspirationShelf 的 typePages 同口径）。 */
+const CATEGORY_SOURCES: Partial<Record<HeroCategory, string[]>> = {
+  copy: ['文案与 SEO', '创意洞察'],
   image: ['电商图片创作', '商品详情页'],
-  video: ['UGC 广告', '视频创意模板'],
-  marketing: ['创意洞察', '广告投放'],
+  brand: ['品牌与人群', '广告投放'],
+  publish: [],
+  global: [],
 }
 
 /* 2026-11-28（用户定稿）：全能创作=八个产品级入口（自定义名称/简介），
@@ -257,11 +276,17 @@ export function openCatalogItem(item: HeroCardItem): void {
 }
 
 
+/* ⭐O300：选中某一类 → 与灵感中心该页**完全一致的内容集合**
+ * （精选=8 个产品级入口；文案洞察/图片详情/品牌投放=对应目录分类；
+ *  视频创意=视频类全集；发布复盘/出海扩张暂无模板，返回空 → 显示筹备中）。 */
 function itemsFor(category: HeroCategory): HeroCardItem[] {
-  if (category === 'all') return mixedSelection()
-  if (category === 'ops') return []
+  if (category === 'featured') return mixedSelection()
+  if (category === 'video') {
+    return VIDEO_CATALOG.filter(item => item.category === '视频创意模板' || item.category === 'UGC 广告')
+  }
   const sources = CATEGORY_SOURCES[category]
-  return VIDEO_CATALOG.filter(item => sources.includes(item.category)).slice(0, 8)
+  if (sources === undefined || sources.length === 0) return []
+  return VIDEO_CATALOG.filter(item => sources.includes(item.category))
 }
 
 /* ── 按钮条（输入框上方，小灰条横排） ─────────────────────────────────── */
@@ -304,7 +329,7 @@ export function HeroCategoryBar({ selected, onSelect, compact = false }: {
       margin: compact ? '-14px auto 0' : '0 auto',
     }}>
       <div style={{ ...barStyle, width: '100%' }} role="tablist" aria-label="创作分类">
-        {CATEGORIES.map(({ id, label, short, Art }) => {
+        {INSPIRATION_PILLS.map(({ id, label, Art }) => {
           const active = selected === id
           return (
             <button
@@ -328,7 +353,7 @@ export function HeroCategoryBar({ selected, onSelect, compact = false }: {
               onMouseLeave={(e) => { if (!active) e.currentTarget.style.color = 'var(--dsw-alias-label-secondary, #666)' }}
             >
               <Art />
-              <span style={{ fontWeight: active ? 600 : 400 }}>{compact ? short : label}</span>
+              <span style={{ fontWeight: active ? 600 : 400 }}>{compact ? PILL_SHORT[id] : label}</span>
             </button>
           )
         })}
@@ -448,22 +473,15 @@ export function HeroCategoryCards({ category, compact = false }: {
   /* O293：实现已提升到模块级 openCatalogItem（与灵感货架共用），此处仅别名。 */
   const openTemplatePanel = openCatalogItem
 
-  if (category === 'ops') {
+  /* ⭐O300：暂无模板的类（发布复盘 / 出海扩张）= 与灵感中心同一句「内容筹备中」。 */
+  if (items.length === 0) {
     return (
       <div style={{
-        display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, padding: '8px 0 2px',
-        width: 'min(var(--dsh-composer-card-max-width, 100%), 100%)', margin: '0 auto',
+        width: 'min(var(--dsh-composer-card-max-width, 100%), calc(100% - 32px))',
+        margin: '24px auto 0', padding: '8px 2px',
+        fontSize: 13, color: 'var(--dsw-alias-label-tertiary, rgba(0,0,0,0.4))',
       }}>
-        {['对标监控', '选题池', '发布排期'].map(label => (
-          <div key={label} style={{
-            height: 88, borderRadius: 12, border: '1px dashed var(--dsw-alias-border-l1, #ddd)',
-            padding: '0 14px', color: 'var(--dsw-alias-label-tertiary, #999)', fontSize: 12,
-            display: 'flex', flexDirection: 'column', gap: 2, justifyContent: 'center',
-          }}>
-            <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--dsw-alias-label-secondary, #666)' }}>{label}</span>
-            <span>内容筹备中——先在「运营面板」使用</span>
-          </div>
-        ))}
+        内容筹备中
       </div>
     )
   }

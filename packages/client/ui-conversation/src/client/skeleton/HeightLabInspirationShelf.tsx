@@ -11,12 +11,13 @@
  *   两列行卡网格 → 区块尾「查看全部」。
  *
  * ## 数据源（⭐1205 用户定稿：内容类型分页 + 页内分节，零重复）
- *   胶囊 = 精选 | 视频玩法 | 图片与详情 | 文案与洞察 | 品牌与投放。
+ *   胶囊 = 精选 | 文案洞察 | 图片详情 | 视频创意 | 品牌投放 | 发布复盘 | 出海扩张
+ *   （⭐O300：文字/顺序取自 INSPIRATION_PILLS 唯一权威表，输入框上方横排按钮共用）。
  *   · 精选页只放 HERO_ALL_ITEMS 8 个产品级入口（不再铺开全集——用户实测
  *     「第一页有全部内容+分页又拆开=严格重复」）；
  *   · 视频玩法页内按 7 个场景分节（MODULE_TEMPLATE_IDS 映射，**只收视频类
  *     条目**）+「更多视频」节（未被场景引用的视频类）；
- *   · 图片与详情 / 文案与洞察 / 品牌与投放 页内按原目录分类分节。
+ *   · 文案洞察 / 图片详情 / 品牌投放 页内按原目录分类分节。
  *   每条模板只有一个家：视频类按场景（或更多视频），非视频类按类型节——
  *   模块映射里的非视频条目（如知识讲解引用的详情页图解）只出现在其类型页。
  *   ⛔ 不用 TEMPLATE_CARDS（实测几乎全空的过时数据源）。
@@ -37,7 +38,7 @@ import {
   MODULE_TEMPLATE_IDS, STUDIO_CARDS, STUDIO_GROUPS,
 } from './HeightLabHubPage.tsx'
 import {
-  HERO_ALL_ITEMS, openCatalogItem, resolveHeroItem, type HeroCardItem,
+  HERO_ALL_ITEMS, INSPIRATION_PILLS, openCatalogItem, resolveHeroItem, type HeroCardItem,
 } from './HeroCategoryDock.tsx'
 import { VIDEO_CATALOG } from './HeightLabVideoCatalog.ts'
 
@@ -267,11 +268,11 @@ export function HeightLabInspirationShelf(): ReactNode {
     const rowsOf = (cat: string): ShelfRow[] =>
       VIDEO_CATALOG.filter(item => item.category === cat).map(item => catalogRow(item, cat))
     return [
-      { pill: '文案与洞察', sections: ['文案与 SEO', '创意洞察'].map(t => ({ title: t, rows: rowsOf(t) })) },
-      { pill: '图片与详情', sections: ['电商图片创作', '商品详情页'].map(t => ({ title: t, rows: rowsOf(t) })) },
-      { pill: '品牌与投放', sections: ['品牌与人群', '广告投放'].map(t => ({ title: t, rows: rowsOf(t) })) },
-      { pill: '发布与复盘', sections: [] },
-      { pill: '出海与扩张', sections: [] },
+      { pill: '文案洞察', sections: ['文案与 SEO', '创意洞察'].map(t => ({ title: t, rows: rowsOf(t) })) },
+      { pill: '图片详情', sections: ['电商图片创作', '商品详情页'].map(t => ({ title: t, rows: rowsOf(t) })) },
+      { pill: '品牌投放', sections: ['品牌与人群', '广告投放'].map(t => ({ title: t, rows: rowsOf(t) })) },
+      { pill: '发布复盘', sections: [] },
+      { pill: '出海扩张', sections: [] },
     ].map(page => ({ ...page, sections: page.sections.filter(sec => sec.rows.length > 0) }))
   }, [])
 
@@ -279,13 +280,9 @@ export function HeightLabInspirationShelf(): ReactNode {
   const match = (r: ShelfRow): boolean =>
     q === '' || r.name.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q)
 
-  /* 业务顺序（1205 用户定稿）：文案 → 图片 → 视频 → 品牌 → 发布 → 出海。 */
-  const pills = [
-    '精选',
-    ...typePages.filter(p => p.pill === '文案与洞察' || p.pill === '图片与详情').map(p => p.pill),
-    '视频与创意',
-    ...typePages.filter(p => p.pill !== '文案与洞察' && p.pill !== '图片与详情').map(p => p.pill),
-  ]
+  /* ⭐O300：胶囊文字与顺序**直接取自 INSPIRATION_PILLS**（HeroCategoryDock 导出）——
+   * 输入框上方横排按钮用的是同一份，两处永远不会再分叉（用户令「两者应该完全统一」）。 */
+  const pills = INSPIRATION_PILLS.map(p => p.label)
 
   return (
     <div style={shelfRoot}>
@@ -313,7 +310,7 @@ export function HeightLabInspirationShelf(): ReactNode {
         ))}
       </div>
       {category === '精选' && <Section title="精选" rows={featuredRows.filter(match)} />}
-      {category === '视频与创意' && videoSections.map(sec => (
+      {category === '视频创意' && videoSections.map(sec => (
         <Section key={sec.key} title={sec.title} rows={sec.rows.filter(match)} />
       ))}
       {typePages
