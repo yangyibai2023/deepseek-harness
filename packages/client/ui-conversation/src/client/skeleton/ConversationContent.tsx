@@ -543,8 +543,24 @@ export function ConversationContent(props: ConversationContentProps) {
       ))}
       {zone !== undefined && renderSlot('conversation.input.dock', zone)}
       {inputBar}
-      {/* O134：hero 态工作区底栏已作为 footer 进入 inputBar 的 sticky 根容器
-       * （见上方 composerFooter）；复刻/模块态仍在上方独立渲染。 */}
+      {/* ⭐⭐O302（2026-12-05 用户实测第二版退回）：「输入框、下方模板的灰色底色、
+       * 上方的横排标题，它们之间不能接触在一块儿，必须留一点边距。」
+       *
+       * ## 为什么只调 margin 不够（第一版失败原因）
+       * 工作区托盘（footer）与模板卡用**同一个灰**（--dsw-specific-sidebar-fill
+       * #f9fafb），且托盘靠 `margin-top:-16px` 向上缩进卡片背后、底部再向下
+       * 延伸约 50px。模板网格的 margin-top 在 flex 里**不会与它合并**，于是
+       * 卡片会直接压在托盘下沿上 —— 两块同色灰连成一片，视觉上就是「挤一块」。
+       *
+       * ## 修法：插入**真实空白间隔层**
+       * 这是一个独立的 flex 兄弟，高度 20px，背景透明（露出页面底色）。
+       * 它排在 inputBar（含托盘）之后、模板网格之前，所以不论托盘向下延伸
+       * 多少，卡片都不会再贴上去；这块白是货真价实的「缝」，不是同色补法。
+       * ⛔ 不要再改用 box-shadow / 同色伪元素补缝——用户明确要「留边距」。
+       * ⛔ 不要动 .composerHero 的 padding-bottom:40px（滚动行程契约，O207 七轮）。 */}
+      {hero && !replicationMode ? (
+        <div aria-hidden style={{ height: 28, flex: 'none' }} data-hl-hero-gap="tpl" />
+      ) : null}
       {/* O131（2026-11-27 用户拍板）：输入框下方=类目模板大卡区。原「精选
           模板网格」HeightLabVideoGrid 隐藏保留（回滚=恢复下行、摘除
           HeroCategoryCards）：

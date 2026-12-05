@@ -298,7 +298,8 @@ const barStyle: CSSProperties = {
    * 首末贴胶囊内缘、中间等距（space-between），不再两侧留白。gap 仅作
    * 换行兜底的最小间距。 */
   display: 'inline-flex', gap: 2, flexWrap: 'wrap', justifyContent: 'space-between',
-  margin: '14px auto 10px',
+  /* ⭐O302：胶囊底与输入卡之间的真实留白 10→16（用户「不能接触在一块儿」）。 */
+  margin: '14px auto 16px',
   /* O134（2026-11-28 用户六次拍板）：全页灰色统一——胶囊底/托盘底/侧栏底
    * 同一个 token（--dsw-specific-sidebar-fill），不再各调各的 rgba。 */
   background: 'var(--dsw-specific-sidebar-fill, #f9fafb)',
@@ -516,14 +517,25 @@ export function HeroCategoryCards({ category, compact = false }: {
        * 阴影也不会撞上 composerSeat 底部那条 36px 白色渐变带。
        * 左右 6px 仅用于容纳 hover 的 scale(1.02) 横向溢出。
        * ⛔ 不动列数/卡高/宽度 —— 卡片视觉与排布不变。 */
-      /* ⭐O301：上内距 4→10——第一排卡不再紧贴横排胶囊下沿（用户「最起码留一条缝」）。 */
-      padding: '10px 6px 0',
+      /* ⭐⭐O302（2026-12-05 用户实测截图退回 O301）：「我要的『缝』是指：输入框、
+       * 下方模板的灰色底色，以及上方的横排标题，它们之间不能接触在一块儿，
+       * 必须留一点边距。你现在都完全挤一块儿了。」
+       *
+       * 上一版我把缝「补成同色」= 视觉上仍然粘连，方向错了。真正的缝隙必须
+       * 是**空白**：模板网格顶边与灰托盘之间露出页面底色。
+       * 这里 padding-top 只留 2px（卡内呼吸），真正的 20px 缝由
+       * margin-top 提供（见下一行）——两者都能被页面底色透出。 */
+      padding: '2px 6px 0',
       width: 'min(var(--dsh-composer-card-max-width, 100%), calc(100% - 32px))',
       /* O149（2026-11-29 用户：「模板和输入框下方没有缝，被灰条挡住融合到
        * 一块儿了，需要分开」）：压缩态上间距 18→32——托盘灰与卡片浅灰同为
        * 低对比灰，18px 在视觉上糊成一片；32px 才读得出"两层分开"。
        * 完整态保持 56（用户已验收形态不动）。 */
-      margin: compact ? '20px auto 0' : '56px auto 0',
+      /* ⭐O302：这就是「输入框/灰托盘 ↔ 模板」之间那道真实空隙——必须整段露出
+       * 页面底色，任何同色补缝（box-shadow 实心投影）都不算缝。
+       * 完整态 56px（O149 已验收值，不动）；压缩态 20→28（右栏打开时托盘与
+       * 卡片都被挤近，20 读不出分层）。 */
+      margin: compact ? '28px auto 0' : '56px auto 0',
       /* O151（1129 用户：「不要融合就行」）：压缩态模板区**自身可滚 + 限高**——
        * 外层栈滚动时它整体上移到"贴住托盘下方"为止，之后只剩它自己内滚，
        * 因此永远钻不到托盘底下（不靠 JS clamp，无回弹/抖动）。 */
