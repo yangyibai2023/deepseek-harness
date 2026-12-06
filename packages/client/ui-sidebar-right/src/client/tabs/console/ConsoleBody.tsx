@@ -1500,9 +1500,12 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     const AssetPanel = panels?.[moduleConsole.moduleId]
     return (
       <div className={css.console}>
+        {/* ⭐O310（2026-12-07 用户令「那些注释、AI 的注释或者一些没用的东西也去掉，
+         * 简化一下」）：原来头部是「大标题 + desc 说明」两层，而 tab 标签已经写着
+         * 同一个名字、更多能力页卡片也刚展示过同一句 desc——面板里再讲一遍纯属
+         * 重复（用户看到的「标题重复三层」）。这里只留标题一行，desc 删掉。 */}
         <div className={css.head}>
           <div className={css.schemaTitle}>{moduleConsole.name}</div>
-          <div className={css.headHint}>{moduleConsole.desc}</div>
         </div>
         {AssetPanel !== undefined
           ? <AssetPanel />
