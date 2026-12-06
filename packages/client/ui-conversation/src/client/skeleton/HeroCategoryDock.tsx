@@ -28,8 +28,11 @@ export type HeroCategory =
   | 'featured' | 'copy' | 'image' | 'video' | 'brand' | 'publish' | 'global'
 
 /* 2026-11-28（用户六次修正）：去彩色 logo（太抢眼）——六个单色线性图标
- * （currentColor，与 DSH 原生 Outline 图标同视觉语言）。 */
-const artSvg = { fill: 'none', viewBox: '0 0 36 36' } as const
+ * （currentColor，与 DSH 原生 Outline 图标同视觉语言）。
+ * ⭐O309（2026-12-07 用户实测「SVG 图标偏上一点点」）：SVG 默认
+ * vertical-align:baseline 会导致图标比文字偏上（flex 容器内基线≠居中线）——
+ * 加 display:block 消除基线参与，flexShrink:0 防挤压变形。 */
+const artSvg = { fill: 'none', viewBox: '0 0 36 36', style: { display: 'block', flexShrink: 0 } }
 const S = { stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
 const ArtAll = (): ReactNode => (
@@ -83,6 +86,12 @@ export const INSPIRATION_PILLS: Array<{ id: HeroCategory; label: string; Art: ()
   { id: 'publish', label: '发布复盘', Art: ArtOps },
   { id: 'global', label: '出海扩张', Art: ArtAll },
 ]
+
+/* ⭐⭐⭐O309（2026-12-07 用户令「把『发布复盘』和『出海扩张』这两个先隐藏，
+ * 不下线，并注释清楚。因为现在没有时间做了，会在后续版本中再上线」）：
+ * 横排胶囊渲染时过滤掉这两个——数据保留（INSPIRATION_PILLS 完整不动），
+ * 只是渲染层不展示。后续版本移除此过滤即恢复。 */
+const HIDDEN_PILLS: ReadonlySet<string> = new Set(['publish', 'global'])
 
 /* 横排按钮在挤压态用的两字缩写（只在创作台挤压时显示，完整态用全名）。 */
 const PILL_SHORT: Record<HeroCategory, string> = {
@@ -348,7 +357,7 @@ export function HeroCategoryBar({ selected, onSelect, compact = false }: {
       margin: compact ? '-14px auto 0' : '0 auto',
     }}>
       <div style={{ ...barStyle, width: '100%' }} role="tablist" aria-label="创作分类">
-        {INSPIRATION_PILLS.map(({ id, label, Art }) => {
+        {INSPIRATION_PILLS.filter(({ id }) => !HIDDEN_PILLS.has(id)).map(({ id, label, Art }) => {
           const active = selected === id
           return (
             <button
