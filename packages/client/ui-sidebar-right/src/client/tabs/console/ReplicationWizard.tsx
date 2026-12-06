@@ -168,6 +168,47 @@ function formatSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
+/**
+ * ⭐⭐O309 FIX-17（2026-12-06 用户报障「选了小杨总，声音不是我的」根因）：
+ * **向导里选人物必须落盘到 `/hl/video-preference`**，否则下游工具读不到声音。
+ *
+ * 事故链（逐层实测，不是推理）：
+ *   ① 用户在复刻向导选了小杨总，UI 显示「形象 + 声音」；
+ *   ② 但本向导**只写 React state**，从未调过 `savePreference`（那是
+ *      `VideoToolbar.tsx` 才有的能力）；
+ *   ③ → `~/.heightlab-dev/video-pref.json` 根本不存在；
+ *   ④ → `heightlab_video_generate` 里 `readLocalPrefCache()` 返回 null；
+ *   ⑤ → `characterAudioUrl` 取不到 → `audio_urls` 没传；
+ *   ⑥ → H3 拿不到克隆音色，直接用了原片原声；
+ *   ⑦ 成片「换了脸、声音还是别人的」。
+ *
+ * 为什么必须前端落盘、不能只靠派发文本：工具只能在 `video-pref.json` 里找声音 URL，
+ * 派发文本里就算写了 URL，`attach_pref_assets` 那条自动附加链也读不到偏好文件。
+ *
+ * ⚠️ 只写与「人物/声音」相关的键，**不覆盖**用户在 VideoToolbar 里设的
+ * 时长/画质/画幅/字幕样式（那是另一套偏好，归 VideoToolbar 管）。
+ */
+async function persistCharacterPreference(asset: CharacterAssetRow | null): Promise<boolean> {
+  try {
+    /* 只传 characterReference 就够：宿主 PUT 分支里的 `enrichAssets()` 会拿它去
+     * 云端查回 video_url / audio_url / frame_urls 并写进缓存。
+     * 传空字符串 = 主动清空（用户取消选中）。 */
+    const res = await fetch('/hl/video-preference', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ characterReference: asset?.ref ?? '' }),
+    })
+    if (!res.ok) {
+      console.warn('[hl/replication] 人物偏好落盘失败（下游可能拿不到声音参考）', res.status)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.warn('[hl/replication] 人物偏好落盘异常', err instanceof Error ? err.message : err)
+    return false
+  }
+}
+
 /* 虚线上传卡（参考图③）：独立组件而非内联函数——内部需要 input ref，
  * 若作为普通函数在主组件渲染流程里调用会打乱 hooks 顺序。 */
 function DropZone(props: {
@@ -952,6 +993,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '  · 文案可微调（换产品时卖点必须换），但**字形与位置要看起来像同一条视频的字幕**；',
           '  · ⭐时间轴按**词级锚定**重算：用 `reflowWords()` 的思路——新文案拆词，按原句时长按字符权重分摊；',
           '  · ⛔ 不许手动调秒（会与口型对不上）；⛔ 不许把字幕烧进生成画面。',
+          '  · ⭐⭐**时长必须留余量，不许压缩台词**（2026-12-06 用户实报：成片 5.175s vs 原片 5.441s，',
+          '    台词被压 4.9% → 「但我不是真人」的「真人」两个字丢了；字幕也因压缩跑在语音前面 0.27s）：',
+          '    - 调 `heightlab_video_generate` 时 **`duration` 传 `ceil(原片秒数)`**（原片 5.441s → 传 6），',
+          '      ⛔ 不要传 5——预算不足必然吞字；工具也支持 4-15 任意整数（不是 5/10/15 白名单）。',
+          '    - 成片时长应 ≥ 原片时长；若短了 → 说明被压缩，**必须按上述重传**，不许交付。',
         ].join('\n')
         : [
           '- ⭐⭐字幕（学它的打法 · 后期烧录硬令）：画面里不得出现文字，合成阶段后期烧录；',
@@ -988,14 +1034,18 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '  ### （铁律③含「版式层逐字重建」「缩窗逐段核对」「画幅=原片」三组硬要求）',
           '',
           '  ### 铁律①：原片段必须真的传进去（1:1 的唯一前提）',
-          '  · 逐段调 heightlab_video_generate 时**必须同时传三个参数**：',
+          '  · 逐段调 heightlab_video_generate 时**必须同时传四个参数**：',
           '    ① `pixel_replicate: true`（声明这是像素复刻，服务端会硬校验）',
           '    ② `video_paths=[该段原片分段]`（本地路径）或 `video_urls=[该段原片URL]`',
-          '    ③ ⛔⛔ `attach_pref_assets: false`（**禁止**再自动附加资产库的克隆视频/声音）',
+          '    ③ ⛔⛔ `attach_pref_assets: false`（**只管克隆视频**：禁止把资产人物的整段视频拼进参考）',
+          '    ④ ✅✅ `attach_pref_voice: true` + `attach_pref_frames: true`',
+          '       （**换人物必须开**——声音来自克隆音色、脸来自关键帧；关掉就是「换了脸声音还是别人的」）',
           '  · ⛔ 缺 `pixel_replicate=true` 或 缺视频参考 → 服务端直接拒绝（错误码 PIXEL_NEEDS_VIDEO_REF）；',
-          '  · ⛔ 不传 `attach_pref_assets=false` → 工具会把「我的资产」里选中人物的克隆视频/声音',
-          '    一起塞进参考，参考秒数翻倍计费，且把「复刻」偷换成「用资产人物重新生成」',
+          '  · ⛔ 不传 `attach_pref_assets=false` → 工具会把人物**克隆视频**塞进参考，',
+          '    参考秒数翻倍计费，且把「复刻」偷换成「用资产人物重新生成」',
           '    （2026-09-18 复刻劫持事故；2026-12-06 实测 ref=20.009s＝5s 原片被算成 20s）；',
+          '  · ⚠️ 三个开关**各管一路**（2026-12-06 拆开，之前是一个开关连带关掉全部）',
+          '    —— assets 管视频、voice 管声音、frames 管关键帧。**别把 voice/frames 也关掉**。',
           '  · ⛔ 不许只靠 prompt 描述背景——那是让模型按文字**重画**，实拍质感必然丢。',
           '    （实测事故：原片是实拍书房，成片背景元素都在但材质/光影全变。）',
           '',
@@ -1018,6 +1068,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '  · 人物缩窗形状**逐段核对**：原片 0.76-4.25s 是**矩形**小窗，4.25-5.44s 切成**圆形**遮罩；',
           '    成片若全程方形 = 不合格（实测事故：圆形窗被画成方形圆角）。',
           '  · 镜头切点、版式层位置全部按拆解结果的 start/end。',
+          '  · ⭐⭐**交付前必须把成片缩放回原片分辨率**（2026-12-06 三轮实测：上游无视我们的',
+          '    ratio/分辨率要求，一律按自己的档位出片 —— 原片 1200×672 连续三次被放大成',
+          '    1280×720 / 1344×768 / 1344×768）。所以**必须**在成片交付前加一步：',
+          '    ```',
+          '    ffmpeg -i <成片> -vf "scale=<原片宽>:<原片高>:flags=lanczos" -c:a copy <最终成片>',
+          '    ```',
+          '    （宽高取拆解结果里的 width/height；⛔ 不许交给上游去「猜」分辨率。）',
+          '  · 自检：交付前 `ffprobe` 核对 width/height **必须等于原片**，不等则重缩。',
           '  · ⭐ 正确做法：在 prompt 里把版式层的**逐字文案**写清楚（这是原片自带的字，不是「描述背景」）；',
           '    铁律②禁止的是描述**实拍场景/光线/材质**，不禁止、而且**必须**写明版式层的文字与卡片。',
           '',
@@ -2359,6 +2417,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                      * 之前只在「prev === 'keep'」时切，用户若之前选过 ai 会保留 ai，
                      * 导致「选了小杨总却用 AI 音色」。现在无条件切到 asset。 */
                     if (next !== null) setVoiceMode('asset')
+                    /* ⭐⭐O309 FIX-17（2026-12-06 用户报障「声音不是我的」）：
+                     * **必须落盘**——只写 state 的话，下游 heightlab_video_generate
+                     * 读不到 `video-pref.json`，`characterAudioUrl` 取不到 → 不传
+                     * `audio_urls` → H3 用原片原声 → 成片声音是别人的。
+                     * 取消选中时传 null，清掉偏好（避免沿用上一次的人物声音）。 */
+                    void persistCharacterPreference(next)
                   }}
                 >
                   <span className={css.wizChoiceTitle}>{a.name}</span>
@@ -2551,7 +2615,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     return shell(
       <>
         <div className={css.wizTitle}>画面与清晰度</div>
-        <div className={css.wizSub}>时长默认跟随原片；直接点「开始生成」也完全没问题。</div>
+        {/* ⭐O309 FIX-19/16：旧文案「时长默认跟随原片」是**误导** ——
+            实际上游按整数秒出片，原片 5.441s 若只给 5s 会把台词压掉 5%（吞字）。
+            正确做法是 duration=ceil(原片)=6s，留出余量。这段说明只是告知用户，
+            真正的约束在派发铁律与工具里（code-hard，不靠文案）。 */}
+        <div className={css.wizSub}>时长按原片自动向上取整（多留一点余量，保证台词完整不被压缩）；直接点「开始生成」即可。</div>
         <div className={css.wizChoices}>
           {(['9:16', '16:9', '1:1'] as const).map(r => (
             <button key={r} type="button" className={`${css.wizChoice} ${ratio === r ? css.wizChoiceOn : ''}`} onClick={() => setRatio(r)}>
