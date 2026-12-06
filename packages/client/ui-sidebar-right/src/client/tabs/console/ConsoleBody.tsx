@@ -421,6 +421,24 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
      * 的场景（实测控制台回落成复刻面板）。 */
     const onModeChange = (e: Event): void => {
       const mode = (e as CustomEvent<{ mode?: unknown }>).detail?.mode
+      /* ⭐⭐⭐O309 SUB-M4（2026-12-07 用户实测「先点其他模板→点爆款复刻，
+       * 第一次显示的还是其他模板，第二次才对」）：
+       *
+       * 根因：进入复刻模式只清了模块/模板**网格态**（onClear），**没有把
+       * agentId 归位到 'replication'**——agentId 停留在上一模板（如 'koubo'），
+       * 渲染查表 AGENT_WIZARDS[agentId] 就交付了上一模板的向导。
+       * 会话切换 effect 的三档优先级里「fresh intent（requested，8 秒窗口）」
+       * 优先级最高——上一模板的 requested 残留恰好压过本次复刻意图。
+       *
+       * 修法：显式进入复刻模式 = 明确的身份声明 → agentId 同步归位
+       * 'replication'（并更新 requested，防止 fresh-intent 窗口反压旧值）。
+       * 不影响其他路径：进入「用过的口播/海报会话」不走 mode-change，
+       * 仍走会话切换 effect 的快照推断（inferSessionAgent）——身份随会话走，
+       * 逐会话正确，互不污染。 */
+      if (mode === 'replication') {
+        setAgentId('replication')
+        setRequestedAgent('replication', { markIntent: false })
+      }
       /* ⭐O175ay：agent 模式等同于「进入某个模板 Agent 的向导」——
        * 与 replication 一样要收掉模块/模板残留（否则面板串台）。 */
       if (mode === 'replication' || mode === 'agent') { onClear(); return }
