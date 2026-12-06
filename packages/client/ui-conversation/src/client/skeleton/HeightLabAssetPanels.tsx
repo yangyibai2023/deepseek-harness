@@ -543,7 +543,9 @@ export function VoiceClonePanel() {
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 10,
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  rowGap: 4,
                   padding: '8px 10px',
                   borderRadius: 'var(--dsw-radius-md, 8px)',
                   background: 'var(--dsw-alias-bg-layer-1, #fff)',
@@ -563,16 +565,21 @@ export function VoiceClonePanel() {
                     <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
                   </svg>
                 </span>
-                {/* 中：名字 + 状态（主副两行，与行卡一致） */}
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, flex: 1 }}>
+                {/* 中：名字 + 状态（主副两行，与行卡一致）。
+                 * ⚠️ 必须 flex:1 且 minWidth:0 + nowrap，否则右侧元素一挤就把
+                 * 中文名字压成单字竖排（实测踩过）。 */}
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, flex: '1 1 auto' }}>
                   <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {item.name ?? '未命名声音'}
                   </span>
-                  <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>
-                    {usable ? '可用' : item.status === 'training' ? '克隆中，稍后可用' : '不可用'}
+                  <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' }}>
+                    {usable ? '可用' : item.status === 'training' ? '克隆中' : '不可用'}
                   </span>
                 </span>
-                {/* 右：主动作「用」+ 次要（试听/改名/删） */}
+                {/* 右：主动作「用」+ 试听 + 改名/删除。
+                 * 试听用原生 audio 会撑到 150px+，把名字挤没——改成固定 88px 窄条
+                 * 并 allow 收缩；改名/删除默认收进「⋯」太复杂，按用户「够简单」
+                 * 保留为小字链接式按钮。 */}
                 <Button
                   variant={usable ? 'primary' : 'ghost'}
                   size="sm"
@@ -582,16 +589,18 @@ export function VoiceClonePanel() {
                   用
                 </Button>
                 {typeof item.preview_url === 'string' && item.preview_url !== '' && (
-                  <audio src={item.preview_url} controls style={{ height: 26, width: 150 }} />
+                  <audio src={item.preview_url} controls style={{ height: 26, width: 88, flexShrink: 0 }} />
                 )}
-                <RenameRow
-                  currentName={item.name ?? ''}
-                  disabled={busy}
-                  onRename={next => renameVoice(item.voice_reference, next)}
-                />
-                <Button variant="ghost" size="sm" disabled={busy} onClick={() => void removeVoice(item.voice_reference)}>
-                  删除
-                </Button>
+                <span style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+                  <RenameRow
+                    currentName={item.name ?? ''}
+                    disabled={busy}
+                    onRename={next => renameVoice(item.voice_reference, next)}
+                  />
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => void removeVoice(item.voice_reference)}>
+                    删除
+                  </Button>
+                </span>
               </div>
             )
           })}
