@@ -1523,6 +1523,11 @@ label.registryOption {
  * 为什么改上游包本体而不是外层覆盖：CSS module 类名带 hash（实测 RmgpKa_pageTab），
  * 外部选择器不可靠；且该页面只被 HeightLab 一级菜单消费，改本体更稳。 */
 .pageTab {
+  /* ⭐O309（2026-12-07 用户令「图标和文字都要在一个水平线上」）：与
+   * libraryTab/opsTabModern 同病同修——flex 化让图标与文字同为 flex 子项
+   * 垂直居中（实测 0.3px），告别行内基线排版的图标抬高。 */
+  display: inline-flex;
+  align-items: center;
   border: none;
   background: transparent;
   padding: 6px 2px;
