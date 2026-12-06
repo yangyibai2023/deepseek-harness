@@ -816,6 +816,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '【视频复刻 · 向导第一步：拆解原片】',
       '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话）',
       `[用户上传了一个视频，本地路径：${source.path}]`,
+      /* ⭐⭐O309（2026-12-06）：拆解也在全新会话执行——禁止把旧任务目录当本片产物 */
+      '- ⛔ 本会话是全新任务：videos/replication/ 下任何**旧**任务目录（旧原片/旧 scene_manifest）都与本片无关，禁止直接拿来当本次拆解结果——必须对上面的路径实际跑 heightlab_video_decompose，产物以本次输出为准',
       '⭐拆解首选工具：heightlab_video_decompose（rea-video 引擎，零 token、确定性、秒级）——',
       '  调用：heightlab_video_decompose(video_path="<上面的本地路径>")',
       '  返回：分镜切点 + 每镜制作方式（实拍/AI/数字人/3D/代码渲染）+ 复刻方案（production_plan）+ 人声/配乐/音效分轨',
@@ -1270,6 +1272,20 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       void sendTask([
         '【视频复刻 · 向导文案预览（只出文案，禁止生成任何画面）】',
         '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具',
+        /* ⭐⭐⭐O309（2026-12-06 用户实测抓到「文案草案是上一条视频的」）：
+         * 本派发原先不带原片路径——而文案步骤在**全新会话**执行（零上下文），
+         * 模型只能去磁盘「找本片」→ 找到 videos/replication/ 下最近的任务目录
+         * → 把**旧视频**的 copy_draft 交了差（用户右侧传的是新片，左侧出的是旧文案）。
+         * 修法：派发自包含——明确本片路径（上传模式用 source.path，链接模式用
+         * 拆解阶段已抓取落盘的 sourceVideo），并硬性禁止读旧任务目录交差。 */
+        ...(source?.path !== undefined
+          ? [`[本任务原片：用户刚上传的视频，本地路径：${source.path}——文案必须逐句来自**这条视频**的口播]`]
+          : typeof sourceVideo === 'string' && sourceVideo !== ''
+            ? [`[本任务原片（拆解阶段已抓取落盘）：${sourceVideo}——文案必须逐句来自**这条视频**的口播]`]
+            : []),
+        '- ⛔ 本会话是全新任务：videos/replication/ 下任何**旧**任务目录都与本片无关——'
+          + '禁止读旧任务的 copy_draft.txt / scene_manifest.json 来交差；'
+          + '动笔前先用上面的路径核一遍这条视频（ffprobe 时长 + 抽几帧看画面），再逐句还原文案',
         `- ${rewrite ? '请按原片结构重写一版' : '请输出本片原口播文案'}：同节奏、同句数、同钩子位置；一句一行，不加解释、不加序号`,
         ...swapRules,
         /* ⭐⭐⭐O175cl（1202 全链审计，**P1·链路断开**）：
