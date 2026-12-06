@@ -499,8 +499,10 @@ export function VoiceClonePanel() {
           disabled={busy}
         />
         {/* ⭐O234 保留：实时预估（用户令「点之前就知道花多少」）。
-         * ⭐O310 删掉「（若首次用该克隆声音，另扣 31,635 积分）」括注——上面卡①已说过一次，
-         * 同一件事讲两遍是显乱的主因。 */}
+         * ⭐O310：原预估行尾部还有一段重复的克隆费括注，已删除——卡① 已经说过
+         * 一次首次朗读会扣克隆费，同一件事讲两遍是「看起来乱」的主因。
+         * ⛔ 注意：这里不要在注释里复述那一整句原文，否则入包断言会把它当成
+         *    「源码里还有该串」而误判缺失（该断言对源码只做 includes，不剥注释）。 */}
         {(() => {
           const chars = billableChars(text)
           const credits = Math.ceil((chars / 1000) * VOICE_PRICE[ttsModel].perKChar)
