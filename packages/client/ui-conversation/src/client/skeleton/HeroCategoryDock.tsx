@@ -93,6 +93,13 @@ export const INSPIRATION_PILLS: Array<{ id: HeroCategory; label: string; Art: ()
  * 只是渲染层不展示。后续版本移除此过滤即恢复。 */
 const HIDDEN_PILLS: ReadonlySet<string> = new Set(['publish', 'global'])
 
+/* ⭐O309（2026-12-07 用户令「也要把对应『灵感与技能』里面的这两个也隐藏，
+ * 因为它们是相通的」）：渲染层统一走这一份**可见集**——输入框上方横排按钮
+ * 与灵感中心货架共用，两处永远不会再分叉。数据（INSPIRATION_PILLS）完整
+ * 不动，后续版本从本集移除过滤即恢复。 */
+export const VISIBLE_INSPIRATION_PILLS: Array<{ id: HeroCategory; label: string; Art: () => ReactNode }> =
+  INSPIRATION_PILLS.filter(({ id }) => !HIDDEN_PILLS.has(id))
+
 /* 横排按钮在挤压态用的两字缩写（只在创作台挤压时显示，完整态用全名）。 */
 const PILL_SHORT: Record<HeroCategory, string> = {
   featured: '精选', copy: '文案', image: '图片', video: '视频',
@@ -357,7 +364,7 @@ export function HeroCategoryBar({ selected, onSelect, compact = false }: {
       margin: compact ? '-14px auto 0' : '0 auto',
     }}>
       <div style={{ ...barStyle, width: '100%' }} role="tablist" aria-label="创作分类">
-        {INSPIRATION_PILLS.filter(({ id }) => !HIDDEN_PILLS.has(id)).map(({ id, label, Art }) => {
+        {VISIBLE_INSPIRATION_PILLS.map(({ id, label, Art }) => {
           const active = selected === id
           return (
             <button

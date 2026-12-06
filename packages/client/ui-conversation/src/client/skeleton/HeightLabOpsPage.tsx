@@ -5120,7 +5120,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'accounts' && css.opsTabModernActive)}
           onClick={() => { setTab('accounts'); setDetail(null) }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconProjects /></span>所有项目
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit', verticalAlign: 'middle' }}><OpsIconProjects /></span>所有项目
         </button>
         <button
           type="button"
@@ -5129,7 +5129,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'bench' && css.opsTabModernActive)}
           onClick={() => { setTab('bench'); setDetail(null) }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconBench /></span>对标
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit', verticalAlign: 'middle' }}><OpsIconBench /></span>对标
         </button>
         <button
           type="button"
@@ -5138,7 +5138,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'signals' && css.opsTabModernActive)}
           onClick={() => { setTab('signals'); setDetail(null) }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconSignals /></span>热点
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit', verticalAlign: 'middle' }}><OpsIconSignals /></span>热点
         </button>
         <button
           type="button"
@@ -5147,7 +5147,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'pool' && css.opsTabModernActive)}
           onClick={() => { setTab('pool'); setDetail(null) }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconPool /></span>选题池{poolPendingCount(loadPool()) > 0 ? `（${String(poolPendingCount(loadPool()))}）` : ''}
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit', verticalAlign: 'middle' }}><OpsIconPool /></span>选题池{poolPendingCount(loadPool()) > 0 ? `（${String(poolPendingCount(loadPool()))}）` : ''}
         </button>
         <button
           type="button"
@@ -5156,7 +5156,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'content' && css.opsTabModernActive)}
           onClick={() => { setTab('content'); setDetail(null) }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconContent /></span>内容
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit', verticalAlign: 'middle' }}><OpsIconContent /></span>内容
         </button>
         <button
           type="button"
@@ -5165,7 +5165,7 @@ export function HeightLabOpsPage() {
           className={clsx(css.opsTabModern, tab === 'retro' && css.opsTabModernActive)}
           onClick={() => { setTab('retro'); setDetail(null) }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}><OpsIconRetro /></span>复盘
+          <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit', verticalAlign: 'middle' }}><OpsIconRetro /></span>复盘
         </button>
         {/* ⭐O176（1130 用户要求）：四平台一键发布。只有当向导交接了成片时才显示，
          * 避免平时占一个空页签让用户困惑「这里能发什么」。 */}

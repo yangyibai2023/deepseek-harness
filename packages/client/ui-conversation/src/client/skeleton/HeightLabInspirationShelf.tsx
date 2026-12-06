@@ -38,7 +38,7 @@ import {
   MODULE_TEMPLATE_IDS, STUDIO_CARDS, STUDIO_GROUPS,
 } from './HeightLabHubPage.tsx'
 import {
-  HERO_ALL_ITEMS, INSPIRATION_PILLS, openCatalogItem, resolveHeroItem, type HeroCardItem,
+  HERO_ALL_ITEMS, VISIBLE_INSPIRATION_PILLS, openCatalogItem, resolveHeroItem, type HeroCardItem,
 } from './HeroCategoryDock.tsx'
 import { VIDEO_CATALOG } from './HeightLabVideoCatalog.ts'
 
@@ -280,9 +280,11 @@ export function HeightLabInspirationShelf(): ReactNode {
   const match = (r: ShelfRow): boolean =>
     q === '' || r.name.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q)
 
-  /* ⭐O300：胶囊文字与顺序**直接取自 INSPIRATION_PILLS**（HeroCategoryDock 导出）——
-   * 输入框上方横排按钮用的是同一份，两处永远不会再分叉（用户令「两者应该完全统一」）。 */
-  const pills = INSPIRATION_PILLS.map(p => p.label)
+  /* ⭐O300：胶囊文字与顺序**直接取自可见集**（HeroCategoryDock 导出）——
+   * 输入框上方横排按钮用的是同一份，两处永远不会再分叉（用户令「两者应该完全统一」）。
+   * ⭐O309（2026-12-07 用户令）：改取 VISIBLE_INSPIRATION_PILLS——横排按钮隐藏
+   * 「发布复盘/出海扩张」后，这里同步隐藏（「它们是相通的」）。 */
+  const pills = VISIBLE_INSPIRATION_PILLS.map(p => p.label)
 
   return (
     <div style={shelfRoot}>

@@ -35,7 +35,10 @@ type LibraryTab = typeof LIBRARY_TABS[number]
  * ⛔ 与运营面板 OpsIcon* 同一套参数 —— 两处都按规范取值，不靠共享代码
  *   （跨包 import 运行时组件会引入新的依赖方向，这里各自内联）。 */
 const TabIconWrap = ({ children }: { children: ReactNode }): ReactNode => (
-  <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit' }}>
+  /* ⭐O309（2026-12-07 用户实测「SVG 图标和文字没有在一个水平线上」）：外层
+   * button 不是 flex，inline-flex span 参与行内排版时基线 = svg 底边 → 图标整体
+   * 被抬到文字基线上方。verticalAlign:middle 让图标盒中点对齐文字 x 高中点。 */
+  <span style={{ display: 'inline-flex', alignItems: 'center', marginRight: 6, color: 'inherit', verticalAlign: 'middle' }}>
     {children}
   </span>
 )
