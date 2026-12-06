@@ -875,6 +875,12 @@
 
 .libraryTab {
   position: relative;
+  /* ⭐O309（2026-12-07 用户令「图标和文字都要在一个水平线上」）：行内布局里
+   * 图标 span 的基线 = svg 底边，verticalAlign:middle 也只能把偏差压到 ~1.8px
+   * （CJK 字形视觉中心与 x 高中点天然差 ~2px）。flex 化让图标与文字同为
+   * flex 子项垂直居中（实测 0.3px，与左栏导航同引擎同精度）。 */
+  display: inline-flex;
+  align-items: center;
   padding: 6px 2px;
   border: none;
   background: transparent;
@@ -2077,6 +2083,10 @@
 }
 
 .opsTabModern {
+  /* ⭐O309：与 .libraryTab 同病同修——flex 化使图标与文字垂直居中（0.3px），
+   * 告别行内基线排版的 ~1.8px 残留。 */
+  display: inline-flex;
+  align-items: center;
   border: none;
   background: transparent;
   padding: 6px 2px;

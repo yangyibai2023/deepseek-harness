@@ -29,46 +29,48 @@ export type HeroCategory =
 
 /* 2026-11-28（用户六次修正）：去彩色 logo（太抢眼）——六个单色线性图标
  * （currentColor，与 DSH 原生 Outline 图标同视觉语言）。
- * ⭐O309（2026-12-07 用户实测「SVG 图标偏上一点点」）：SVG 默认
- * vertical-align:baseline 会导致图标比文字偏上（flex 容器内基线≠居中线）——
- * 加 display:block 消除基线参与，flexShrink:0 防挤压变形。 */
-const artSvg = { fill: 'none', viewBox: '0 0 36 36', style: { display: 'block', flexShrink: 0 } }
-const S = { stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+ * ⭐O309（2026-12-07 用户令「图标大小要和文字大小一致，而且都是 SVG 同一风格的
+ * 图标」）：胶囊图标原来是 36 网格硬缩到 16px——等效描边只有 ~1.07px（分页家族
+ * 是 1.3–1.4），精选星芒墨盒仅 ~8px、品牌投放柱条 ~7px，明显偏小偏细。
+ * 全部重绘为与资料库/运营面板分页**同一家族**：16 网格、strokeWidth 1.4、
+ * 圆角端点、墨盒 ≈11px（y 2.5–13.5），与 15px 文字视觉同大。规范 §二.3 同源。
+ * svg 自身保持 display:block + flexShrink:0（flex 子项不参与基线、防挤压）。 */
+const S16 = { stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+const svg16 = { fill: 'none', viewBox: '0 0 16 16', style: { display: 'block', flexShrink: 0 } } as const
 
 const ArtAll = (): ReactNode => (
-  <svg {...artSvg} width={16} height={16} aria-hidden="true">
-    <path d="M18 6l2.4 6.8L27 15.2l-6.6 2.4L18 24.4l-2.4-6.8L9 15.2l6.6-2.4L18 6Z" {...S} />
+  <svg {...svg16} width={16} height={16} aria-hidden="true">
+    <path d="M8 2.5l1.6 3.9 3.9 1.6-3.9 1.6L8 13.5 6.4 9.6 2.5 8l3.9-1.6L8 2.5Z" {...S16} />
   </svg>
 )
 const ArtCopy = (): ReactNode => (
-  <svg {...artSvg} width={16} height={16} aria-hidden="true">
-    <rect x="8" y="5" width="20" height="26" rx="3" {...S} />
-    <path d="M13 12h10M13 17h10M13 22h7" {...S} />
+  <svg {...svg16} width={16} height={16} aria-hidden="true">
+    <rect x="3" y="2.5" width="10" height="11" rx="2" {...S16} />
+    <path d="M5.8 5.8h4.4M5.8 8h4.4M5.8 10.2h3" {...S16} />
   </svg>
 )
 const ArtImage = (): ReactNode => (
-  <svg {...artSvg} width={16} height={16} aria-hidden="true">
-    <rect x="5" y="8" width="26" height="20" rx="3" {...S} />
-    <circle cx="13" cy="15" r="2.4" {...S} />
-    <path d="m9 24 6-5 5 4 4-3.5 6 5" {...S} />
+  <svg {...svg16} width={16} height={16} aria-hidden="true">
+    <rect x="2.5" y="3" width="11" height="10" rx="2" {...S16} />
+    <circle cx="5.7" cy="6" r="1.1" {...S16} />
+    <path d="m4.5 11 2.6-2.4 2.2 1.9 1.8-1.6 2.4 2.1" {...S16} />
   </svg>
 )
 const ArtVideo = (): ReactNode => (
-  <svg {...artSvg} width={16} height={16} aria-hidden="true">
-    <rect x="5" y="8" width="26" height="20" rx="4" {...S} />
-    <path d="m15 13.5 8 4.5-8 4.5v-9Z" {...S} />
+  <svg {...svg16} width={16} height={16} aria-hidden="true">
+    <rect x="2.5" y="3" width="11" height="10" rx="2.5" {...S16} />
+    <path d="M6.8 5.8v4.4L10.8 8l-4-2.2Z" {...S16} />
   </svg>
 )
 const ArtOps = (): ReactNode => (
-  <svg {...artSvg} width={16} height={16} aria-hidden="true">
-    <circle cx="18" cy="18" r="12" {...S} />
-    <circle cx="18" cy="18" r="6" {...S} />
-    <circle cx="18" cy="18" r="1.6" fill="currentColor" />
+  <svg {...svg16} width={16} height={16} aria-hidden="true">
+    <circle cx="8" cy="8" r="5.5" {...S16} />
+    <circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none" />
   </svg>
 )
 const ArtMarketing = (): ReactNode => (
-  <svg {...artSvg} width={16} height={16} aria-hidden="true">
-    <path d="M8 27V17M15 27V11M22 27v-9M29 27V15" {...S} />
+  <svg {...svg16} width={16} height={16} aria-hidden="true">
+    <path d="M3.5 13V7.5M8 13V3.5M12.5 13V9.5" {...S16} />
   </svg>
 )
 
