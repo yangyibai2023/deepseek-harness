@@ -998,6 +998,23 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '    - 调 `heightlab_video_generate` 时 **`duration` 传 `ceil(原片秒数)`**（原片 5.441s → 传 6），',
           '      ⛔ 不要传 5——预算不足必然吞字；工具也支持 4-15 任意整数（不是 5/10/15 白名单）。',
           '    - 成片时长应 ≥ 原片时长；若短了 → 说明被压缩，**必须按上述重传**，不许交付。',
+          /* ⭐⭐⭐O309 SUB-M1（2026-12-06 设计稿 docs/70-PLANS/2026-12-06-复刻字幕后期烧录设计稿.md）：
+           * 字幕后期烧录「最后一公里」接线。先查记录实锤：拆解 manifest 已含全部原料——
+           *   · `packaging.subtitle*`（位置比例/字号比例/颜色/描边px/加粗/底框/对齐）
+           *   · `subtitles[]`（逐句 {start,end,text}，原片字幕逐字时间轴）
+           * v10 之前只缺「成片→烧录」这一步没人接。接线规则（全部本地，零上游消耗）： */
+          '  · ⭐⭐字幕烧录接线（原片有硬字幕且用户未关闭字幕时**必须执行**，这是交付链的一步，不是可选项）：',
+          '    - 文本源：manifest `subtitles[].text` **逐字**，⛔ 禁止改写/润色/翻译（错字零容忍）；',
+          '    - 时间轴：用**你在成片上做 ASR 验收时的逐句起止区间**（成片实际语音锚点），',
+          '      ⛔ 不要按原片时间等比缩放（成片 6.59s vs 原片 5.44s，等比会在句尾漂移 up to 1s）；',
+          '    - 样式：读 manifest `packaging.subtitle*` 映射到 assemble 的 subtitle_style：',
+          '      position=subtitlePositionRatio、fontScale=subtitleFontScale、color=subtitleColor、',
+          '      bold=subtitleBold、box=subtitleBox、outline=描边px÷字号px（比例值）；',
+          '    - 调用：`heightlab_video_assemble`，segments=[H3 成片]，width/height=原片画幅，',
+          '      subtitle_srt=重排后逐句 SRT，subtitle_style=上述映射 → 输出 `*_sub.mp4` 交付；',
+          '    - ⛔ 原片无硬字幕（manifest 无 subtitles 或用户字幕设置=关闭）→ **保持干净交付**，',
+          '      不得画蛇添足加字幕（跟随原片 = 1:1 复刻的一部分）；',
+          '    - 自检：逐句在位（每句时间窗内字幕带非空）+ 基线六项（人脸/台词/版式/圆窗/字幕行为/时长画幅）不变。',
         ].join('\n')
         : [
           '- ⭐⭐字幕（学它的打法 · 后期烧录硬令）：画面里不得出现文字，合成阶段后期烧录；',
