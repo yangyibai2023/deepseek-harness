@@ -114,8 +114,11 @@
 }
 
 /* The chip title's compass, beside the label the strip lays out; the glyph
-   draws on currentColor, so this ink is the chip rendering's own. */
+   draws on currentColor, so this ink is the chip rendering's own.
+   ⭐O309（2026-12-07 用户实测「SVG 图标偏上」）：SVG 默认 vertical-align:baseline
+   会导致图标比文字偏上——加 display:block 消除基线参与。 */
 .titleIcon {
+  display: block;
   flex: none;
   color: var(--dsw-alias-label-tertiary);
 }
