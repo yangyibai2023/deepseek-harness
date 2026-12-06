@@ -1042,6 +1042,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
            * compare 打分器已存在（heightlab_video_compare，videoReaTools.ts，rea-video compare 封装），
            * 但派发从未指示调用。接线：每段 N=2 候选 → 逐候选 compare 打分 → 交最高分；阈值兜底重跑。 */
           '  · ⭐⭐⭐**多候选择优（每段必须执行）**：每段生成 **2 个候选**（同参数连续两次提交、各自下载），',
+          '    候选 A 不带 variant、**候选 B 传 `variant: 2`**（幂等去重按候选序号区分，',
+          '    否则同参数第二次提交会命中防重复扣费缓存——真机实锤）；',
           '    对每个候选调 `heightlab_video_compare`（original_path=原片，remake_path=候选）拿逐帧对齐分',
           '    （0-100/镜头），**交付分数最高者**；若最高分 < 80 → 允许补跑一次（每段总提交上限 3 次）；',
           '    compare 纯本地算力零积分，两个候选各计费一次（该成本向导/用户已知）。',
