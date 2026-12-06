@@ -37,6 +37,15 @@ import type { ConfigPageForm } from './slot-contract.ts'
 import clsx from 'clsx'
 import css from './PluginManagerPage.module.css'
 
+/* ⛔O309（2026-12-07 用户令）「把『灵感与技能』里面的智能体分页隐藏，先不上线。
+ * 不要删除代码，说明白加到计划里，后期再上线」：智能体页签按钮与整页内容分支
+ * 代码全部保留（见 PluginManagerPage 内 {HIDE_AGENTS_TAB && ...} 渲染位），
+ * 仅隐藏入口。后期上线：把本开关改回 false 即恢复，无需其他改动。
+ * 模块级导出而非函数局部 const：导出名不会被构建器折叠消除，
+ * verify-fixes-in-bundle 探针以本名锚定（HIDE_CONNECTIONS_TAB 是局部 const，
+ * 产物里名字已被消除——先例如此，不动它）。 */
+export const HIDE_AGENTS_TAB: boolean = true
+
 /** Full component props assembled by the main slot renderer. */
 export type PluginManagerPageProps =
   PropsRuntime<'main'>
@@ -1489,6 +1498,11 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
    * 灵感（全量模板货架）为默认页；原「专家」改名「我的 Agent」并隐藏内置专家
    * （折叠展示，见 ui-agent-preset AgentPresetSection）。 */
   const [pageTab, setPageTab] = useState<'inspiration' | 'agents' | 'skills' | 'connections'>('inspiration')
+  /* ⛔O309（HIDE_AGENTS_TAB 配套）：隐藏 agents 页签后若仍停留在该页（如热更时
+   * state 残留），自动回落到 skills，杜绝「页签没了内容还在」的鬼态。 */
+  useEffect(() => {
+    if (HIDE_AGENTS_TAB && pageTab === 'agents') setPageTab('skills')
+  }, [pageTab])
   useEffect(() => { ensure() }, [ensure])
   // Installation highlights visible cards without changing the user's current page.
   const { highlight, clearHighlight } = { highlight: state.highlight, clearHighlight: props.clearHighlight }
@@ -1639,13 +1653,19 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           className={clsx(css.pageTab, pageTab === 'skills' && css.pageTabActive)}
           onClick={() => { setPageTab('skills') }}
         ><span className={css.pageTabIcon}><IconSparkleMedium size={16} /></span>{t('pageTabSkills')}</button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={pageTab === 'agents'}
-          className={clsx(css.pageTab, pageTab === 'agents' && css.pageTabActive)}
-          onClick={() => { setPageTab('agents') }}
-        ><span className={css.pageTabIcon}><IconUserOutlineMedium size={16} /></span>智能体</button>
+        {/* ⛔O309（2026-12-07 用户令）「把『灵感与技能』里面的智能体分页隐藏，
+         * 先不上线。不要删除代码，说明白加到计划里，后期再上线」：
+         * 智能体页签按钮+智能体页内容分支整段保留，仅由 HIDE_AGENTS_TAB 控制
+         * 渲染（与上方 HIDE_CONNECTIONS_TAB 同一先例）。后期上线：改 false 即回。 */}
+        {!HIDE_AGENTS_TAB && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={pageTab === 'agents'}
+            className={clsx(css.pageTab, pageTab === 'agents' && css.pageTabActive)}
+            onClick={() => { setPageTab('agents') }}
+          ><span className={css.pageTabIcon}><IconUserOutlineMedium size={16} /></span>智能体</button>
+        )}
         {/* O214（1203 用户：「连接暂时隐藏先不要删除，到时候还会开启」）：
          * 保留整段按钮代码，仅由 HIDE_CONNECTIONS_TAB 控制渲染。 */}
         {!HIDE_CONNECTIONS_TAB && (
