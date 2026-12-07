@@ -224,6 +224,21 @@ export class WorkspaceRegistry extends Service {
 
     await this.indexLiveSessions()
     this.validateStoredState(this.requireState())
+    /* ⭐⭐⭐O310（2026-12-07 用户令「把默认位置改成我的工作区，不要再有未分组；
+     * 评估老用户影响」）：cwd 匹配的掉队会话补登记。
+     *
+     * 根因（dev 实测）：会话树的分组 = 注册表 sessionIds 索引；创建路径没走
+     * attachSession 的会话（bot/复刻/历史遗留）全部落入「未分组」桶——注册表
+     * 只登记 1 条而持久化会话 900+。
+     *
+     * 规则（与 attachSession 同一前提：cwd 严格等于工作区 path）：
+     *   · 未被任何工作区登记 + cwd === 某非团队工作区 path → 补登记进该工作区
+     *   · 团队工作区（标题「团队」）绝不接收（「个人绝不停团队」铁律）
+     *   · 无匹配 → 保持未分组（不硬塞）
+     * 幂等：已登记的跳过；每次宿主启动跑一遍，收敛后零写入。
+     * 老用户影响：只补 sessionIds 登记索引，会话内容/云端记录零改动；
+     * 补登记决策逐条落日志可审计。 */
+    await this.healUnownedSessionsByCwd()
     this.rebuildEntities()
     this.reportFilteredCandidates()
   }
@@ -906,6 +921,61 @@ export class WorkspaceRegistry extends Service {
       + healed.join(', '),
     )
     for (const decision of decisions) console.warn(`[workspace-heal]   ${decision}`)
+  }
+
+  /**
+   * HeightLab O310（2026-12-07）掉队会话补登记自愈。
+   *
+   * 「未分组」堆积的根因：会话 cwd 与某工作区 path 匹配，但创建路径未走
+   * attachSession → sessionIds 缺登记 → 树里归入未分组。
+   * 规则：未被任何工作区登记 + cwd === 某非团队工作区 path → 补登记；
+   * 团队（标题「团队」）绝不接收；无匹配保持未分组。
+   * 幂等（includes 去重）；决策逐条落 console.warn 可审计。
+   */
+  private async healUnownedSessionsByCwd(): Promise<void> {
+    const table = this.requireTable()
+    if (table.size === 0) return
+    /* ⛔ O310 教训（本次事故）：记录对象**不带 id 字段**——Map 的键才是 id。
+     * 用 `record.id` 当写入键会造出 key=undefined 的幽灵工作区，
+     * validateStoredState 直接 throw「absent from registry order」→
+     * 全部下游服务 pending（正是 0.5.9 自愈要防的那类启动事故）。
+     * 因此：① 以 entries() 的键为权威 id；② 只允许写回
+     * requireState().workspaceIds 里登记过的既有工作区。 */
+    const orderedIds = this.requireState().workspaceIds
+    const updates = new Map<WorkspaceId, { record: WorkspaceRecord; sessionIds: SessionId[] }>()
+    const decisions: string[] = []
+    for (const [sessionId, cwdPath] of this.sessionPaths) {
+      let owned = false
+      let targetId: WorkspaceId | undefined
+      let targetRecord: WorkspaceRecord | undefined
+      for (const [id, record] of table.entries()) {
+        if (record.sessionIds.includes(sessionId)) { owned = true; break }
+        if (record.title === '团队') continue
+        if (record.path === cwdPath && orderedIds.includes(id) && targetId === undefined) {
+          targetId = id
+          targetRecord = record
+        }
+      }
+      if (owned || targetId === undefined || targetRecord === undefined) continue
+      let entry = updates.get(targetId)
+      if (entry === undefined) {
+        entry = { record: targetRecord, sessionIds: [...targetRecord.sessionIds] }
+        updates.set(targetId, entry)
+      }
+      if (entry.sessionIds.includes(sessionId)) continue
+      entry.sessionIds.push(sessionId)
+      decisions.push(`${sessionId} → ${targetId}(${targetRecord.title}) by cwd`)
+    }
+    if (updates.size === 0) return
+    for (const [id, { record, sessionIds }] of updates) {
+      if (!orderedIds.includes(id)) continue
+      await table.put(id, { ...record, sessionIds: [...sessionIds], updatedAt: new Date().toISOString() })
+    }
+    console.warn(
+      `[workspace-heal] attached ${decisions.length} unowned session(s) by cwd: `
+      + decisions.slice(0, 8).join(', ')
+      + (decisions.length > 8 ? ` …(+${decisions.length - 8})` : ''),
+    )
   }
 
   /**
