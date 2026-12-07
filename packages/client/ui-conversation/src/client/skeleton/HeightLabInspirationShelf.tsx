@@ -93,7 +93,10 @@ const rowCard: CSSProperties = {
 const iconBox: CSSProperties = {
   flex: '0 0 auto', width: 40, height: 40, borderRadius: 9,
   display: 'flex', alignItems: 'center', justifyContent: 'center',
-  border: '0.5px solid var(--dsw-alias-stroke-primary, rgba(0,0,0,0.08))',
+  /* O311（1207）：原写 `--dsw-alias-stroke-primary` —— 中央主题里**没有这个
+   * token**（verify-css-tokens 报「被引用但未定义 → 暗色模式不换色」）。
+   * 改用既有 `--dsw-alias-border-l1`（InputBar 描边同一 token，亮/暗两块都有定义）。 */
+  border: '0.5px solid var(--dsw-alias-border-l1, rgba(0,0,0,0.08))',
   overflow: 'hidden',
 }
 const coverImg: CSSProperties = {
