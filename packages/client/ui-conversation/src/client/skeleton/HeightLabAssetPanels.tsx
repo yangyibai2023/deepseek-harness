@@ -20,7 +20,7 @@
  *
  * 刻意**不使用** `<input type="file">` 的可见形态：那是英文的来源。
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 
 interface VoiceItem {
@@ -280,7 +280,7 @@ function readAsBase64(file: File): Promise<string> {
       const raw = String(reader.result ?? '')
       resolve(raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw)
     }
-    reader.onerror = () => reject(new Error('读取文件失败'))
+    reader.onerror = () => { reject(new Error('读取文件失败')) }
     reader.readAsDataURL(file)
   })
 }
@@ -316,7 +316,7 @@ export function VoiceClonePanel() {
 
   useEffect(() => { void loadVoices() }, [loadVoices])
 
-  const cloneVoice = async (file: File): Promise<void> => {
+  const cloneVoice = async (file: File): Promise<boolean> => {
     const name = voiceName.trim() || file.name.replace(/\.[^.]+$/, '') || '我的声音'
     setCloning(true)
     setNotice(null)
@@ -325,7 +325,7 @@ export function VoiceClonePanel() {
       form.append('title', name)
       form.append('audio', file)
       const response = await fetch('/hl/voices', { method: 'POST', body: form })
-      if (!response.ok) { setNotice(await errorText(response)); return }
+      if (!response.ok) { setNotice(await errorText(response)); return false }
       const data = (await response.json().catch(() => ({}))) as {
         voice_reference?: string
         price_note?: string
@@ -336,21 +336,23 @@ export function VoiceClonePanel() {
       }
       if (typeof data.voice_reference !== 'string') {
         setNotice('声音克隆失败，请稍后重试。')
-        return
+        return false
       }
       setSelected(data.voice_reference)
       setVoiceName('')
-      /* 克隆成功 → 立刻把试听音频挂到播放器并自动播放。
-       * 用户的反馈闭环：听到自己的声音 = 克隆真的成功了。 */
+      /* ⭐O310 克隆即激活：demo_audio 是上游在克隆时同步合成的试听。
+       * 拿到它 = 音色已被「使用」= 不会被 7 天规则回收。 */
       if (typeof data.demo_audio === 'string' && data.demo_audio !== '') {
         setDemoAudio(data.demo_audio)
-        setNotice('声音克隆成功，已在上方自动试听。')
+        setNotice('声音克隆成功，请试听确认音色。')
       } else {
         setNotice(data.price_note ?? '声音克隆已创建，可以直接用它朗读了。')
       }
       await loadVoices()
+      return true
     } catch {
       setNotice('网络异常，请稍后重试。')
+      return false
     } finally {
       setCloning(false)
     }
@@ -425,280 +427,279 @@ export function VoiceClonePanel() {
   }
 
   const readyVoices = voices.filter(item => item.status === 'ready')
-  /* ⭐O310（2026-12-07 用户令「侧边栏上方是不是应该有个切换？声音库在哪看呢」）：
-   * 面板拆成两个**平级视图**——「克隆」和「我的声音」。用户的核心诉求就是这两件事，
-   * 不需要在一屏里滚动找。默认停在克隆（首次使用的主路径），已克隆过声音的老用户
-   * 会自然切到「我的声音」查看/使用。
-   * 数据始终来自 /hl/voices（退出软件再登录也在，服务端是真源）。 */
-  const [panelTab, setPanelTab] = useState<'clone' | 'library'>('clone')
+  /* ⭐⭐⭐O310 三轮（2026-12-07 用户令）：面板必须遵循右侧控制台的
+   * 「下一步、下一步」向导逻辑——不能两屏平铺。
+   * 三步：① 克隆我的声音 → ② 试听确认 → ③ 朗读与声音库。
+   * 交互规格对齐复刻向导（O172/O295/O297）：圆点进度 + 上一步箭头 +
+   * 「第 N 步 · 共 3 步」 + 底部主按钮「下一步」。O297 标准模式：一屏一个主输入。 */
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1)
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
 
-  /* ⭐O310：顶部切换（克隆 / 我的声音）。样式复用全站已验收的胶囊规格：
-   * 选中白底+轻投影+加粗，未选中透明。与"灵感与技能"等页面同一视觉语言。 */
-  const tabBtn = (key: 'clone' | 'library', label: string, count?: number): ReactNode => {
-    const active = panelTab === key
-    return (
+  /* 向导外壳（复刻向导同款视觉：上一步箭头 + 圆点进度 + 第 N 步 · 共 3 步）。 */
+  const stepDots = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1 }}>
+      {[1, 2, 3].map(i => (
+        <span
+          key={i}
+          aria-hidden="true"
+          style={{
+            width: i === wizardStep ? 8 : 6,
+            height: i === wizardStep ? 8 : 6,
+            borderRadius: 999,
+            background: i === wizardStep ? 'var(--dsw-alias-label-primary)' : 'rgba(127,127,127,0.35)',
+            transition: 'all 0.15s ease',
+          }}
+        />
+      ))}
+    </div>
+  )
+  const wizardChrome = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
       <button
-        key={key}
         type="button"
-        role="tab"
-        aria-selected={active}
-        onClick={() => { setPanelTab(key) }}
+        aria-label="上一步"
+        disabled={wizardStep === 1 || cloning || busy}
+        onClick={() => setWizardStep(wizardStep === 3 ? 2 : 1)}
         style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 5,
-          padding: '6px 2px',
-          border: 'none',
-          background: 'transparent',
-          color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
-          fontSize: 15,
-          fontWeight: active ? 600 : 500,
-          cursor: 'pointer',
+          width: 26, height: 26, borderRadius: 8, border: 'none',
+          background: 'rgba(127,127,127,0.07)', color: 'var(--dsw-alias-label-secondary)',
+          fontSize: 14, lineHeight: 1, cursor: wizardStep === 1 ? 'default' : 'pointer',
+          opacity: wizardStep === 1 ? 0.35 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
           fontFamily: 'inherit',
         }}
       >
-        {label}
-        {count !== undefined && count > 0 && (
-          <span style={{ fontSize: 11, opacity: 0.7 }}>{count}</span>
-        )}
+        ‹
       </button>
-    )
+      {stepDots}
+      <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' }}>
+        第 {wizardStep} 步 · 共 3 步
+      </span>
+    </div>
+  )
+  const stepTitleStyle: React.CSSProperties = {
+    fontSize: 16, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', margin: 0,
   }
+  const wizardFooter = (primaryLabel: React.ReactNode, onPrimary: () => void, primaryDisabled: boolean) => (
+    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 2 }}>
+      <Button variant="primary" size="md" disabled={primaryDisabled} onClick={onPrimary}>
+        {primaryLabel}
+      </Button>
+    </div>
+  )
 
   return (
     <div style={panelStyle}>
-      {/* ⭐O310 二轮：顶部切换改为**运营面板文字 tab 规范**（opsTabModern 同款）——
-       * 无胶囊底，选中=主色+加粗，其余三级灰；gap 24、padding 6px 2px、15px。
-       * 一级页规范 §二.1「贴顶无分割线」+ §二.2「选中态用主色+加粗」。 */}
-      <div
-        role="tablist"
-        aria-label="声音面板"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 24,
-          padding: '2px 2px 0',
-        }}
-      >
-        {tabBtn('clone', '克隆声音')}
-        {tabBtn('library', '我的声音', voices.length)}
-      </div>
+      {wizardChrome}
 
-      {/* ① 克隆声音 */}
-      {panelTab === 'clone' && (
-        <div style={cardStyle}>
-          {/* ⭐O310 二轮：卡内标题删掉——tab 已叫「克隆声音」（O169「标题移除」同族），
-           * 灰底卡直接从输入框开始。 */}
-          <input
-            style={singleLineStyle()}
-            value={voiceName}
-            placeholder="给这个声音起个名字（可留空）"
-            onChange={event => setVoiceName(event.target.value)}
-            disabled={cloning}
-          />
-          <div style={rowStyle}>
-            <HiddenFilePicker
-              accept="audio/mpeg,audio/wav,audio/mp4,.mp3,.wav,.m4a"
+      {/* ═══ 第 1 步 · 克隆我的声音（O297 标准模式：一屏一个主输入=上传录音） ═══ */}
+      {wizardStep === 1 && (
+        <>
+          <h3 style={stepTitleStyle}>克隆我的声音</h3>
+          <div style={cardStyle}>
+            <input
+              style={singleLineStyle()}
+              value={voiceName}
+              placeholder="给这个声音起个名字（可留空）"
+              onChange={event => setVoiceName(event.target.value)}
               disabled={cloning}
-              label={cloning ? '正在克隆…' : '上传录音'}
-              hint="mp3 / wav / m4a · 10 秒～5 分钟"
-              onPick={file => void cloneVoice(file)}
             />
-          </div>
-          {/* ⭐O310（2026-12-07 用户令「那些注释、AI 的注释或者一些没用的东西也去掉，
-         * 简化一下」）：原来这里有两段灰字（用法整句 + 两行积分说明），现已合并压缩成
-         * 一行——只保留用户真正需要知道的那件事（首次朗读会扣一次克隆费）。
-         * 「创建不扣积分」不写：不扣钱的事不需要解释。 */}
-          <p style={{ ...hintStyle, fontSize: 11 }}>
-            首次朗读时一次性扣 31,635 积分
-          </p>
-          {/* ⭐O310：克隆成功后上游同步合成的试听音频就地播放——用户不用滚动到
-         * 下面的朗读卡。这也是「克隆完成即已使用」的证据（音色不会 7 天失效）。 */}
-          {demoAudio !== null && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ ...hintStyle, fontSize: 11, flexShrink: 0 }}>试听：</span>
-              <audio src={demoAudio} controls autoPlay style={{ height: 30, flex: 1, minWidth: 160 }} />
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ③ 我的声音 —— ⭐O310（用户令「一定要美观、界面必须足够简单」）：
-       * 从「一行挤着 名字·状态 + 播放器 + 改名 + 删除」改成**行卡**（复用灵感货架
-       * 行卡视觉：左侧主副标题两行、右侧紧凑动作），每行只露「用」一个主动作，
-       * 播放/改名/删除收进次要位置。用户第一眼看到的是「有哪些声音、点哪个用」。 */}
-      {panelTab === 'library' && voices.length === 0 && (
-        <div style={cardStyle}>
-          <p style={{ ...hintStyle, textAlign: 'center', padding: '20px 0' }}>
-            还没有克隆过声音。切到「克隆声音」上传一段录音开始。
-          </p>
-        </div>
-      )}
-      {panelTab === 'library' && voices.length > 0 && (
-        <div style={cardStyle}>
-          {/* ⭐O310 二轮：卡标题「我的声音」与 tab 重复，计数已在 tab 上，删。 */}
-          {voices.map((item) => {
-            const usable = item.status === 'ready'
-            return (
-              <div
-                key={item.voice_reference}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 8,
-                  rowGap: 4,
-                  padding: '8px 10px',
-                  borderRadius: 'var(--dsw-radius-md, 8px)',
-                  background: 'var(--dsw-alias-bg-layer-1, #fff)',
-                }}
-              >
-                {/* 左：麦克风图标（与更多能力页同一图标语言，单色线性） */}
-                <span
-                  aria-hidden="true"
-                  style={{ display: 'flex', flexShrink: 0, color: 'var(--dsw-alias-label-tertiary)' }}
-                >
-                  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" style={{ display: 'block' }}>
-                    <path
-                      d="M8 2.5a2 2 0 0 0-2 2v3a2 2 0 0 0 4 0v-3a2 2 0 0 0-2-2Z"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                    />
-                    <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                  </svg>
-                </span>
-                {/* 中：名字 + 状态（主副两行，与行卡一致）。
-                 * ⚠️ 必须 flex:1 且 minWidth:0 + nowrap，否则右侧元素一挤就把
-                 * 中文名字压成单字竖排（实测踩过）。 */}
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, flex: '1 1 auto' }}>
-                  <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.name ?? '未命名声音'}
-                  </span>
-                  <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' }}>
-                    {usable ? '可用' : item.status === 'training' ? '克隆中' : '不可用'}
-                  </span>
-                </span>
-                {/* 右：主动作「用」+ 试听 + 改名/删除。
-                 * 试听用原生 audio 会撑到 150px+，把名字挤没——改成固定 88px 窄条
-                 * 并 allow 收缩；改名/删除默认收进「⋯」太复杂，按用户「够简单」
-                 * 保留为小字链接式按钮。 */}
-                <Button
-                  variant={usable ? 'primary' : 'ghost'}
-                  size="sm"
-                  disabled={!usable || busy}
-                  onClick={() => { setSelected(item.voice_reference); setNotice(`已选用「${item.name ?? '未命名声音'}」，输入文案点开始朗读即可。`) }}
-                >
-                  用
-                </Button>
-                {typeof item.preview_url === 'string' && item.preview_url !== '' && (
-                  <audio src={item.preview_url} controls style={{ height: 26, width: 88, flexShrink: 0 }} />
-                )}
-                <span style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
-                  <RenameRow
-                    currentName={item.name ?? ''}
-                    disabled={busy}
-                    onRename={next => renameVoice(item.voice_reference, next)}
-                  />
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => void removeVoice(item.voice_reference)}>
-                    删除
-                  </Button>
-                </span>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {/* ② 朗读（属于「我的声音」视图：选了声音才有意义） */}
-      {panelTab === 'library' && (
-        <div style={cardStyle}>
-          <div style={labelStyle}>输入文案朗读</div>
-          {readyVoices.length > 0 && (
             <div style={rowStyle}>
-              <span style={hintStyle}>使用声音：</span>
-              <select
-                value={selected}
-                onChange={event => setSelected(event.target.value)}
-                style={{
-                  padding: '6px 8px',
-                  fontSize: '12px',
-                  borderRadius: 'var(--dsw-radius-md, 8px)',
-                  /* O234：输入控件同样遵守「无边框」规范 —— 用灰底 + 圆角区分，不画线。 */
-                  border: 'none',
-                  background: 'var(--dsw-alias-bg-base, transparent)',
-                  color: 'var(--dsw-alias-label-primary)',
-                }}
-              >
-                <option value="">默认合成音</option>
-                {readyVoices.map(item => (
-                  <option key={item.voice_reference} value={item.voice_reference}>
-                    {item.name ?? '未命名声音'}
-                  </option>
-                ))}
-              </select>
+              <HiddenFilePicker
+                accept="audio/mpeg,audio/wav,audio/mp4,.mp3,.wav,.m4a"
+                disabled={cloning}
+                label={pendingFile === null ? '上传录音' : `已选：${pendingFile.name.length > 16 ? pendingFile.name.slice(0, 16) + '…' : pendingFile.name}`}
+                hint="mp3 / wav / m4a · 10 秒～5 分钟"
+                onPick={file => setPendingFile(file)}
+              />
             </div>
+            <p style={{ ...hintStyle, fontSize: 11 }}>
+              首次朗读时一次性扣 31,635 积分
+            </p>
+          </div>
+          {wizardFooter(
+            cloning ? '正在克隆…' : '下一步',
+            () => {
+              void (async () => {
+                if (pendingFile === null) return
+                const okFlag = await cloneVoice(pendingFile)
+                if (okFlag) setWizardStep(2)
+              })()
+            },
+            pendingFile === null || cloning,
           )}
-          {/* ⭐O310（用户令「简化、够简单」）：音质从两张占半屏的卡压成两颗胶囊，
-         * 去掉 desc 行（单价是中间量——下面预估行已经直接给出最终积分）。
-         * 选中态沿用全站胶囊规格：白底 + 轻投影 + 加粗。 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {(Object.keys(VOICE_PRICE) as Array<keyof typeof VOICE_PRICE>).map((key) => {
-              const active = ttsModel === key
+        </>
+      )}
+
+      {/* ═══ 第 2 步 · 试听确认（克隆即激活：demo 在克隆时已合成） ═══ */}
+      {wizardStep === 2 && (
+        <>
+          <h3 style={stepTitleStyle}>试听你的声音</h3>
+          <div style={cardStyle}>
+            {demoAudio !== null ? (
+              <audio src={demoAudio} controls autoPlay style={{ width: '100%', height: 34 }} />
+            ) : (
+              <p style={hintStyle}>未取得试听音频，可直接进入下一步朗读。</p>
+            )}
+            <p style={{ ...hintStyle, fontSize: 11 }}>
+              该音色已激活：可长期复用，不会因闲置被上游回收。
+            </p>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
+            <Button
+              variant="ghost" size="md"
+              onClick={() => { setDemoAudio(null); setPendingFile(null); setWizardStep(1) }}
+            >
+              重新克隆
+            </Button>
+            <Button variant="primary" size="md" onClick={() => setWizardStep(3)}>
+              下一步
+            </Button>
+          </div>
+        </>
+      )}
+
+      {/* ═══ 第 3 步 · 声音库 + 朗读 ═══ */}
+      {wizardStep === 3 && (
+        <>
+          <div style={cardStyle}>
+            <div style={labelStyle}>我的声音</div>
+            {voices.length === 0 && (
+              <p style={hintStyle}>还没有声音。点上方 ‹ 回到第 1 步克隆。</p>
+            )}
+            {voices.map((item) => {
+              const usable = item.status === 'ready'
               return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTtsModel(key)}
-                  aria-pressed={active}
+                <div
+                  key={item.voice_reference}
                   style={{
-                    padding: '5px 12px',
-                    border: 'none',
-                    borderRadius: 999,
-                    background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'rgba(127,127,127,0.055)',
-                    boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
-                    color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
-                    fontSize: 12,
-                    fontWeight: active ? 600 : 400,
-                    cursor: 'pointer',
-                    fontFamily: 'inherit',
+                    display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, rowGap: 4,
+                    padding: '8px 10px', borderRadius: 'var(--dsw-radius-md, 8px)',
+                    background: selected === item.voice_reference
+                      ? 'var(--dsw-alias-bg-layer-1, #fff)'
+                      : 'rgba(127,127,127,0.07)',
                   }}
                 >
-                  {VOICE_PRICE[key].label}
-                </button>
+                  <span
+                    aria-hidden="true"
+                    style={{ display: 'flex', flexShrink: 0, color: 'var(--dsw-alias-label-tertiary)' }}
+                  >
+                    <svg width={16} height={16} viewBox="0 0 16 16" fill="none" style={{ display: 'block' }}>
+                      <path
+                        d="M8 2.5a2 2 0 0 0-2 2v3a2 2 0 0 0 4 0v-3a2 2 0 0 0-2-2Z"
+                        stroke="currentColor" strokeWidth="1.4"
+                      />
+                      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                    </svg>
+                  </span>
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, flex: '1 1 auto' }}>
+                    <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.name ?? '未命名声音'}
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' }}>
+                      {item.status === 'ready' ? '可用' : item.status === 'training' ? '克隆中' : '不可用'}
+                    </span>
+                  </span>
+                  <Button
+                    variant={usable && selected === item.voice_reference ? 'primary' : 'ghost'}
+                    size="sm"
+                    disabled={!usable || busy}
+                    onClick={() => setSelected(item.voice_reference)}
+                  >
+                    {selected === item.voice_reference ? '已选' : '用'}
+                  </Button>
+                  {typeof item.preview_url === 'string' && item.preview_url !== '' && (
+                    <audio src={item.preview_url} controls style={{ height: 26, width: 88, flexShrink: 0 }} />
+                  )}
+                  <span style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+                    <RenameRow
+                      currentName={item.name ?? ''}
+                      disabled={busy}
+                      onRename={next => renameVoice(item.voice_reference, next)}
+                    />
+                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => void removeVoice(item.voice_reference)}>
+                      删除
+                    </Button>
+                  </span>
+                </div>
               )
             })}
           </div>
-          <textarea
-            style={textFieldStyle()}
-            value={text}
-            placeholder="输入要朗读的文案"
-            onChange={event => setText(event.target.value)}
-            disabled={busy}
-          />
-          {/* ⭐O234 保留：实时预估（用户令「点之前就知道花多少」）。
-         * ⭐O310：原预估行尾部还有一段重复的克隆费括注，已删除——卡① 已经说过
-         * 一次首次朗读会扣克隆费，同一件事讲两遍是「看起来乱」的主因。
-         * ⛔ 注意：这里不要在注释里复述那一整句原文，否则入包断言会把它当成
-         *    「源码里还有该串」而误判缺失（该断言对源码只做 includes，不剥注释）。 */}
-          {(() => {
-            const chars = billableChars(text)
-            const credits = Math.ceil((chars / 1000) * VOICE_PRICE[ttsModel].perKChar)
-            return (
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                <span style={hintStyle}>{chars.toLocaleString()} 字符</span>
-                <span style={{ ...hintStyle, color: 'var(--dsw-alias-label-secondary)' }}>
-                  预计 <strong>{credits.toLocaleString()} 积分</strong>
-                </span>
+
+          <div style={cardStyle}>
+            <div style={labelStyle}>输入文案朗读</div>
+            {readyVoices.length > 0 && (
+              <div style={rowStyle}>
+                <span style={hintStyle}>使用声音：</span>
+                <select
+                  value={selected}
+                  onChange={event => setSelected(event.target.value)}
+                  style={{
+                    padding: '6px 8px', fontSize: '12px',
+                    borderRadius: 'var(--dsw-radius-md, 8px)',
+                    border: 'none',
+                    background: 'var(--dsw-alias-bg-base, transparent)',
+                    color: 'var(--dsw-alias-label-primary)',
+                  }}
+                >
+                  <option value="">默认合成音</option>
+                  {readyVoices.map(item => (
+                    <option key={item.voice_reference} value={item.voice_reference}>
+                      {item.name ?? '未命名声音'}
+                    </option>
+                  ))}
+                </select>
               </div>
-            )
-          })()}
-          <div style={rowStyle}>
-            <Button variant="primary" size="md" disabled={busy} onClick={() => void speak()}>
-              {busy ? '正在合成…' : '开始朗读'}
-            </Button>
-            {audioUrl !== null && <audio src={audioUrl} controls style={{ height: '32px', flex: 1, minWidth: '180px' }} />}
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {(Object.keys(VOICE_PRICE) as Array<keyof typeof VOICE_PRICE>).map((key) => {
+                const active = ttsModel === key
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setTtsModel(key)}
+                    aria-pressed={active}
+                    style={{
+                      padding: '5px 12px', border: 'none', borderRadius: 999,
+                      background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'rgba(127,127,127,0.07)',
+                      boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
+                      color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+                      fontSize: 12, fontWeight: active ? 600 : 400,
+                      cursor: 'pointer', fontFamily: 'inherit',
+                    }}
+                  >
+                    {VOICE_PRICE[key].label}
+                  </button>
+                )
+              })}
+            </div>
+            <textarea
+              style={textFieldStyle()}
+              value={text}
+              placeholder="输入要朗读的文案"
+              onChange={event => setText(event.target.value)}
+              disabled={busy}
+            />
+            {(() => {
+              const chars = billableChars(text)
+              const credits = Math.ceil((chars / 1000) * VOICE_PRICE[ttsModel].perKChar)
+              return (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={hintStyle}>{chars.toLocaleString()} 字符</span>
+                  <span style={{ ...hintStyle, color: 'var(--dsw-alias-label-secondary)' }}>
+                    预计 <strong>{credits.toLocaleString()} 积分</strong>
+                  </span>
+                </div>
+              )
+            })()}
+            <div style={rowStyle}>
+              <Button variant="primary" size="md" disabled={busy} onClick={() => void speak()}>
+                {busy ? '正在合成…' : '开始朗读'}
+              </Button>
+              {audioUrl !== null && <audio src={audioUrl} controls style={{ height: '32px', flex: 1, minWidth: '180px' }} />}
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {notice !== null && <p style={hintStyle}>{notice}</p>}
@@ -962,7 +963,7 @@ export function CharacterClonePanel() {
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result ?? ''))
-        reader.onerror = () => reject(new Error('read failed'))
+        reader.onerror = () => { reject(new Error('read failed')) }
         reader.readAsDataURL(file)
       })
       setPhase('uploading')
