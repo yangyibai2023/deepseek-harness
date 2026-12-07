@@ -285,6 +285,8 @@ export function VoiceClonePanel() {
   const [selected, setSelected] = useState('')
   const [text, setText] = useState('')
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
+  /* ⭐O310：克隆时上游同步合成的试听音频（克隆卡内就地播放）。 */
+  const [demoAudio, setDemoAudio] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [cloning, setCloning] = useState(false)
@@ -317,14 +319,28 @@ export function VoiceClonePanel() {
       form.append('audio', file)
       const response = await fetch('/hl/voices', { method: 'POST', body: form })
       if (!response.ok) { setNotice(await errorText(response)); return }
-      const data = (await response.json().catch(() => ({}))) as { voice_reference?: string; price_note?: string }
+      const data = (await response.json().catch(() => ({}))) as {
+        voice_reference?: string
+        price_note?: string
+        /* ⭐O310：克隆时上游同步合成的试听音频 —— 拿到就播，让用户当场
+         * 听到自己克隆的声音（同时证明音色已被激活，不会 7 天失效）。 */
+        demo_audio?: string
+        activated_at?: number
+      }
       if (typeof data.voice_reference !== 'string') {
         setNotice('声音克隆失败，请稍后重试。')
         return
       }
       setSelected(data.voice_reference)
       setVoiceName('')
-      setNotice(data.price_note ?? '声音克隆已创建，可以直接用它朗读了。')
+      /* 克隆成功 → 立刻把试听音频挂到播放器并自动播放。
+       * 用户的反馈闭环：听到自己的声音 = 克隆真的成功了。 */
+      if (typeof data.demo_audio === 'string' && data.demo_audio !== '') {
+        setDemoAudio(data.demo_audio)
+        setNotice('声音克隆成功，已在上方自动试听。')
+      } else {
+        setNotice(data.price_note ?? '声音克隆已创建，可以直接用它朗读了。')
+      }
       await loadVoices()
     } catch {
       setNotice('网络异常，请稍后重试。')
@@ -431,6 +447,14 @@ export function VoiceClonePanel() {
         <p style={{ ...hintStyle, fontSize: 11 }}>
           首次朗读时一次性扣 31,635 积分
         </p>
+        {/* ⭐O310：克隆成功后上游同步合成的试听音频就地播放——用户不用滚动到
+         * 下面的朗读卡。这也是「克隆完成即已使用」的证据（音色不会 7 天失效）。 */}
+        {demoAudio !== null && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ ...hintStyle, fontSize: 11, flexShrink: 0 }}>试听：</span>
+            <audio src={demoAudio} controls autoPlay style={{ height: 30, flex: 1, minWidth: 160 }} />
+          </div>
+        )}
       </div>
 
       {/* ② 朗读 */}
