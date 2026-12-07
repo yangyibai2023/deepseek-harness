@@ -141,9 +141,12 @@ const TRANSIENT: Screen[] = ['planning', 'generating']
  * 或「说完了还剩 5 秒静音」。这个表是给模型看的硬约束。
  */
 const DURATIONS = [
-  { id: '15', name: '15 秒', desc: '70–100 字 · 单段说完', words: '70–100' },
-  { id: '30', name: '30 秒', desc: '140–200 字 · 建议 2 段', words: '140–200' },
-  { id: '60', name: '60 秒', desc: '280–400 字 · 建议 3~4 段', words: '280–400' },
+  /* ⛔ desc 不再带死字数：字数由 wordsForSeconds(秒, 语速) 唯一算出。
+   * 之前 desc 里写死「70–100 字」+ 另有 words 字段，两处数值会在改语速后漂移
+   * —— 同 `resolveDuration` 的单一权威口径冲突。（与门禁"钉死旧值"同类风险。） */
+  { id: '15', name: '15 秒', desc: '单段说完' },
+  { id: '30', name: '30 秒', desc: '建议 2 段' },
+  { id: '60', name: '60 秒', desc: '建议 3~4 段' },
 ] as const
 
 /* ⭐O323 N1（1208 用户令「在'60 秒'的右侧，增加一个用户可以自定义的按钮，
@@ -163,23 +166,32 @@ const CUSTOM_SECONDS_MAX = 600
 const CUSTOM_SECONDS_DEFAULT = '45'
 type DurationId = (typeof DURATIONS)[number]['id'] | typeof CUSTOM_DURATION_ID
 
-/** 秒数 → 口播字数区间（与前三档同一换算率，不是另起一套）。 */
-function wordsForSeconds(sec: number): string {
-  return `${String(Math.round((sec * 14) / 3))}–${String(Math.round((sec * 20) / 3))}`
+/** 秒数 → 口播字数区间（与前三档同一换算率，不是另起一套）。
+ *  ⭐O324：乘上语速倍率——语速快 15% 就该在同一时长里多说 15% 的字，
+ *  否则用户选了「快」却拿到同样字数的稿子，只能靠拖长尾音凑时间（听起来更假）。
+ *  ⛔ 这是「选项之间必须联动」的实例：语速与时长共同决定字数，不能各算各的。 */
+function wordsForSeconds(sec: number, speed: number): string {
+  const lo = Math.round(((sec * 14) / 3) * speed)
+  const hi = Math.round(((sec * 20) / 3) * speed)
+  return `${String(lo)}–${String(hi)}`
 }
 
 /** 档位 → 展示名 / 字数区间（自定义档按用户填的秒数实时换算）。
  *  ⛔ 单一实现：派发①、派发②、时长屏、确认文案屏四处共用，不许各写一份。 */
-function resolveDuration(id: DurationId, customText: string): { name: string; words: string } {
+function resolveDuration(
+  id: DurationId,
+  customText: string,
+  speed: number = SPEED_DEFAULT,
+): { name: string; words: string } {
   if (id !== CUSTOM_DURATION_ID) {
     const d = DURATIONS.find(x => x.id === id)
-    return { name: d?.name ?? `${id} 秒`, words: d?.words ?? '按时长换算' }
+    return { name: d?.name ?? `${id} 秒`, words: d === undefined ? '按时长换算' : wordsForSeconds(Number(d.id), speed) }
   }
   const sec = Number(customText.trim())
   if (!Number.isFinite(sec) || sec < CUSTOM_SECONDS_MIN || sec > CUSTOM_SECONDS_MAX) {
     return { name: '自定义时长', words: '按你填的秒数换算' }
   }
-  return { name: `${String(sec)} 秒`, words: wordsForSeconds(sec) }
+  return { name: `${String(sec)} 秒`, words: wordsForSeconds(sec, speed) }
 }
 
 /* ⭐O321 新增（第 ② 步）：五种写法。
@@ -347,16 +359,49 @@ const TONES = [
 ] as const
 type ToneId = (typeof TONES)[number]['id']
 
-/* ⭐O321 新增（第 ⑤ 步）：3 档语速。
- * 罗根是连续滑杆 0.5–2.0×；我们改**离散 3 档**，理由（原则 2「显式选项」）：
- *   · 连续滑杆会让用户反复试，且模型难以稳定执行
- *   · 3 档覆盖真实需求（年轻人 1.15 / 默认 1.0 / 专业内容 0.9） */
-const SPEEDS = [
-  { id: 'slow',    name: '稍慢', desc: '0.9× · 讲专业内容、需要听懂' },
-  { id: 'normal',  name: '正常', desc: '1.0× · 默认' },
-  { id: 'fast',    name: '稍快', desc: '1.15× · 年轻向、信息密度高' },
-] as const
-type SpeedId = (typeof SPEEDS)[number]['id']
+/* ⭐⭐⭐O324（2026-12-08 用户令「语速可以用一个可以滑动的进度条，不一定非得用
+ * 现在的选择块」）——3 档卡片 → **连续滑杆 0.5–2.0×**。
+ *
+ * ## 为什么这次滑杆是对的（推翻我自己在 O321 写的"3 档更好"）
+ * O321 我写的理由是「连续滑杆会让模型难以稳定执行」。这个理由**站不住**：
+ * 语速是**物理量**，不是语义分类——就像音量、时长一样，用户心里有目标值
+ * （「我想快一点」），滑杆一步到位；卡片反而逼用户在三档里选一个近似值。
+ * ⛔ 教训：判断"离散还是连续"要看**量纲**。可度量的连续量（秒数/倍速/比例）
+ *   用滑杆；不可度量的语义分类（语气/风格/写法）用卡片。
+ *
+ * ## ⛔ 取值域 0.5–2.0× 与罗根一致（它的滑杆就是 0.5–2.0）
+ * 每 0.05 一格（30 格），避免用户为了 0.01 反复拖。
+ *
+ * ## 这个倍速**真的会生效**（不是写进提示词就完事）
+ * 三层落地，见 `heightlab_video_assemble` 的 `audio_speed`：
+ *   ① 文案层：字数按时长 × 倍速换算 + prompt 表演描述（写稿阶段就定节奏）
+ *   ② 合成层：`audio_speed` 传进 assemble，对 TTS 音轨做 ffmpeg `atempo`（真变速）
+ *   ③ 交付前：assemble 自检里比对音轨与画面时长，差太多会如实报出来
+ * ⛔ **不碰 fork 的 TTS 参数**：fork 侧 `DisallowUnknownFields` 严格校验，
+ *   没部署就不许传（O310 同族教训：传了等于把整条 TTS 打挂）。 */
+const SPEED_MIN = 0.5
+const SPEED_MAX = 2.0
+const SPEED_STEP = 0.05
+const SPEED_DEFAULT = 1.0
+
+/** 倍速 → 常用档位名（只用于文案展示，不参与逻辑）。 */
+function speedLabel(v: number): string {
+  if (Math.abs(v - 1) < 0.001) return '正常'
+  if (v < 0.75) return '很慢'
+  if (v < 0.95) return '稍慢'
+  if (v < 1.15) return '稍快'
+  if (v < 1.5) return '快'
+  return '很快'
+}
+
+/** 倍速 → 一句话说明「这一档适合什么」。 */
+function speedHint(v: number): string {
+  if (v < 0.85) return '讲专业内容、需要听众跟上'
+  if (v < 0.98) return '语速偏慢，强调清楚'
+  if (v <= 1.02) return '默认，最自然'
+  if (v < 1.25) return '年轻向、信息密度高'
+  return '节奏很快，适合短平快'
+}
 
 /** 谁来出镜（决定是否需要形象资产 + 口型处理方式）。 */
 const FIGURES = [
@@ -503,7 +548,8 @@ interface KouboSnapshot {
   copyMode?: 'remix' | 'original'
   mood?: MoodId
   tone?: ToneId
-  speed?: SpeedId
+  /** ⭐O324：连续倍速 0.5–2.0（旧快照的 'slow'/'normal'/'fast' 由 v4 迁移）。 */
+  speed?: number
   bgMode?: 'preset' | 'upload' | 'custom'
   bgUploadedPath?: string
   bgUploadName?: string
@@ -560,7 +606,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [copyMode, setCopyMode] = useState<'remix' | 'original'>('original')
   const [mood, setMood] = useState<MoodId>('clean')
   const [tone, setTone] = useState<ToneId>('natural')
-  const [speed, setSpeed] = useState<SpeedId>('normal')
+  const [speed, setSpeed] = useState<number>(SPEED_DEFAULT)
   const [bgMode, setBgMode] = useState<'preset' | 'upload' | 'custom'>('preset')
   const [bgPreset, setBgPreset] = useState<BgPresetId>('studio-live')
   const [bgCustom, setBgCustom] = useState('')
@@ -935,6 +981,28 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     width: 34, height: 34, borderRadius: 10, objectFit: 'cover',
     display: 'block', flex: '0 0 auto', background: 'rgba(127,127,127,.12)',
   } as const
+  /* ⭐O324 语速滑杆：灰底圆角卡（与 wizChoice 同一套视觉语言，但不占两列网格）。
+   * ⛔ 不用 wizChoices 两列网格——单个滑杆跨两列会显得空旷，
+   *    而且滑杆需要整行宽度才拖得准。 */
+  const SPEED_WRAP = {
+    padding: '12px 16px 10px', borderRadius: 14,
+    background: 'rgba(127,127,127,0.07)',
+  } as const
+  const SPEED_HEAD = {
+    display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8,
+  } as const
+  const SPEED_VAL = {
+    fontSize: 20, fontWeight: 700, color: 'var(--dsw-alias-text-primary, #111)',
+    fontVariantNumeric: 'tabular-nums',
+  } as const
+  const SPEED_META = { fontSize: 12, color: '#8a9097' } as const
+  const SPEED_RANGE = {
+    width: '100%', display: 'block', accentColor: '#111', cursor: 'pointer',
+  } as const
+  const SPEED_SCALE = {
+    display: 'flex', justifyContent: 'space-between',
+    fontSize: 11, color: '#8a9097', marginTop: 2,
+  } as const
 
   /* ══ 挂载恢复（快照 → workflow-state 二级兜底）══ */
   useEffect(() => {
@@ -988,7 +1056,17 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (snap.copyMode === 'remix' || snap.copyMode === 'original') setCopyMode(snap.copyMode)
         if (MOODS.some(x => x.id === snap.mood)) setMood(snap.mood as MoodId)
         if (TONES.some(x => x.id === snap.tone)) setTone(snap.tone as ToneId)
-        if (SPEEDS.some(x => x.id === snap.speed)) setSpeed(snap.speed as SpeedId)
+        /* ⭐O324：旧快照 speed 是 'slow'/'normal'/'fast' 字符串，新代码是数字。
+         * 必须做一次迁移，否则老用户的历史快照一恢复就把 speed 变成 NaN
+         * （滑杆 value=NaN = React 警告 + 数字显示不出来）。 */
+        if (typeof snap.speed === 'number' && Number.isFinite(snap.speed)
+          && snap.speed >= SPEED_MIN && snap.speed <= SPEED_MAX) {
+          setSpeed(snap.speed)
+        } else if (typeof snap.speed === 'string') {
+          const legacy: Record<string, number> = { slow: 0.9, normal: 1, fast: 1.15 }
+          const migrated = legacy[snap.speed]
+          if (migrated !== undefined) setSpeed(migrated)
+        }
         if (snap.bgMode === 'preset' || snap.bgMode === 'upload' || snap.bgMode === 'custom') setBgMode(snap.bgMode)
         if (typeof snap.bgUploadedPath === 'string') setBgUploadedPath(snap.bgUploadedPath)
         if (typeof snap.bgUploadName === 'string') setBgUploadName(snap.bgUploadName)
@@ -1103,7 +1181,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setDispatched('plan')
     goNext('planning')
 
-    const { name: durName, words } = resolveDuration(duration, customSeconds)
+    const { name: durName, words } = resolveDuration(duration, customSeconds, speed)
     const figName = FIGURES.find(f => f.id === figure)?.name ?? figure
     const vcName = VOICES.find(v => v.id === voice)?.name ?? voice
     /* ⭐O321：把第 ② 步的三项（写法/人设/仿写模式）与第 ⑤ 步的语气语速
@@ -1130,15 +1208,25 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         : `⭐参考爆款：《${sourceTitle}》（用户指定**原创**，只借选题）\n`
           + '　⛔ 不要沿用原文结构，只把这个选题当锚点重新创作。'
     const toneObj = TONES.find(t => t.id === tone)
-    const speedObj = SPEEDS.find(sp => sp.id === speed)
+    /* ⭐O324：语速从 3 档改连续倍速后，任务文本必须给出**具体数值**，
+     * 并且把「字数已在时长基础上乘过倍速」这件事说清 ——
+     * 不然模型看到「45 秒 / 210–300 字」会以为要在 45 秒里念完 300 字原速。 */
     const toneBlock = voice === 'none' || toneObj === undefined
       ? ''
-      : `语气：**${toneObj.name}**（${toneObj.desc}；适合 ${toneObj.use}）｜`
-        + `语速：**${speedObj?.name ?? ''}**（${speedObj?.desc ?? ''}）\n`
+      : `语气：**${toneObj.name}**（${toneObj.desc}；适合 ${toneObj.use}）\n`
         + '　⛔ 语气要在**文案本身**体现：用词、标点（！/…）、断句长短都要贴合，'
         + '不是只在末尾标注「语气：高兴」。'
-        + (speed === 'fast' ? '句子要更短更碎（语速快，长句会赶不上）。' : '')
-        + (speed === 'slow' ? '句子可以稍长，句间留出停顿（方便听众跟上）。' : '')
+
+    const speedBlock = voice === 'none'
+      ? ''
+      : `语速：**${speed.toFixed(2)}×**（${speedLabel(speed)}·${speedHint(speed)}）\n`
+        + `　⛔ 这不是纯建议，合成时会按 ${speed.toFixed(2)}× 对音轨做真实变速（ffmpeg atempo）。\n`
+        + '　⇒ 你写稿时必须按这个倍速算节奏：'
+        + (speed > 1.05
+          ? '句子要更短更碎（长句在快语速下会赶不上，听起来像念稿）。'
+          : speed < 0.95
+            ? '句子可以稍长，句间留出停顿（慢语速下短句会显得拖）。'
+            : '按正常口语节奏，句间自然停顿。')
 
     const text = [
       '【模板创作任务】口播视频 · 生成口播稿',
@@ -1150,6 +1238,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       personaBlock,
       remixBlock,
       toneBlock,
+      speedBlock,
       '',
       '执行要求（这一步**只出口播稿，禁止生成任何画面/视频，禁止扣费调用**）：',
       /* 口播专有硬约束 A：字数按时长换算 */
@@ -1192,7 +1281,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setDeliverable(null)
     goNext('generating')
 
-    const { name: durName } = resolveDuration(duration, customSeconds)
+    const { name: durName } = resolveDuration(duration, customSeconds, speed)
     const figName = FIGURES.find(f => f.id === figure)?.name ?? figure
     const vcName = VOICES.find(v => v.id === voice)?.name ?? voice
 
@@ -1261,6 +1350,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
       '',
       `总时长：**${durName}**｜出镜：**${figName}**｜声音：**${vcName}**`,
+      /* ⭐O324：语速是**合成期参数**，必须在生成任务文本里，否则 assemble 拿不到。 */
+      voice !== 'none'
+        ? `语速：**${speed.toFixed(2)}×**（${speedLabel(speed)}）——真实变速，见下方第 8 条`
+        : '',
       moodBlock,
       bgBlock,
       clothingBlock,
@@ -1321,11 +1414,39 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             + `outline: ${String(moodObj.subtitle.outline)}})\`\n`
             + '   　⛔ 如果嘴上说"加了字幕"但没传这组参数，用户看到的样式就和选的调性不一致。'
           : ''),
-      '8. ⭐**交付必须回传成片路径**：`workflow_stage(template=口播视频, stage=交付, status=done, '
+      '8. ⭐⭐**语速必须真变速，不是提示词**（O324）：'
+        + (voice === 'none'
+          ? '本次不合成配音，语速不适用。'
+          : charOwnsVoice
+            /* 人物自带声音时音轨在分段里，assemble 走 voice=segment 不合入外部音轨，
+             * 所以 atempo 只能在分段生成前对人物音频预处理，或在 assemble 后二次处理。 */
+            ? '本次声音来自人物资产、assemble 走 `voice=segment`（不替换音轨）⇒ '
+              + '`audio_speed` 对这条链**不生效**。要变速请先用 ffmpeg 把人物音轨 '
+              + `\`atempo=${speed.toFixed(2)}\` 预处理成新音频，再作为该段的 audio_url 传入。`
+              + '⛔ 若做不到就如实说明「本次沿用人物原速」，不许假装变了速。'
+            : `调 \`heightlab_video_assemble\` 时必须显式传 **\`audio_speed=${speed.toFixed(2)}\`** `
+              + '（工具会对 TTS 音轨做 ffmpeg atempo，真实变速）。\n'
+              + '   　⛔ 只在 prompt 里写「说得快点」= 根本没生效，用户会听出来。'),
+      /* 🔴O324 审计发现（真断点，不是猜的）：
+       * 原来这里只说了「用 voice_studio 合成」，**从没说过合成出来的音频怎么交给
+       * assemble**。而 assemble 的 `voice=file` 分支强制要求 `audio_path`
+       * （`videoAssemble.ts:365-369`：为空/不存在直接 return 参数错误）。
+       * ⇒ 模型很可能合成完了不知道往哪塞，或干脆忘记传 voice=file，
+       *   结果成片沿用画面静音/原声 → 用户以为「配音没生效」。
+       * 判据参照：`audio_path` 在任务文本里原本出现 **0 次**。 */
+      voice !== 'none' && !charOwnsVoice
+        ? '9. ⭐**合成音频必须显式交给 assemble**：`voice_studio(action="synthesize")` 返回的音频路径，'
+          + '要原样传给 `heightlab_video_assemble(audio_path="<那个绝对路径>", voice="file", '
+          + 'audio_speed=' + speed.toFixed(2) + ')`。\n'
+          + '   　⛔ 漏传 `voice="file"` 或 `audio_path` → assemble 会报「voice=file 时必须提供存在的 audio_path」，'
+          + '或者成片根本没有配音。'
+        : '',
+      '10. ⭐**交付必须回传成片路径**：`workflow_stage(template=口播视频, stage=交付, status=done, '
         + 'deliverable="<成片绝对路径>")` —— 不传这一项，右侧结果页永远拿不到视频。',
-      '9. 生成完必须自检五项：口型同步 / 人物一致 / 声音一致 / 文案每句都说出 / 音频与画面长度差 < 0.5 秒。'
+      '11. 生成完必须自检六项：口型同步 / 人物一致 / 声音一致 / **语速是否为 '
+        + `${speed.toFixed(2)}×** / 文案每句都说出 / 音频与画面长度差 < 0.5 秒。`
         + '有 FAIL 就**只重生成失败那一段**，不要重跑全部。',
-      '10. 任一环节失败：`workflow_stage(template=口播视频, status=blocked, detail="<人话原因+用户该做什么>")`，'
+      '12. 任一环节失败：`workflow_stage(template=口播视频, status=blocked, detail="<人话原因+用户该做什么>")`，'
         + '⛔禁止静默降级。',
     ].filter(Boolean).join('\n')
 
@@ -1509,7 +1630,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* ── 第 3 步：做多长？（独立屏 —— 它决定字数，是硬约束，塞别处会被忽略）── */
   if (screen === 'duration') {
-    const dur = resolveDuration(duration, customSeconds)
+    const dur = resolveDuration(duration, customSeconds, speed)
     const customNum = Number(customSeconds.trim())
     const customBad = duration === CUSTOM_DURATION_ID
       && (!Number.isFinite(customNum) || customNum < CUSTOM_SECONDS_MIN || customNum > CUSTOM_SECONDS_MAX)
@@ -1642,6 +1763,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       {figure === 'asset' && characterAsset !== null ? (
         <div className={css.wizSub}>
           这个人物资产自带声音，后面不再单独配音——嘴型和声音天然一致。
+          {/* ⭐O324：语速约束必须放在**这一屏**说。
+              ⛔ 我第一版把它写在声音屏里 —— 那屏在本条件下**整屏消失**，
+                 提示永远看不到（真机实测 found:0 抓到）。"诚实提示写在看不见的地方"
+                 等于没有提示。正确位置 = 产生该约束的这一屏。 */}
+          <br />
+          它同时会锁定原速：本次不会对音轨做变速（要能调语速请改用「AI 生成人物」或「不要人物」）。
         </div>
       ) : null}
 
@@ -1872,16 +1999,37 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </div>
           {toneCur !== undefined ? <div className={css.wizSub}>适合：{toneCur.use}</div> : null}
 
+          {/* ⭐⭐⭐O324（用户令「语速可以用一个可以滑动的进度条，不一定非得用现在的选择块」）：
+              3 档卡片 → 连续滑杆 0.5–2.0×。
+              · 滑动时**实时**显示倍速值 + 档位名，用户不用猜
+              · 两端刻度文字说明「慢 → 快」，中间刻度 1.0× 标出默认位
+              · `onChange` 直接写 state（0.05 步进，避免为 0.01 反复拖）
+              · ⛔ 这个值会真的进 ffmpeg atempo（见 dispatchGenerate 第 8/9 条），
+                不是只写进提示词。
+              · 但音色来自**人物资产自带声音**时走 voice=segment（不替换音轨），
+                atempo 挂不上 —— 这种情形**必须当场告知**（见下方提示），
+                不许让用户以为拖了滑杆就一定变速（原则 3「不许假承诺」）。 */}
           <div className={css.wizFieldLabel}>语速</div>
-          <div className={css.wizChoices}>
-            {SPEEDS.map(sp => (
-              <button key={sp.id} type="button"
-                className={`${css.wizChoice} ${speed === sp.id ? css.wizChoiceOn : ''}`}
-                onClick={() => setSpeed(sp.id)}>
-                <div className={css.wizChoiceTitle}>{sp.name}</div>
-                <div className={css.wizChoiceDesc}>{sp.desc}</div>
-              </button>
-            ))}
+          <div style={SPEED_WRAP}>
+            <div style={SPEED_HEAD}>
+              <span style={SPEED_VAL}>{speed.toFixed(2)}×</span>
+              <span style={SPEED_META}>{speedLabel(speed)} · {speedHint(speed)}</span>
+            </div>
+            <input
+              type="range"
+              min={SPEED_MIN}
+              max={SPEED_MAX}
+              step={SPEED_STEP}
+              value={speed}
+              onChange={e => setSpeed(Number(e.target.value))}
+              aria-label="语速倍速"
+              style={SPEED_RANGE}
+            />
+            <div style={SPEED_SCALE}>
+              <span>{SPEED_MIN.toFixed(1)}× 慢</span>
+              <span>1.0× 默认</span>
+              <span>快 {SPEED_MAX.toFixed(1)}×</span>
+            </div>
           </div>
         </>
       ) : null}
@@ -1924,7 +2072,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   if (screen === 'specs') {
     const canGenerate = copyDraft.trim() !== '' && !busy
     const chars = copyDraft.replace(/[\s\p{P}]/gu, '').length
-    const durInfo = resolveDuration(duration, customSeconds)
+    const durInfo = resolveDuration(duration, customSeconds, speed)
     return shell(<>
       <div className={css.wizTitle}>确认口播稿</div>
       <div className={css.wizSub}>
