@@ -118,7 +118,33 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         if ((d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) !== (width < SIDEBAR_AUTO_COLLAPSE)) {
           d.layoutInfo.narrowExpanded = false
         }
+        /* ⭐⭐O322（2026-12-08 用户实测「有点窄了」排查时发现的真 bug）：
+         *
+         * ## 现象
+         * 窗口从大缩小后，右栏宽度**保持旧绝对值**——例如在 1409px 窗口打开过
+         * 右栏（那时默认 0.32×1409≈451），之后缩到 1280，右栏仍是 451（35.2%），
+         * 而不是按新视口重算（0.32×1280≈410）。用户看到的就是「窄了但改不动」。
+         *
+         * ## 根因
+         * `setRightbar`/`openRightbar` 存的是**绝对像素** `d.layoutInfo.rightbar`，
+         * 只有用户拖拽才会更新它；`setViewportWidth` 只改 viewportWidth，
+         * 从不动 rightbar → 比例被窗口缩放悄悄改掉。
+         *
+         * ## 修法（只修「未被用户拖拽过」的情形）
+         * 判据 = 该值是否恰好等于**上一次视口 × 默认比例**（误差 1px 内）：
+         *   · 是 → 说明它只是「自动算出来的默认值」，用户没拖过
+         *          → 按新视口重算，保持默认比例恒定
+         *   · 否 → 用户拖过，是他明确的偏好 → **尊重，不动**
+         * ⛔ 不能无条件重算——那会把用户拖好的宽度在窗口 resize 时冲掉。
+         * ⛔ 也不能什么都不做——那是本次实测到的 bug。 */
+        const prevViewport = d.layoutInfo.viewportWidth
+        const autoPrev = Math.max(RIGHTBAR_MIN, Math.round(prevViewport * RIGHTBAR_DEFAULT_RATIO))
+        const isAutoDefault = d.layoutInfo.rightbar !== null
+          && Math.abs(d.layoutInfo.rightbar - autoPrev) <= 1
         d.layoutInfo.viewportWidth = width
+        if (d.layoutInfo.rightbar !== null && isAutoDefault) {
+          d.layoutInfo.rightbar = Math.max(RIGHTBAR_MIN, Math.round(width * RIGHTBAR_DEFAULT_RATIO))
+        }
       },
       setRightbar: (d, px: number) => {
         d.layoutInfo.rightbarInstant = false
