@@ -362,6 +362,9 @@ const groupTitleStyle: CSSProperties = {
  * 分组从「裸标题 + 卡片列」改成「一张灰底卡包住标题 + 卡片列」，
  * 与运营面板 `.opsCard` 同一视觉语言。
  * ⛔ 灰底用 rgba(127,127,127,0.07) 叠加，不用 --dsw-alias-bg-l2（≈纯白不可见）。 */
+/* ⭐O310（2026-12-07 用户令「直接把灰色的底色去掉，我看一下效果」）：
+ * 分组容器**去掉灰底**（透明），只留分组标题与卡片列本身——视觉更轻。
+ * 图标块的灰底（studioIconWrapStyle）保留：图标块仍需容器感。 */
 const hubGroupCardStyle: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
@@ -369,7 +372,7 @@ const hubGroupCardStyle: CSSProperties = {
   maxWidth: 960,
   padding: '16px 18px',
   borderRadius: 'var(--dsw-radius-lg, 16px)',
-  background: 'rgba(127, 127, 127, 0.07)',
+  background: 'transparent',
   boxSizing: 'border-box',
 }
 

@@ -20,7 +20,7 @@
  *
  * 刻意**不使用** `<input type="file">` 的可见形态：那是英文的来源。
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 
 interface VoiceItem {
@@ -287,6 +287,70 @@ function readAsBase64(file: File): Promise<string> {
 
 // ── 声音克隆面板 ──────────────────────────────────────────────────────
 
+/* ⭐O310 三轮共享：向导外壳（复刻向导同款视觉——上一步箭头 + 圆点进度 +
+ * 「第 N 步 · 共 M 步」）。面板内联实现，不跨包 import WizardShell
+ * （rootDir 边界实测会炸，见 WORK-LOG-archive-early M4）。 */
+const STEP_TITLE_STYLE: React.CSSProperties = {
+  fontSize: 16, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', margin: 0,
+}
+
+function WizardChrome(props: {
+  step: number
+  total: number
+  onBack: () => void
+  backDisabled?: boolean
+}): ReactNode {
+  const { step, total, onBack, backDisabled } = props
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <button
+        type="button"
+        aria-label="上一步"
+        disabled={backDisabled === true || step <= 1}
+        onClick={onBack}
+        style={{
+          width: 26, height: 26, borderRadius: 8, border: 'none',
+          background: 'rgba(127,127,127,0.07)', color: 'var(--dsw-alias-label-secondary)',
+          fontSize: 14, lineHeight: 1, cursor: 'pointer',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontFamily: 'inherit',
+          opacity: step <= 1 ? 0.35 : 1,
+        }}
+      >
+        ‹
+      </button>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1 }}>
+        {Array.from({ length: total }, (_, i) => (
+          <span
+            key={i}
+            aria-hidden="true"
+            style={{
+              width: i + 1 === step ? 8 : 6,
+              height: i + 1 === step ? 8 : 6,
+              borderRadius: 999,
+              background: i + 1 === step ? 'var(--dsw-alias-label-primary)' : 'rgba(127,127,127,0.35)',
+              transition: 'all 0.15s ease',
+            }}
+          />
+        ))}
+      </div>
+      <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' }}>
+        第 {step} 步 · 共 {total} 步
+      </span>
+    </div>
+  )
+}
+
+function WizardFooter(props: { label: string; onClick: () => void; disabled?: boolean }): ReactNode {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 2 }}>
+      <Button variant="primary" size="md" disabled={props.disabled === true} onClick={props.onClick}>
+        {props.label}
+      </Button>
+    </div>
+  )
+}
+
 export function VoiceClonePanel() {
   const [voices, setVoices] = useState<VoiceItem[]>([])
   const [selected, setSelected] = useState('')
@@ -435,66 +499,19 @@ export function VoiceClonePanel() {
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
 
-  /* 向导外壳（复刻向导同款视觉：上一步箭头 + 圆点进度 + 第 N 步 · 共 3 步）。 */
-  const stepDots = (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1 }}>
-      {[1, 2, 3].map(i => (
-        <span
-          key={i}
-          aria-hidden="true"
-          style={{
-            width: i === wizardStep ? 8 : 6,
-            height: i === wizardStep ? 8 : 6,
-            borderRadius: 999,
-            background: i === wizardStep ? 'var(--dsw-alias-label-primary)' : 'rgba(127,127,127,0.35)',
-            transition: 'all 0.15s ease',
-          }}
-        />
-      ))}
-    </div>
-  )
-  const wizardChrome = (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-      <button
-        type="button"
-        aria-label="上一步"
-        disabled={wizardStep === 1 || cloning || busy}
-        onClick={() => setWizardStep(wizardStep === 3 ? 2 : 1)}
-        style={{
-          width: 26, height: 26, borderRadius: 8, border: 'none',
-          background: 'rgba(127,127,127,0.07)', color: 'var(--dsw-alias-label-secondary)',
-          fontSize: 14, lineHeight: 1, cursor: wizardStep === 1 ? 'default' : 'pointer',
-          opacity: wizardStep === 1 ? 0.35 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontFamily: 'inherit',
-        }}
-      >
-        ‹
-      </button>
-      {stepDots}
-      <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' }}>
-        第 {wizardStep} 步 · 共 3 步
-      </span>
-    </div>
-  )
-  const stepTitleStyle: React.CSSProperties = {
-    fontSize: 16, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', margin: 0,
-  }
-  const wizardFooter = (primaryLabel: React.ReactNode, onPrimary: () => void, primaryDisabled: boolean) => (
-    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 2 }}>
-      <Button variant="primary" size="md" disabled={primaryDisabled} onClick={onPrimary}>
-        {primaryLabel}
-      </Button>
-    </div>
-  )
-
   return (
     <div style={panelStyle}>
-      {wizardChrome}
+      <WizardChrome
+        step={wizardStep}
+        total={3}
+        onBack={() => setWizardStep(wizardStep === 3 ? 2 : 1)}
+        backDisabled={wizardStep === 1 || cloning || busy}
+      />
 
       {/* ═══ 第 1 步 · 克隆我的声音（O297 标准模式：一屏一个主输入=上传录音） ═══ */}
       {wizardStep === 1 && (
         <>
-          <h3 style={stepTitleStyle}>克隆我的声音</h3>
+          <h3 style={STEP_TITLE_STYLE}>克隆我的声音</h3>
           <div style={cardStyle}>
             <input
               style={singleLineStyle()}
@@ -516,24 +533,24 @@ export function VoiceClonePanel() {
               首次朗读时一次性扣 31,635 积分
             </p>
           </div>
-          {wizardFooter(
-            cloning ? '正在克隆…' : '下一步',
-            () => {
+          <WizardFooter
+            label={cloning ? '正在克隆…' : '下一步'}
+            onClick={() => {
               void (async () => {
                 if (pendingFile === null) return
                 const okFlag = await cloneVoice(pendingFile)
                 if (okFlag) setWizardStep(2)
               })()
-            },
-            pendingFile === null || cloning,
-          )}
+            }}
+            disabled={pendingFile === null || cloning}
+          />
         </>
       )}
 
       {/* ═══ 第 2 步 · 试听确认（克隆即激活：demo 在克隆时已合成） ═══ */}
       {wizardStep === 2 && (
         <>
-          <h3 style={stepTitleStyle}>试听你的声音</h3>
+          <h3 style={STEP_TITLE_STYLE}>试听你的声音</h3>
           <div style={cardStyle}>
             {demoAudio !== null ? (
               <audio src={demoAudio} controls autoPlay style={{ width: '100%', height: 34 }} />
@@ -715,6 +732,10 @@ export function FaceClonePanel() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
+  /* ⭐O310 三轮共享：形象定制同样走「下一步」向导（用户令「把这个效果也应用到
+   * 形象定制」，含进度效果）。两步：① 上传照片保存 → ② 我的形象。 */
+  const [wizardStep, setWizardStep] = useState<1 | 2>(1)
+  const [pendingPhoto, setPendingPhoto] = useState<File | null>(null)
 
   const loadFaces = useCallback(async (): Promise<void> => {
     try {
@@ -731,7 +752,7 @@ export function FaceClonePanel() {
 
   useEffect(() => { void loadFaces() }, [loadFaces])
 
-  const saveFace = async (file: File): Promise<void> => {
+  const saveFace = async (file: File): Promise<boolean> => {
     // 本地先预览，用户能立刻看到选对了图
     const localUrl = URL.createObjectURL(file)
     setPreview((prev) => {
@@ -751,17 +772,19 @@ export function FaceClonePanel() {
           ...(faceName.trim() !== '' ? { name: faceName.trim() } : {}),
         }),
       })
-      if (!response.ok) { setNotice(await errorText(response)); return }
+      if (!response.ok) { setNotice(await errorText(response)); return false }
       const data = (await response.json().catch(() => ({}))) as { face_reference?: string }
       if (typeof data.face_reference !== 'string') {
         setNotice('形象保存失败，请稍后重试。')
-        return
+        return false
       }
       setFaceName('')
       setNotice('形象已保存，做视频时可以反复使用。')
       await loadFaces()
+      return true
     } catch {
       setNotice('网络异常，请稍后重试。')
+      return false
     } finally {
       setBusy(false)
     }
@@ -797,74 +820,104 @@ export function FaceClonePanel() {
 
   return (
     <div style={panelStyle}>
-      <div style={cardStyle}>
-        <div style={labelStyle}>上传我的形象照片</div>
-        <p style={hintStyle}>
-          一张清晰正面照（jpg / png / webp，不超过 12MB）。保存免费，用它生成视频时才按视频计费。
-        </p>
-        <input
-          style={singleLineStyle()}
-          value={faceName}
-          placeholder="给这个形象起个名字（可留空）"
-          onChange={event => setFaceName(event.target.value)}
-          disabled={busy}
-        />
-        <div style={rowStyle}>
-          <HiddenFilePicker
-            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-            disabled={busy}
-            label={busy ? '正在保存…' : '选择照片'}
-            onPick={file => void saveFace(file)}
-          />
-          {preview !== null && (
-            <img
-              src={preview}
-              alt=""
-              style={{ width: '48px', height: '48px', borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover' }}
-            />
-          )}
-        </div>
-      </div>
+      <WizardChrome
+        step={wizardStep}
+        total={2}
+        onBack={() => setWizardStep(1)}
+        backDisabled={wizardStep === 1 || busy}
+      />
 
-      {faces.length > 0 && (
-        <div style={cardStyle}>
-          <div style={labelStyle}>
-            我的形象
-            <span style={{ ...hintStyle, marginLeft: '8px' }}>已用 {faces.length} 个</span>
-          </div>
-          {faces.map(item => (
-            <div key={item.face_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
-              <div style={rowStyle}>
-                {typeof item.image_url === 'string' && item.image_url !== '' && (
-                  <img
-                    src={item.image_url}
-                    alt=""
-                    style={{ width: '40px', height: '40px', borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover' }}
-                  />
-                )}
-                <span style={{ fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }}>
-                  {item.name ?? '未命名形象'}
-                </span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <RenameRow
-                  currentName={item.name ?? ''}
-                  disabled={busy}
-                  onRename={next => renameFace(item.face_reference, next)}
+      {/* ═══ 第 1 步 · 上传形象照片（O297 标准模式：一屏一个主输入） ═══ */}
+      {wizardStep === 1 && (
+        <>
+          <h3 style={STEP_TITLE_STYLE}>上传我的形象照片</h3>
+          <div style={cardStyle}>
+            <p style={hintStyle}>
+              一张清晰正面照（jpg / png / webp）。保存免费，用它生成视频时才按视频计费。
+            </p>
+            <input
+              style={singleLineStyle()}
+              value={faceName}
+              placeholder="给这个形象起个名字（可留空）"
+              onChange={event => setFaceName(event.target.value)}
+              disabled={busy}
+            />
+            <div style={rowStyle}>
+              <HiddenFilePicker
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                disabled={busy}
+                label={pendingPhoto === null ? '选择照片' : `已选：${pendingPhoto.name.length > 14 ? pendingPhoto.name.slice(0, 14) + '…' : pendingPhoto.name}`}
+                onPick={file => setPendingPhoto(file)}
+              />
+              {preview !== null && (
+                <img
+                  src={preview}
+                  alt=""
+                  style={{ width: '48px', height: '48px', borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover' }}
                 />
-                <Button variant="ghost" size="sm" disabled={busy} onClick={() => void removeFace(item.face_reference)}>
-                  删除
-                </Button>
-              </div>
+              )}
             </div>
-          ))}
-        </div>
+          </div>
+          <WizardFooter
+            label={busy ? '正在保存…' : '保存并下一步'}
+            onClick={() => {
+              void (async () => {
+                if (pendingPhoto === null) return
+                const okFlag = await saveFace(pendingPhoto)
+                if (okFlag) setWizardStep(2)
+              })()
+            }}
+            disabled={pendingPhoto === null || busy}
+          />
+        </>
+      )}
+
+      {/* ═══ 第 2 步 · 我的形象 ═══ */}
+      {wizardStep === 2 && (
+        <>
+          <div style={cardStyle}>
+            <div style={labelStyle}>我的形象</div>
+            {faces.map(item => (
+              <div key={item.face_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
+                <div style={rowStyle}>
+                  {typeof item.image_url === 'string' && item.image_url !== '' && (
+                    <img
+                      src={item.image_url}
+                      alt=""
+                      style={{ width: '40px', height: '40px', borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover' }}
+                    />
+                  )}
+                  <span style={{ fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }}>
+                    {item.name ?? '未命名形象'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <RenameRow
+                    currentName={item.name ?? ''}
+                    disabled={busy}
+                    onRename={next => renameFace(item.face_reference, next)}
+                  />
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => void removeFace(item.face_reference)}>
+                    删除
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <WizardFooter
+            label="再创建一个"
+            onClick={() => setWizardStep(1)}
+            disabled={busy}
+          />
+        </>
       )}
 
       {notice !== null && <p style={hintStyle}>{notice}</p>}
     </div>
   )
 }
+
+// ── 人物（视频创建：形象 + 声音一体）──────────────────────────────────
 
 // ── 人物（视频创建：形象 + 声音一体）──────────────────────────────────
 
@@ -939,6 +992,13 @@ export function CharacterClonePanel() {
   const [recSeconds, setRecSeconds] = useState(0)
   const photoInputRef = useRef<HTMLInputElement | null>(null)
   const audioInputRef = useRef<HTMLInputElement | null>(null)
+  /* ⭐O310 三轮共享：形象定制同样套「下一步」向导（用户令「把这个效果也应用到
+   * 形象定制，包括进度的效果」）。两步：① 创建人物（建法选择+上传/录制，
+   * 创建逻辑零改动）→ ② 我的人物。phase='done'（创建成功）自动翻页。 */
+  const [wizardStep, setWizardStep] = useState<1 | 2>(1)
+  useEffect(() => {
+    if (phase === 'done') setWizardStep(2)
+  }, [phase])
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -1126,193 +1186,209 @@ export function CharacterClonePanel() {
 
   return (
     <div style={panelStyle}>
-      <div style={cardStyle}>
-        <div style={labelStyle}>形象定制</div>
-        {/* ⭐O236 建法二选一（无边框灰底胶囊，与全站规范一致） */}
-        <div style={{ display: 'flex', gap: 8 }}>
-          {([
-            { id: 'video' as const, label: '上传视频', desc: '形象+声音一次取到' },
-            { id: 'photo' as const, label: '照片 + 录音', desc: '自由组合' },
-          ]).map((opt) => {
-            const active = mode === opt.id
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={busy}
-                onClick={() => { setMode(opt.id); setNotice(null) }}
-                style={{
-                  flex: '1 1 0',
-                  textAlign: 'left',
-                  padding: '8px 10px',
-                  border: 'none',
-                  borderRadius: 'var(--dsw-radius-md, 8px)',
-                  background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'rgba(127,127,127,0.055)',
-                  boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
-                  color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
-                  cursor: busy ? 'not-allowed' : 'pointer',
-                  fontFamily: 'inherit',
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: active ? 600 : 500 }}>{opt.label}</div>
-                <div style={{ fontSize: 11, marginTop: 2, opacity: 0.75 }}>{opt.desc}</div>
-              </button>
-            )
-          })}
-        </div>
+      <WizardChrome
+        step={wizardStep}
+        total={2}
+        onBack={() => setWizardStep(1)}
+        backDisabled={wizardStep === 1 || busy}
+      />
 
-        {mode === 'video' ? (
-          <>
-            <p style={hintStyle}>
+      {/* ═══ 第 1 步 · 创建人物（建法选择 + 上传/录制 + 真实进度条） ═══ */}
+      {wizardStep === 1 && (
+        <div style={cardStyle}>
+          {/* ⭐O310 二轮：卡内标题「形象定制」删——tab 即名字（与声音面板同规则）。
+         * ⭐O236 建法二选一（无边框灰底胶囊，与全站规范一致） */}
+          <div style={{ display: 'flex', gap: 8 }}>
+            {([
+              { id: 'video' as const, label: '上传视频', desc: '形象+声音一次取到' },
+              { id: 'photo' as const, label: '照片 + 录音', desc: '自由组合' },
+            ]).map((opt) => {
+              const active = mode === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => { setMode(opt.id); setNotice(null) }}
+                  style={{
+                    flex: '1 1 0',
+                    textAlign: 'left',
+                    padding: '8px 10px',
+                    border: 'none',
+                    borderRadius: 'var(--dsw-radius-md, 8px)',
+                    background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'rgba(127,127,127,0.055)',
+                    boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
+                    color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+                    cursor: busy ? 'not-allowed' : 'pointer',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: active ? 600 : 500 }}>{opt.label}</div>
+                  <div style={{ fontSize: 11, marginTop: 2, opacity: 0.75 }}>{opt.desc}</div>
+                </button>
+              )
+            })}
+          </div>
+
+          {mode === 'video' ? (
+            <>
+              <p style={hintStyle}>
               上传一段正脸看镜头、自然说话的短视频（2~15 秒）。形象与声音会一起取到；
               超过 15 秒会自动截取前 15 秒。
-            </p>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-              style={{ display: 'none' }}
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file !== undefined) void upload(file)
-              }}
-            />
-            <div style={rowStyle}>
+              </p>
               <input
-                style={{ ...singleLineStyle(), flex: '1 1 160px' }}
-                value={name}
-                placeholder="给它起个名字（可留空）"
-                onChange={event => setName(event.target.value)}
-                disabled={busy}
-              />
-              <Button variant="primary" size="md" disabled={busy} onClick={() => fileRef.current?.click()}>
-                {busy ? '处理中…' : '选择视频'}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p style={hintStyle}>
-              一张正面照 + 一段录音（10 秒以上）。有脸有声音才算一个完整形象；
-              录音可直接录，也可选音频文件。
-            </p>
-            {/* ① 照片 */}
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
-              style={{ display: 'none' }}
-              onChange={(event) => {
-                const f = event.target.files?.[0]
-                if (f === undefined) return
-                setPhotoFile(f)
-                if (photoPreview !== null) URL.revokeObjectURL(photoPreview)
-                setPhotoPreview(URL.createObjectURL(f))
-              }}
-            />
-            <div style={rowStyle}>
-              {photoPreview !== null && (
-                <img src={photoPreview} alt="" style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover' }} />
-              )}
-              <Button variant="ghost" size="md" disabled={busy} onClick={() => photoInputRef.current?.click()}>
-                {photoFile === null ? '选择正面照' : '换一张'}
-              </Button>
-              {photoFile !== null && <span style={hintStyle}>{photoFile.name}</span>}
-            </div>
-            {/* ② 录音：录制 or 选文件 */}
-            <input
-              ref={audioInputRef}
-              type="file"
-              accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a,.webm,.ogg"
-              style={{ display: 'none' }}
-              onChange={(event) => {
-                const f = event.target.files?.[0]
-                if (f === undefined) return
-                setAudioFile(f)
-                if (audioPreview !== null) URL.revokeObjectURL(audioPreview)
-                setAudioPreview(URL.createObjectURL(f))
-                setRecState(null)
-              }}
-            />
-            <div style={rowStyle}>
-              {recState === 'recording' ? (
-                <Button variant="primary" size="md" onClick={stopRecording}>
-                  停止录音（{recSeconds}s）
-                </Button>
-              ) : (
-                <Button variant="ghost" size="md" disabled={busy} onClick={() => void startRecording()}>
-                  {recState === 'done' ? '重新录制' : '点击录音'}
-                </Button>
-              )}
-              <Button variant="ghost" size="md" disabled={busy} onClick={() => audioInputRef.current?.click()}>
-                选择音频文件
-              </Button>
-              {audioFile !== null && <span style={hintStyle}>{audioFile.name}</span>}
-            </div>
-            {audioPreview !== null && <audio src={audioPreview} controls style={{ height: 32 }} />}
-            {recError !== null && <p style={{ ...hintStyle, color: '#b45309' }}>{recError}</p>}
-            {/* ③ 名字 + 提交 */}
-            <div style={rowStyle}>
-              <input
-                style={{ ...singleLineStyle(), flex: '1 1 160px' }}
-                value={name}
-                placeholder="给它起个名字（可留空）"
-                onChange={event => setName(event.target.value)}
-                disabled={busy}
-              />
-              <Button
-                variant="primary"
-                size="md"
-                disabled={busy || photoFile === null || audioFile === null}
-                onClick={() => void createFromPhoto()}
-              >
-                {busy ? '创建中…' : '创建形象'}
-              </Button>
-            </div>
-          </>
-        )}
-        {/* ⭐进度条：阶段文字由真实事件驱动（reading→uploading→processing→done） */}
-        {phase !== 'idle' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div
-              style={{
-                height: 4,
-                borderRadius: 999,
-                background: 'var(--dsw-alias-border-l2, rgba(127,127,127,0.22))',
-                overflow: 'hidden',
-              }}
-              role="progressbar"
-              aria-valuetext={CHAR_PHASE_TEXT[phase]}
-            >
-              <div
-                style={{
-                  height: '100%',
-                  width: phase === 'done' ? '100%' : phase === 'error' ? '100%' : phase === 'processing' ? '78%' : phase === 'uploading' ? '45%' : '12%',
-                  background: phase === 'error'
-                    ? 'var(--dsw-alias-label-tertiary, #999)'
-                    : 'var(--dsw-alias-brand-primary, #1f6feb)',
-                  transition: 'width 400ms ease',
-                  borderRadius: 999,
+                ref={fileRef}
+                type="file"
+                accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                style={{ display: 'none' }}
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file !== undefined) void upload(file)
                 }}
               />
+              <div style={rowStyle}>
+                <input
+                  style={{ ...singleLineStyle(), flex: '1 1 160px' }}
+                  value={name}
+                  placeholder="给它起个名字（可留空）"
+                  onChange={event => setName(event.target.value)}
+                  disabled={busy}
+                />
+                <Button variant="primary" size="md" disabled={busy} onClick={() => fileRef.current?.click()}>
+                  {busy ? '处理中…' : '选择视频'}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p style={hintStyle}>
+              一张正面照 + 一段录音（10 秒以上）。有脸有声音才算一个完整形象；
+              录音可直接录，也可选音频文件。
+              </p>
+              {/* ① 照片 */}
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                style={{ display: 'none' }}
+                onChange={(event) => {
+                  const f = event.target.files?.[0]
+                  if (f === undefined) return
+                  setPhotoFile(f)
+                  if (photoPreview !== null) URL.revokeObjectURL(photoPreview)
+                  setPhotoPreview(URL.createObjectURL(f))
+                }}
+              />
+              <div style={rowStyle}>
+                {photoPreview !== null && (
+                  <img src={photoPreview} alt="" style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover' }} />
+                )}
+                <Button variant="ghost" size="md" disabled={busy} onClick={() => photoInputRef.current?.click()}>
+                  {photoFile === null ? '选择正面照' : '换一张'}
+                </Button>
+                {photoFile !== null && <span style={hintStyle}>{photoFile.name}</span>}
+              </div>
+              {/* ② 录音：录制 or 选文件 */}
+              <input
+                ref={audioInputRef}
+                type="file"
+                accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a,.webm,.ogg"
+                style={{ display: 'none' }}
+                onChange={(event) => {
+                  const f = event.target.files?.[0]
+                  if (f === undefined) return
+                  setAudioFile(f)
+                  if (audioPreview !== null) URL.revokeObjectURL(audioPreview)
+                  setAudioPreview(URL.createObjectURL(f))
+                  setRecState(null)
+                }}
+              />
+              <div style={rowStyle}>
+                {recState === 'recording' ? (
+                  <Button variant="primary" size="md" onClick={stopRecording}>
+                  停止录音（{recSeconds}s）
+                  </Button>
+                ) : (
+                  <Button variant="ghost" size="md" disabled={busy} onClick={() => void startRecording()}>
+                    {recState === 'done' ? '重新录制' : '点击录音'}
+                  </Button>
+                )}
+                <Button variant="ghost" size="md" disabled={busy} onClick={() => audioInputRef.current?.click()}>
+                选择音频文件
+                </Button>
+                {audioFile !== null && <span style={hintStyle}>{audioFile.name}</span>}
+              </div>
+              {audioPreview !== null && <audio src={audioPreview} controls style={{ height: 32 }} />}
+              {recError !== null && <p style={{ ...hintStyle, color: '#b45309' }}>{recError}</p>}
+              {/* ③ 名字 + 提交 */}
+              <div style={rowStyle}>
+                <input
+                  style={{ ...singleLineStyle(), flex: '1 1 160px' }}
+                  value={name}
+                  placeholder="给它起个名字（可留空）"
+                  onChange={event => setName(event.target.value)}
+                  disabled={busy}
+                />
+                <Button
+                  variant="primary"
+                  size="md"
+                  disabled={busy || photoFile === null || audioFile === null}
+                  onClick={() => void createFromPhoto()}
+                >
+                  {busy ? '创建中…' : '创建形象'}
+                </Button>
+              </div>
+            </>
+          )}
+          {/* ⭐进度条：阶段文字由真实事件驱动（reading→uploading→processing→done） */}
+          {phase !== 'idle' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div
+                style={{
+                  height: 4,
+                  borderRadius: 999,
+                  background: 'var(--dsw-alias-border-l2, rgba(127,127,127,0.22))',
+                  overflow: 'hidden',
+                }}
+                role="progressbar"
+                aria-valuetext={CHAR_PHASE_TEXT[phase]}
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    width: phase === 'done' ? '100%' : phase === 'error' ? '100%' : phase === 'processing' ? '78%' : phase === 'uploading' ? '45%' : '12%',
+                    background: phase === 'error'
+                      ? 'var(--dsw-alias-label-tertiary, #999)'
+                      : 'var(--dsw-alias-brand-primary, #1f6feb)',
+                    transition: 'width 400ms ease',
+                    borderRadius: 999,
+                  }}
+                />
+              </div>
+              <span style={{ ...hintStyle, color: phase === 'error' ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-secondary)' }}>
+                {CHAR_PHASE_TEXT[phase]}
+              </span>
             </div>
-            <span style={{ ...hintStyle, color: phase === 'error' ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-secondary)' }}>
-              {CHAR_PHASE_TEXT[phase]}
-            </span>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {truncatedNote !== null && (
         <p style={{ ...hintStyle, color: 'var(--dsw-alias-label-secondary)' }}>{truncatedNote}</p>
       )}
       {notice !== null && <p style={hintStyle}>{notice}</p>}
 
-      {items.length > 0 && (
+      {/* ═══ 第 2 步 · 我的人物 ═══ */}
+      {wizardStep === 2 && items.length > 0 && (
         <div style={cardStyle}>
           <div style={labelStyle}>
             我的人物
             <span style={{ ...hintStyle, marginLeft: '8px' }}>已用 {items.length} 个</span>
+          </div>
+          <div style={{ ...rowStyle, marginBottom: 4 }}>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setWizardStep(1)}>
+              再创建一个
+            </Button>
           </div>
           {items.map((item) => {
             const poster = (item.frame_urls ?? [])[0]
