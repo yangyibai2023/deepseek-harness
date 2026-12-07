@@ -67,15 +67,23 @@ import type { TemplateWizardProps } from './ReplicationWizard.tsx'
  * ⇒ 一个额外收益：风格可以**联动字幕参数**（一套定义同时管画面和字幕），
  *    这是罗根做不到的（它的剪辑模板与字幕是两套东西）。 */
 type Screen =
-  | 'topic' | 'write' | 'figure' | 'mood' | 'voice' | 'specs'
-  | 'planning' | 'generating' | 'failed' | 'result'
+  | 'topic' | 'style' | 'persona' | 'duration'
+  | 'figure' | 'background' | 'clothing'
+  | 'mood' | 'voice' | 'tone' | 'speed'
+  | 'specs' | 'planning' | 'generating' | 'failed' | 'result'
 
 const LABELS: Partial<Record<Screen, string>> = {
   topic: '讲什么',
-  write: '怎么写',
+  style: '怎么写',
+  persona: '用什么口吻',
+  duration: '做多长',
   figure: '谁来讲',
+  background: '什么场景',
+  clothing: '穿什么',
   mood: '什么调性',
-  voice: '用什么声音',
+  voice: '什么声音',
+  tone: '什么语气',
+  speed: '语速',
   specs: '确认文案',
   planning: '生成文案',
   generating: '生成中',
@@ -612,10 +620,65 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setScreen(s)
   }
 
-  /* ⭐O321：6 步 → **7 步**。原文 duration 独立屏并入 write 屏（同属"怎么写"一个决策）。
-   * 新增 write（怎么写）与 mood（什么调性）。
-   * ⛔ mood 必须在生成之前——详见文件顶部注释。 */
-  const ORDER: Screen[] = ['topic', 'write', 'figure', 'mood', 'voice', 'specs', 'result']
+  /* ⭐⭐⭐O321 重排（2026-12-08 用户质问「不是说好了一页只能是一个分类的选项吗？
+   * 为什么有的一页有好几类？」）——**每一屏只问一件事**。
+   *
+   * ## 之前违反了规范（我犯的错）
+   * 规范（`2026-12-05-模板向导UI规范.md` §一 + O297）：**标准模式一屏一个输入**，
+   * 用户原话「人是很笨的，内容多了就会觉得乱，就不想做做了」。
+   * 我第一版把三类塞进一屏（写法+人设+时长 / 形象+背景+服装 / 音色+语气+语速），
+   * 那是**三个决策挤在一屏**，必须拆开。
+   *
+   * ## 拆分后的 13 步（条件屏不适用时不出现 → 实际 9~13 步）
+   *   ① topic 讲什么
+   *   ② style 怎么写（5 种写法；有参考爆款时同时给"仿写/原创"，因为那是同一个问句）
+   *   ③ persona 用什么口吻
+   *   ④ duration 做多长
+   *   ⑤ figure 谁来讲
+   *   ⑥ background 什么场景        ← 仅 figure !== 'none'
+   *   ⑦ clothing 穿什么            ← 仅 figure !== 'none'
+   *   ⑧ mood 什么调性
+   *   ⑨ voice 什么声音
+   *   ⑩ tone 什么语气              ← 仅 voice !== 'none'
+   *   ⑪ speed 语速                 ← 仅 voice !== 'none'
+   *   ⑫ specs 确认文案
+   *   ⑬ result 结果
+   *
+   * ## 为什么用 BASE_ORDER + filter 而不是写死
+   * 用户回退改「不要人物」后，背景/服装两屏必须**从导航条消失**（否则出现
+   * 点进去是空屏的死步）。所以 ORDER 必须随 figure/voice 动态计算，
+   * 且 goNext 要能**跳过不适用屏**（见 nextFrom）。
+   * ⛔ 不要改回写死数组——那会让条件屏变成死步。 */
+  const BASE_ORDER: Screen[] = [
+    'topic', 'style', 'persona', 'duration',
+    'figure', 'background', 'clothing',
+    'mood', 'voice', 'tone', 'speed',
+    'specs', 'result',
+  ]
+  const isApplicable = (s: Screen): boolean => {
+    if (s === 'background' || s === 'clothing') return figure !== 'none'
+    if (s === 'tone' || s === 'speed') return voice !== 'none'
+    return true
+  }
+  const ORDER: Screen[] = BASE_ORDER.filter(isApplicable)
+  /** 从当前屏往后找**第一个适用的**下一屏（跳条件屏）。 */
+  const nextFrom = (cur: Screen, from: Screen[] = BASE_ORDER): Screen => {
+    const i = from.indexOf(cur)
+    for (let j = i + 1; j < from.length; j++) {
+      const cand = from[j]
+      if (cand !== undefined && isApplicable(cand)) return cand
+    }
+    return 'result'
+  }
+  /** 从当前屏往前找**第一个适用的**上一屏（跳条件屏）。 */
+  const prevFrom = (cur: Screen, from: Screen[] = BASE_ORDER): Screen => {
+    const i = from.indexOf(cur)
+    for (let j = i - 1; j >= 0; j--) {
+      const cand = from[j]
+      if (cand !== undefined && isApplicable(cand)) return cand
+    }
+    return 'topic'
+  }
   const navSeq: Screen[] = [...ORDER]
   const navIdx = navSeq.indexOf(screen)
   /* 回看时在步数旁标出来（真实进度没倒退）。 */
@@ -1168,7 +1231,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         </button>
       </div>
       <div className={css.wizActions}>
-        {primaryBtn('下一步', topic.trim() === '', () => goNext('write'))}
+        {primaryBtn('下一步', topic.trim() === '', () => goNext(nextFrom('topic')))}
       </div>
       {refPickerOpen ? renderRefPicker() : null}
     </>)
@@ -1182,42 +1245,34 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    *
    * ⛔ 「可选=不出现」原则：人设允许为空（不写人设就不出现人设段），
    *    但**不显示成"可跳过"**——它就是留空即可，没有"跳过"按钮。 */
-  if (screen === 'write') {
-    const dur = DURATIONS.find(d => d.id === duration)
+  /* ── 第 2 步：怎么写？（**只问写法**）──
+   * 「仿写/原创」与写法同属一个问句（"怎么把这篇稿子写出来"），
+   * 且只在用户从爆款挑来后才出现——所以留在同一屏，不算多类。 */
+  if (screen === 'style') {
     const style = WRITE_STYLES.find(x => x.id === writeStyle)
     return shell(<>
       <div className={css.wizTitle}>怎么写？</div>
       <div className={css.wizSub}>选一种写法，我会按它的结构来写——五种写法的骨架不一样，出来的稿子差别很大。</div>
 
-      {/* 仿写 / 原创（仅在从爆款挑来时才出现 —— "可选=不出现"） */}
       {sourceTitle !== '' ? (
         <>
           <div className={css.wizFieldLabel}>基于《{sourceTitle.slice(0, 24)}》</div>
           <div className={css.wizSegCtrl}>
-            <button
-              type="button"
+            <button type="button"
               className={`${css.wizSeg} ${copyMode === 'remix' ? css.wizSegOn : ''}`}
-              onClick={() => setCopyMode('remix')}
-            >仿写（保留结构）</button>
-            <button
-              type="button"
+              onClick={() => setCopyMode('remix')}>仿写（保留结构）</button>
+            <button type="button"
               className={`${css.wizSeg} ${copyMode === 'original' ? css.wizSegOn : ''}`}
-              onClick={() => setCopyMode('original')}
-            >原创（只借选题）</button>
+              onClick={() => setCopyMode('original')}>原创（只借选题）</button>
           </div>
         </>
       ) : null}
 
-      {/* ① 五种写法 */}
-      <div className={css.wizFieldLabel}>写法</div>
       <div className={css.wizChoices}>
         {WRITE_STYLES.map(w => (
-          <button
-            key={w.id}
-            type="button"
+          <button key={w.id} type="button"
             className={`${css.wizChoice} ${writeStyle === w.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setWriteStyle(w.id)}
-          >
+            onClick={() => setWriteStyle(w.id)}>
             <div className={css.wizChoiceTitle}>{w.no} {w.name}</div>
             <div className={css.wizChoiceDesc}>{w.desc}</div>
           </button>
@@ -1226,63 +1281,73 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       {style !== undefined ? (
         <div className={css.wizSub}>骨架：{style.skeleton}　适用：{style.fit}</div>
       ) : null}
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('style')))}
+        {primaryBtn('下一步', false, () => goNext(nextFrom('style')))}
+      </div>
+    </>)
+  }
 
-      {/* ② 人设（可留空） */}
-      <div className={css.wizFieldLabel}>用谁的口吻（不填就用中性口吻）</div>
+  /* ── 第 3 步：用什么口吻？（**只问人设**）── */
+  if (screen === 'persona') {
+    return shell(<>
+      <div className={css.wizTitle}>用什么口吻？</div>
+      <div className={css.wizSub}>写下你的经历或成就。同一篇选题换个口吻就是完全不同的稿子——人设是别人相信你的理由。</div>
       <div style={BOX}>
-        <input
-          type="text"
+        <textarea
+          rows={4}
           value={persona}
-          placeholder="例：从事全屋定制 8 年，服务过 1000 多个家庭"
+          placeholder={'例：\n从事全屋定制 8 年，服务过 1000 多个家庭'}
           onChange={e => setPersona(e.target.value)}
-          style={INP}
+          style={{ ...INP, resize: 'vertical', lineHeight: 1.6 }}
         />
       </div>
       <div className={css.wizSub}>
-        写下你的经历或成就。同一篇选题，换个口吻就是完全不同的稿子——人设是用户相信你的理由。
+        {persona.trim() === '' ? '不填就用中性口吻（像朋友说话，不编造具体经历）。' : '写好了就点下一步。'}
       </div>
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('persona')))}
+        {primaryBtn('下一步', false, () => goNext(nextFrom('persona')))}
+      </div>
+    </>)
+  }
 
-      {/* ③ 目标时长 */}
-      <div className={css.wizFieldLabel}>做多长</div>
+  /* ── 第 4 步：做多长？（**只问时长**）── */
+  if (screen === 'duration') {
+    const dur = DURATIONS.find(d => d.id === duration)
+    return shell(<>
+      <div className={css.wizTitle}>做多长？</div>
+      <div className={css.wizSub}>时长直接决定口播稿的字数——我会按这个字数写，不多不少。</div>
       <div className={css.wizChoices}>
         {DURATIONS.map(d => (
-          <button
-            key={d.id}
-            type="button"
+          <button key={d.id} type="button"
             className={`${css.wizChoice} ${duration === d.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setDuration(d.id)}
-          >
+            onClick={() => setDuration(d.id)}>
             <div className={css.wizChoiceTitle}>{d.name}</div>
             <div className={css.wizChoiceDesc}>{d.desc}</div>
           </button>
         ))}
       </div>
-
+      {dur !== undefined ? (
+        <div className={css.wizSub}>选 {dur.name} → 稿子会落在 {dur.words} 字。</div>
+      ) : null}
       <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook('topic'))}
-        {primaryBtn('下一步', false, () => goNext('figure'))}
-      </div>
-      <div className={css.wizSub}>
-        已选 {style?.name ?? ''}{persona.trim() !== '' ? ` · ${persona.trim().slice(0, 16)}` : ' · 中性口吻'} · {dur?.name ?? ''}
+        {ghostBtn('上一步', () => goLook(prevFrom('duration')))}
+        {primaryBtn('下一步', false, () => goNext(nextFrom('duration')))}
       </div>
     </>)
   }
 
-  /* ── 第 3 步：谁来讲 ──
-   * ⭐O321：形象三档保留，**新增背景/服装**（只在"有人物"时出现 —— 可选=不出现）。
-   * 背景 3 个来源（背景库/上传/自定义）照罗根形态；服装按用户拍板砍成纯 AI 生成。 */
+  /* ── 第 5 步：谁来讲？（**只问形象**；背景/服装各自独立成屏）── */
   if (screen === 'figure') {
     return shell(<>
       <div className={css.wizTitle}>谁来讲？</div>
       <div className={css.wizSub}>人物的稳定性是口播最容易翻车的地方。用资产里的真人形象最稳。</div>
       <div className={css.wizChoices}>
         {FIGURES.map(f => (
-          <button
-            key={f.id}
-            type="button"
+          <button key={f.id} type="button"
             className={`${css.wizChoice} ${figure === f.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setFigure(f.id)}
-          >
+            onClick={() => setFigure(f.id)}>
             <div className={css.wizChoiceTitle}>{f.name}</div>
             <div className={css.wizChoiceDesc}>{f.desc}</div>
           </button>
@@ -1307,64 +1372,75 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </label>
         )
       ) : null}
-      {/* ⭐⭐O321 新增：背景（只在有人物时出现 —— "可选=不出现"） */}
-      {figure !== 'none' ? (
-        <>
-          <div className={css.wizFieldLabel}>换个场景（可选）</div>
-          <div className={css.wizSegCtrl}>
-            <button type="button" className={`${css.wizSeg} ${bgMode === 'preset' ? css.wizSegOn : ''}`}
-              onClick={() => setBgMode('preset')}>背景库</button>
-            <button type="button" className={`${css.wizSeg} ${bgMode === 'custom' ? css.wizSegOn : ''}`}
-              onClick={() => setBgMode('custom')}>自己描述</button>
-          </div>
-          {bgMode === 'preset' ? (
-            <div className={css.wizChoices}>
-              {BG_PRESETS.map(b => (
-                <button key={b.id} type="button"
-                  className={`${css.wizChoice} ${bgPreset === b.id ? css.wizChoiceOn : ''}`}
-                  onClick={() => setBgPreset(b.id)}>
-                  <div className={css.wizChoiceTitle}>{b.name}</div>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <>
-              <div style={BOX}>
-                <input type="text" value={bgCustom} placeholder="例：家居定制工厂背景（至少 4 个字）"
-                  onChange={e => setBgCustom(e.target.value)} style={INP} />
-              </div>
-              <div className={css.wizSub}>
-                大白话就行。描述得越详细，生成的场景越贴合——人物会真实身处其中，不是贴上去的。
-              </div>
-            </>
-          )}
-
-          {/* ⭐O321 新增：服装（用户拍板「AI 生成就行」——纯文字，不用上传） */}
-          <div className={css.wizFieldLabel}>换身衣服（可选）</div>
-          <div className={css.wizChoices}>
-            {CLOTHING_PRESETS.map(c => (
-              <button key={c.id} type="button"
-                className={`${css.wizChoice} ${clothing === c.name ? css.wizChoiceOn : ''}`}
-                onClick={() => setClothing(clothing === c.name ? '' : c.name)}>
-                <div className={css.wizChoiceTitle}>{c.name}</div>
-              </button>
-            ))}
-          </div>
-          <div style={BOX}>
-            <input type="text" value={clothing} placeholder="也可以自己写，例：藏青色西装外套"
-              onChange={e => setClothing(e.target.value)} style={INP} />
-          </div>
-        </>
-      ) : null}
-
       <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook('write'))}
-        {primaryBtn('下一步', figure === 'asset' && characterAsset === null, () => goNext('mood'))}
+        {ghostBtn('上一步', () => goLook(prevFrom('figure')))}
+        {primaryBtn('下一步', figure === 'asset' && characterAsset === null, () => goNext(nextFrom('figure')))}
       </div>
     </>)
   }
 
-  /* ── 第 4 步 ⭐O321 新增：什么调性 ──
+  /* ── 第 6 步：什么场景？（**只问背景**；仅"有人物"时出现）──
+   * ⛔ "可选=不出现"：figure==='none' 时整屏不在 ORDER 里，用户看不到这一步。 */
+  if (screen === 'background') {
+    return shell(<>
+      <div className={css.wizTitle}>什么场景？</div>
+      <div className={css.wizSub}>换个环境。描述得越详细，生成的场景越贴合——人物会真实身处其中，不是贴上去的。</div>
+      <div className={css.wizSegCtrl}>
+        <button type="button" className={`${css.wizSeg} ${bgMode === 'preset' ? css.wizSegOn : ''}`}
+          onClick={() => setBgMode('preset')}>选一个</button>
+        <button type="button" className={`${css.wizSeg} ${bgMode === 'custom' ? css.wizSegOn : ''}`}
+          onClick={() => setBgMode('custom')}>自己描述</button>
+      </div>
+      {bgMode === 'preset' ? (
+        <div className={css.wizChoices}>
+          {BG_PRESETS.map(b => (
+            <button key={b.id} type="button"
+              className={`${css.wizChoice} ${bgPreset === b.id ? css.wizChoiceOn : ''}`}
+              onClick={() => setBgPreset(b.id)}>
+              <div className={css.wizChoiceTitle}>{b.name}</div>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div style={BOX}>
+          <input type="text" value={bgCustom} placeholder="例：家居定制工厂背景（至少 4 个字）"
+            onChange={e => setBgCustom(e.target.value)} style={INP} />
+        </div>
+      )}
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('background')))}
+        {primaryBtn('下一步', false, () => goNext(nextFrom('background')))}
+      </div>
+    </>)
+  }
+
+  /* ── 第 7 步：穿什么？（**只问服装**；仅"有人物"时出现）──
+   * 用户拍板「服装 AI 生成就行」→ 纯文字，不用上传。 */
+  if (screen === 'clothing') {
+    return shell(<>
+      <div className={css.wizTitle}>穿什么？</div>
+      <div className={css.wizSub}>选一个，或者自己写。不选就沿用照片里的衣服。</div>
+      <div className={css.wizChoices}>
+        {CLOTHING_PRESETS.map(c => (
+          <button key={c.id} type="button"
+            className={`${css.wizChoice} ${clothing === c.name ? css.wizChoiceOn : ''}`}
+            onClick={() => setClothing(clothing === c.name ? '' : c.name)}>
+            <div className={css.wizChoiceTitle}>{c.name}</div>
+          </button>
+        ))}
+      </div>
+      <div style={BOX}>
+        <input type="text" value={clothing} placeholder="也可以自己写，例：藏青色西装外套"
+          onChange={e => setClothing(e.target.value)} style={INP} />
+      </div>
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('clothing')))}
+        {primaryBtn('下一步', false, () => goNext(nextFrom('clothing')))}
+      </div>
+    </>)
+  }
+
+  /* ── 第 8 步：什么调性？（**只问视觉风格**）──
    *
    * ⛔⛔ 这一步**必须在生成之前**。罗根把「选剪辑风格」放在数字人成片之后，
    * 因为它是往成片上套模板；我们是 AI 从零生成画面，风格是 prompt 的一部分。
@@ -1379,12 +1455,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSub}>选一种视觉风格。画面和字幕会一起按这个风格出——不需要你自己配字幕样式。</div>
       <div className={css.wizChoices}>
         {MOODS.map(m => (
-          <button
-            key={m.id}
-            type="button"
+          <button key={m.id} type="button"
             className={`${css.wizChoice} ${mood === m.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setMood(m.id)}
-          >
+            onClick={() => setMood(m.id)}>
             <div className={css.wizChoiceTitle}>{m.name}</div>
             <div className={css.wizChoiceDesc}>{m.desc}</div>
           </button>
@@ -1399,28 +1472,22 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         </div>
       ) : null}
       <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook('figure'))}
-        {primaryBtn('下一步', false, () => goNext('voice'))}
+        {ghostBtn('上一步', () => goLook(prevFrom('mood')))}
+        {primaryBtn('下一步', false, () => goNext(nextFrom('mood')))}
       </div>
     </>)
   }
 
-  /* ── 第 5 步：用什么声音 ──
-   * ⭐O321：音色三档保留，**新增语气（11 种）+ 语速（3 档）**。
-   * ⛔ 关键实现边界：语气与语速**不是 TTS 参数**（链路 4 层没透传 + cc-haha 禁改），
-   *    走文案层与 prompt 表达。详见 TONES / SPEEDS 常量注释。 */
+  /* ── 第 9 步：什么声音？（**只问音色**；语气/语速各自独立成屏）── */
   if (screen === 'voice') {
     return shell(<>
       <div className={css.wizTitle}>用什么声音？</div>
       <div className={css.wizSub}>全程会保持同一个音色。换声比换人更容易被听出来。</div>
       <div className={css.wizChoices}>
         {VOICES.map(v => (
-          <button
-            key={v.id}
-            type="button"
+          <button key={v.id} type="button"
             className={`${css.wizChoice} ${voice === v.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setVoice(v.id)}
-          >
+            onClick={() => setVoice(v.id)}>
             <div className={css.wizChoiceTitle}>{v.name}</div>
             <div className={css.wizChoiceDesc}>{v.desc}</div>
           </button>
@@ -1446,47 +1513,69 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         )
       ) : null}
       <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook('figure'))}
-        {primaryBtn('生成口播稿', voice === 'asset' && voiceAsset === null, () => { void dispatchPlan() })}
+        {ghostBtn('上一步', () => goLook(prevFrom('voice')))}
+        {/* 有人物但没配音 / 都没选 == 提示后仍可继续（下面那句黄字） */}
+        {primaryBtn(
+          voice === 'none' ? '生成口播稿' : '下一步',
+          voice === 'asset' && voiceAsset === null,
+          () => {
+            /* voice==='none' → tone/speed 不适用 → 直接出稿 */
+            if (voice === 'none') { void dispatchPlan(); return }
+            goNext(nextFrom('voice'))
+          },
+        )}
       </div>
-      {/* ⭐O321 新增：语气 + 语速（只在"有配音"时出现 —— 可选=不出现） */}
-      {voice !== 'none' ? (
-        <>
-          <div className={css.wizFieldLabel}>语气（怎么写、怎么演）</div>
-          <div className={css.wizChoices}>
-            {TONES.map(t => (
-              <button key={t.id} type="button"
-                className={`${css.wizChoice} ${tone === t.id ? css.wizChoiceOn : ''}`}
-                onClick={() => setTone(t.id)}>
-                <div className={css.wizChoiceTitle}>{t.name}</div>
-                <div className={css.wizChoiceDesc}>{t.desc}</div>
-              </button>
-            ))}
-          </div>
-          {(() => {
-            const cur = TONES.find(t => t.id === tone)
-            return cur !== undefined ? <div className={css.wizSub}>适合：{cur.use}</div> : null
-          })()}
-
-          <div className={css.wizFieldLabel}>语速</div>
-          <div className={css.wizChoices}>
-            {SPEEDS.map(sp => (
-              <button key={sp.id} type="button"
-                className={`${css.wizChoice} ${speed === sp.id ? css.wizChoiceOn : ''}`}
-                onClick={() => setSpeed(sp.id)}>
-                <div className={css.wizChoiceTitle}>{sp.name}</div>
-                <div className={css.wizChoiceDesc}>{sp.desc}</div>
-              </button>
-            ))}
-          </div>
-        </>
-      ) : null}
-
       {figure === 'none' && voice === 'none' ? (
         <div className={css.wizSub} style={{ color: '#b45309' }}>
           没有人物也没有配音，这条视频只能靠字幕传达信息。建议至少选一个。
         </div>
       ) : null}
+    </>)
+  }
+
+  /* ── 第 10 步：什么语气？（**只问语气**；仅"有配音"时出现）── */
+  if (screen === 'tone') {
+    const cur = TONES.find(t => t.id === tone)
+    return shell(<>
+      <div className={css.wizTitle}>什么语气？</div>
+      <div className={css.wizSub}>语气会写进文案的用词与断句，不只写在末尾当标签。不确定就选「自然」。</div>
+      <div className={css.wizChoices}>
+        {TONES.map(t => (
+          <button key={t.id} type="button"
+            className={`${css.wizChoice} ${tone === t.id ? css.wizChoiceOn : ''}`}
+            onClick={() => setTone(t.id)}>
+            <div className={css.wizChoiceTitle}>{t.name}</div>
+            <div className={css.wizChoiceDesc}>{t.desc}</div>
+          </button>
+        ))}
+      </div>
+      {cur !== undefined ? <div className={css.wizSub}>适合：{cur.use}</div> : null}
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('tone')))}
+        {primaryBtn('下一步', false, () => goNext(nextFrom('tone')))}
+      </div>
+    </>)
+  }
+
+  /* ── 第 11 步：语速？（**只问语速**；仅"有配音"时出现）── */
+  if (screen === 'speed') {
+    return shell(<>
+      <div className={css.wizTitle}>说多快？</div>
+      <div className={css.wizSub}>语速会影响句子长短——快就写短句，慢就留停顿。</div>
+      <div className={css.wizChoices}>
+        {SPEEDS.map(sp => (
+          <button key={sp.id} type="button"
+            className={`${css.wizChoice} ${speed === sp.id ? css.wizChoiceOn : ''}`}
+            onClick={() => setSpeed(sp.id)}>
+            <div className={css.wizChoiceTitle}>{sp.name}</div>
+            <div className={css.wizChoiceDesc}>{sp.desc}</div>
+          </button>
+        ))}
+      </div>
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('speed')))}
+        {primaryBtn('生成口播稿', false, () => { void dispatchPlan() })}
+      </div>
     </>)
   }
 
@@ -1505,7 +1594,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         </div>
       ) : null}
       <div className={css.wizActions}>
-        {ghostBtn('回去改参数', () => goLook('voice'))}
+        {ghostBtn('回去改参数', () => goLook(prevFrom('specs')))}
         {stalled !== null ? primaryBtn('重新生成', false, () => { void dispatchPlan() }) : null}
       </div>
     </>)
@@ -1544,7 +1633,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       </div>
       <div className={css.wizActions}>
         {ghostBtn('重新生成', () => { void dispatchPlan() })}
-        {ghostBtn('上一步', () => goLook('voice'))}
+        {ghostBtn('上一步', () => goLook(prevFrom('specs')))}
         {primaryBtn(busy ? '提交中…' : '开始生成', !canGenerate, () => { void dispatchGenerate() })}
       </div>
 
