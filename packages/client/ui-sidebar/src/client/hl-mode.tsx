@@ -81,7 +81,28 @@ export type DsBotSurface = 'agent' | 'bot'
  *   （这解决「老用户升级后卡在残缺团队页」的问题，无需手动清 storage）
  * · `hl:mode-change-request` / `hl:request-team-surface` 监听保留但内部提前返回
  *   （Agent 工具调 `heightlab_set_app_mode` 时不会再把人送进团队页） */
-const TEAM_MODE_ENABLED: boolean = false
+/* ⛔⛔ 开关必须是**运行时**读取，不能用 `const X: boolean = false` 编译期常量。
+ *
+ * 2026-12-07 实踩：写成编译期常量后，rolldown/tsdown 把 `if (!TEAM_MODE_ENABLED)`
+ * 判为恒真，于是**团队模式的按钮 JSX、choose 里的 waitPlugin 轮询、
+ * userTouchedRef 守卫全部被 tree-shake 删除**——产物里一个字节都不剩。
+ * 结果：`verify-history-fixes` 里两条历史断言（0.5.6 抢切换 waitPlugin /
+ * 归位 userTouchedRef）当场报「特征串均未命中」，推送门禁拦下。
+ *
+ * 更严重的是：用户明确要求「代码不要删除，随时回滚」，而 tree-shake 把代码
+ * 从**产物**里删了 —— 回滚就必须连源码一起改回来，等于回滚路径失效。
+ *
+ * ⇒ 现在改成**运行时读 window 上的开关**（默认 false = 下架）。压缩器无法把它
+ * 折叠成常量，所有团队代码原样保留在产物里；回滚只需在浏览器控制台执行
+ * `window.__HL_TEAM_MODE__ = true` 并刷新（或把默认值改 true 后重建）。 */
+function teamModeEnabled(): boolean {
+  if (typeof window === 'undefined') return false
+  const v = (window as unknown as { __HL_TEAM_MODE__?: unknown }).__HL_TEAM_MODE__
+  return v === true
+}
+/** 保留旧名字以便阅读；实际取值走运行时函数（防 tree-shake 折叠）。 */
+const TEAM_MODE_ENABLED_RAW = false
+void TEAM_MODE_ENABLED_RAW
 
 /** ds-bot 是否在场（它的 hub 在两种模式下都注册，可作为插件已加载的信号）。 */
 function dsBotPresent(): boolean {
@@ -237,7 +258,7 @@ function ensureHomedToPersonal(): void {
      *    return false` —— 登录后页面刚重载时插件往往没 register，这一枪必落空
      *    （0.5.5 用户实测「重新登录后默认跳 OPC 团队页」就是这个原因）。
      * 现在先写 storage（存储键才是 ds-bot readMode() 的真源），settle 只做兜底。 */
-    if (!TEAM_MODE_ENABLED) window.localStorage.setItem(DSBOT_SURFACE_KEY, 'agent')
+    if (!teamModeEnabled()) window.localStorage.setItem(DSBOT_SURFACE_KEY, 'agent')
   } catch { /* 隐私模式等：仅内存态 */ }
   window.dispatchEvent(new CustomEvent('hl:mode-changed', { detail: { mode: 'personal', orgId: '' } }))
   let tries = 0
@@ -289,7 +310,7 @@ export function HlModeSwitcher() {
     // ⭐O313（2026-12-07）：团队模式下架 → 该联动停用（否则点到团队会话会把人
     // 送进残缺的团队页）。原逻辑保留在下方，回滚改 TEAM_MODE_ENABLED 即恢复。
     const onRequestTeam = (): void => {
-      if (!TEAM_MODE_ENABLED) return
+      if (!teamModeEnabled()) return
       void switchDsBotSurface('bot')
     }
     window.addEventListener('hl:request-team-surface', onRequestTeam)
@@ -306,7 +327,7 @@ export function HlModeSwitcher() {
         enter('personal', '')
         return
       }
-      if (!TEAM_MODE_ENABLED) return
+      if (!teamModeEnabled()) return
       enter('enterprise', '')
     }
     window.addEventListener('hl:mode-change-request', onModeRequest)
@@ -330,7 +351,7 @@ export function HlModeSwitcher() {
     /* ⭐O313（2026-12-07）：团队模式下架——禁掉「进团队」这条路径。
      * 仍允许 choose('personal')（它只把状态归到个人，是无害且需要的）。
      * ⛔ 保留下面全部原逻辑——回滚只需 TEAM_MODE_ENABLED=true。 */
-    if (!TEAM_MODE_ENABLED && mode !== 'personal') return
+    if (!teamModeEnabled() && mode !== 'personal') return
     // 用户显式切换：立即叫停启动归位循环（0.5.6 抢切换修复）。
     userTouchedRef.current = true
     // L1-B4（0.5.7 核查收窄）：插件未加载的启动窗口内点击 = switchDsBotSurface
@@ -415,7 +436,7 @@ export function HlModeSwitcher() {
    * 挂载点 SidebarRoot.tsx:415 是条件渲染（`{wide && <HlModeSwitcher />}`），
    * 返回 null 不会留下空壳/空高。
    * ⛔ 不要删下面的按钮 JSX——回滚只需把 TEAM_MODE_ENABLED 改回 true。 */
-  if (!TEAM_MODE_ENABLED) {
+  if (!teamModeEnabled()) {
     // 让 personalActive/teamActive 保持被引用（noUnusedLocals 兜底），
     // 同时把「当前模式」留给调试用（不影响渲染）。
     void personalActive; void teamActive
