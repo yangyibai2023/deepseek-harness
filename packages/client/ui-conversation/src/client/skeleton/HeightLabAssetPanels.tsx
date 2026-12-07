@@ -68,11 +68,14 @@ function billableChars(input: string): number {
   return n
 }
 
+/* ⭐O310 二轮（用户令「按运营面板的 UI 规范做，包括间距」）：对齐
+ * 一级页设计规范——tab 行贴顶（顶 12px）、tab 与内容 gap ≥ 20px。 */
 const panelStyle: React.CSSProperties = {
-  padding: '16px',
+  padding: '12px 16px 16px',
   display: 'flex',
   flexDirection: 'column',
-  gap: '14px',
+  alignItems: 'stretch',
+  gap: '20px',
 }
 
 /* ── ⭐O234（2026-12-03 用户）「这个页面的规范也要用无边框的，就像我们刚刚改过
@@ -83,18 +86,22 @@ const panelStyle: React.CSSProperties = {
  * ✅ 改成灰底色块：rgba(127,127,127,0.055)（比 0.07 略浅，因为这里卡片较多，
  * 0.07 叠三层会显脏）。
  */
+/* ⭐O310 二轮：灰底与内距对齐 opsCard 基准（0.07 + 16px 18px）。
+ * O234 当时的 0.055 是「三卡同屏叠灰怕显脏」的权宜；现在拆成两视图、
+ * 单屏最多两卡，回到规范值 0.07。 */
 const cardStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: '10px',
-  padding: '14px',
+  padding: '16px 18px',
   border: 'none',
   borderRadius: 'var(--dsw-radius-lg, 12px)',
-  background: 'rgba(127,127,127,0.055)',
+  background: 'rgba(127,127,127,0.07)',
 }
 
+/* ⭐O310 二轮：对齐 opsCardTitle（14px/500）——「输入文案朗读」等卡内标题。 */
 const labelStyle: React.CSSProperties = {
-  fontSize: '13px',
+  fontSize: '14px',
   fontWeight: 500,
   color: 'var(--dsw-alias-label-primary)',
 }
@@ -440,14 +447,12 @@ export function VoiceClonePanel() {
           display: 'inline-flex',
           alignItems: 'center',
           gap: 5,
-          padding: '6px 14px',
+          padding: '6px 2px',
           border: 'none',
-          borderRadius: 999,
-          background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'transparent',
-          boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
+          background: 'transparent',
           color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
-          fontSize: 13,
-          fontWeight: active ? 600 : 400,
+          fontSize: 15,
+          fontWeight: active ? 600 : 500,
           cursor: 'pointer',
           fontFamily: 'inherit',
         }}
@@ -462,17 +467,17 @@ export function VoiceClonePanel() {
 
   return (
     <div style={panelStyle}>
-      {/* ⭐O310：顶部两个平级视图切换 */}
+      {/* ⭐O310 二轮：顶部切换改为**运营面板文字 tab 规范**（opsTabModern 同款）——
+       * 无胶囊底，选中=主色+加粗，其余三级灰；gap 24、padding 6px 2px、15px。
+       * 一级页规范 §二.1「贴顶无分割线」+ §二.2「选中态用主色+加粗」。 */}
       <div
         role="tablist"
         aria-label="声音面板"
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 4,
-          padding: 3,
-          borderRadius: 999,
-          background: 'rgba(127,127,127,0.055)',
+          gap: 24,
+          padding: '2px 2px 0',
         }}
       >
         {tabBtn('clone', '克隆声音')}
@@ -482,7 +487,8 @@ export function VoiceClonePanel() {
       {/* ① 克隆声音 */}
       {panelTab === 'clone' && (
         <div style={cardStyle}>
-          <div style={labelStyle}>克隆我的声音</div>
+          {/* ⭐O310 二轮：卡内标题删掉——tab 已叫「克隆声音」（O169「标题移除」同族），
+           * 灰底卡直接从输入框开始。 */}
           <input
             style={singleLineStyle()}
             value={voiceName}
@@ -504,7 +510,7 @@ export function VoiceClonePanel() {
          * 一行——只保留用户真正需要知道的那件事（首次朗读会扣一次克隆费）。
          * 「创建不扣积分」不写：不扣钱的事不需要解释。 */}
           <p style={{ ...hintStyle, fontSize: 11 }}>
-          首次朗读时一次性扣 31,635 积分
+            首次朗读时一次性扣 31,635 积分
           </p>
           {/* ⭐O310：克隆成功后上游同步合成的试听音频就地播放——用户不用滚动到
          * 下面的朗读卡。这也是「克隆完成即已使用」的证据（音色不会 7 天失效）。 */}
@@ -530,12 +536,7 @@ export function VoiceClonePanel() {
       )}
       {panelTab === 'library' && voices.length > 0 && (
         <div style={cardStyle}>
-          <div style={labelStyle}>
-            我的声音
-            <span style={{ ...hintStyle, marginLeft: '8px' }}>
-              {voices.filter(v => v.status !== 'deleting').length} 个
-            </span>
-          </div>
+          {/* ⭐O310 二轮：卡标题「我的声音」与 tab 重复，计数已在 tab 上，删。 */}
           {voices.map((item) => {
             const usable = item.status === 'ready'
             return (
@@ -686,7 +687,7 @@ export function VoiceClonePanel() {
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                 <span style={hintStyle}>{chars.toLocaleString()} 字符</span>
                 <span style={{ ...hintStyle, color: 'var(--dsw-alias-label-secondary)' }}>
-                预计 <strong>{credits.toLocaleString()} 积分</strong>
+                  预计 <strong>{credits.toLocaleString()} 积分</strong>
                 </span>
               </div>
             )

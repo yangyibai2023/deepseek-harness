@@ -1500,13 +1500,10 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     const AssetPanel = panels?.[moduleConsole.moduleId]
     return (
       <div className={css.console}>
-        {/* ⭐O310（2026-12-07 用户令「那些注释、AI 的注释或者一些没用的东西也去掉，
-         * 简化一下」）：原来头部是「大标题 + desc 说明」两层，而 tab 标签已经写着
-         * 同一个名字、更多能力页卡片也刚展示过同一句 desc——面板里再讲一遍纯属
-         * 重复（用户看到的「标题重复三层」）。这里只留标题一行，desc 删掉。 */}
-        <div className={css.head}>
-          <div className={css.schemaTitle}>{moduleConsole.name}</div>
-        </div>
+        {/* ⭐O310（2026-12-07 用户令二轮）：面板标题整行删掉——tab 本身就有名字
+         * 「声音克隆」，面板里再放一个「声音克隆」标题是重复（O169「一级页标题
+         * 移除」同族：面板内容贴顶，tab 行即标题行）。desc 也已在更能力页卡片
+         * 展示过。规范依据：一级页设计规范 §二.1「贴顶无分割线」。 */}
         {AssetPanel !== undefined
           ? <AssetPanel />
           : <div className={css.headHint}>面板正在加载，请稍后重试。</div>}
