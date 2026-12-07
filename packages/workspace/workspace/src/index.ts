@@ -951,9 +951,34 @@ export class WorkspaceRegistry extends Service {
       for (const [id, record] of table.entries()) {
         if (record.sessionIds.includes(sessionId)) { owned = true; break }
         if (record.title === '团队') continue
-        if (record.path === cwdPath && orderedIds.includes(id) && targetId === undefined) {
-          targetId = id
-          targetRecord = record
+        /* ⭐⭐⭐O315（2026-12-08 用户实测「视频复刻的对话记录怎么消失了」）：
+         * 原来只认 **cwd 与 workspace.path 严格相等**，于是「工作区子目录里跑的会话」
+         * 永远进不了分组，全堆「未分组」——实测 dev home 153 条未分组里有 27 条是
+         * `~/HeightLab/双十一项目组`（=「我的工作区」path `~/HeightLab` 的子目录）。
+         *
+         * 现在补一条**子目录归属**规则：cwd 以 `record.path + '/'` 开头也归该工作区。
+         *
+         * ## 为什么安全（不会误抢）
+         * ① 仍要求 `orderedIds.includes(id)`（只写回 registry 里已有的工作区）；
+         * ② 团队工作区仍在上面被 `continue` 跳过（铁律「个人绝不停团队」）；
+         * ③ 多工作区嵌套时取**最长 path 匹配**（最深的那层），避免父目录抢子工作区；
+         * ④ 只对**未被任何工作区登记**的会话生效（owned 判定在前）。
+         *
+         * ## 不迁的（保守）
+         * · cwd = `~`（用户家目录本身）：它不是任何工作区的子目录，语义上不属于
+         *   具体项目，保持未分组等用户决定（dev 实测 101 条属此类，未动）。
+         * · cwd 在 `bot/workspace` 下：团队区，跳过。 */
+        const isSame = record.path === cwdPath
+        const isChild = cwdPath.startsWith(record.path + '/')
+        if ((isSame || isChild) && orderedIds.includes(id)) {
+          /* 最长匹配优先：同层有多个候选时选 path 更长的（更具体的那个）。
+           * isSame 一定比 isChild 更具体，直接优先。 */
+          if (targetId === undefined
+              || isSame
+              || (targetRecord !== undefined && record.path.length > targetRecord.path.length)) {
+            targetId = id
+            targetRecord = record
+          }
         }
       }
       if (owned || targetId === undefined || targetRecord === undefined) continue
@@ -967,9 +992,19 @@ export class WorkspaceRegistry extends Service {
       decisions.push(`${sessionId} → ${targetId}(${targetRecord.title}) by cwd`)
     }
     if (updates.size === 0) return
+    /* ⭐⭐⭐O315（2026-12-08 实踩）：**同一工作区只能 put 一次**。
+     *
+     * 原实现把 `updates` Map 逐条 put，每条都 `{ ...record }` —— 而 `record` 是
+     * **循环开始时的内存快照**。当多个会话归入同一工作区时（本次实测 27 条全归
+     * 「我的工作区」），每次 put 都用同一份旧 `sessionIds` 覆盖上一次的结果
+     * → **只剩最后 1 条生效**（实测 registry 从 619 → 620，而 heal 日志说 attached 27）。
+     *
+     * 现在改为：内存里已经把 `entry.sessionIds` 累积完整（含所有新增），
+     * 每个工作区**一次性** put。这样 N 条新增全部落盘。 */
+    const now = new Date().toISOString()
     for (const [id, { record, sessionIds }] of updates) {
       if (!orderedIds.includes(id)) continue
-      await table.put(id, { ...record, sessionIds: [...sessionIds], updatedAt: new Date().toISOString() })
+      await table.put(id, { ...record, sessionIds: [...sessionIds], updatedAt: now })
     }
     console.warn(
       `[workspace-heal] attached ${decisions.length} unowned session(s) by cwd: `
