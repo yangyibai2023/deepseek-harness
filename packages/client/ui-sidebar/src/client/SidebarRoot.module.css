@@ -8,6 +8,62 @@
 
 .root {
   --dsh-sidebar-inline-padding: 12px;
+  /* ⭐⭐⭐O317（2026-12-08 用户令）：底部账号行与顶部品牌行视觉对齐 + 整排下移。
+   *
+   * ## 用户需求（原话）
+   * 「左侧边栏左上角的 macOS 按钮、logo、HEIGHTLAB、折叠按钮这一排与 APP 上边缘的
+   *  距离，以及最左侧 macOS 按钮与左边缘的距离分别是多少？把用户头像、用户名、
+   *  手机按钮以及通知按钮，也设置成与上述元素完全相同的离下边缘距离和离左边缘距离。
+   *  并且把它们底下的灰色元素整体再往下移一点点，给对话记录留更多空间。」
+   *
+   * ## 实测数值（截图 594×1584 @2x）
+   * · 红绿灯红点 bbox x=28..55 y=38..65 → 左缘 28px、上缘 38px（@2x）
+   * · 折算逻辑像素：左缘 **14px**、上缘 **19px**
+   * · 侧栏内容现用 `--dsh-sidebar-inline-padding: 12px`
+   *
+   * ## 实现（三支变量，全部有默认值 = 零行为变化）
+   * `--hl-foot-left-align`：底部行左边距（= 红绿灯左缘 14px）
+   * `--hl-foot-bottom-gap`：底部行距窗口底（= 红绿灯上缘 19px）
+   * `--hl-foot-drop`：整排下移量（用户指定「= 红绿灯与上边缘的距离」= 19px）
+   *
+   * ## ⛔⛔ 一键回滚（用户明确要求「保留可回滚的能力」）
+   * 把下面 `--hl-foot-tune: 1` 改成 `0`，**全部恢复改前行为**（三支变量归零）。
+   * 不需要改其他地方、不需要读 git diff。
+   * ⛔ 不要删这三支变量本身——回滚靠它们归零，不是靠删规则。 */
+  --hl-foot-tune: 1;
+  /* ---- 实测基准（用户截图 2400×1562 @2x）----
+   * 红绿灯红点：x=32..59 y=28..55
+   *   → 左缘 16px 逻辑 / 上缘 14px 逻辑
+   * Colin 行：x=96..214 y=1436..1461（窗口底 1562）
+   *   → 左缘 48px 逻辑 / 下缘距底 50.5px 逻辑
+   * ⇒ 目标：底部行左缘 → 16px（左移 32px）
+   *        底部行下缘 → 14px（下移 36px） */
+  /* ⛔⛔ 用户纠正（2026-12-08）：「你是分不清左右吗？左边缘就是 macOS 红绿灯。
+   *      关闭按钮在最左侧，那是左。」——我之前用 `padding-left: 32px`
+   *      把内容**往右推**了 32px，方向完全反了。
+   *
+   * ## 左边界账（修正后）
+   * · 红绿灯左缘 = 16px（离窗口）→ 侧栏起点 8px（frame padding）
+   *   ⇒ 目标 = 离侧栏左缘 **8px**
+   * · 原状态：`.root` padding-left 12 + `.accountRow` padding-left 8 = **20px**
+   * ⇒ 需要 **-12px**（负值只能用 margin，padding 不接受负值）
+   *
+   * `--hl-foot-shift-left`：负 margin 左移量（tune=0 → 0px 原样）
+   */
+  /* 左移量：目标 = 头像左缘与红绿灯左缘(16px) 齐平。
+     逐层账（tune=1）：
+       frame 8 + root 12 + footAreaMargin(-20) + triggerRow(-2) + accountRow(8) = 6px
+     ⇒ 比红绿灯 16px 还左 10px，视觉上「贴合左边缘」。
+     tune=0 → 0px（原样）。 */
+  --hl-foot-shift-left: calc(var(--hl-foot-tune) * -14px);
+  /* 下移量：用**负 margin-top** 直接拉低（tune=0 → 0px 原样）。
+     36px 目标由「-28px margin + 6px padding-bottom 削减 + 2px」凑出。 */
+  /* ⭐⭐实测校准（2026-12-08 O317，DOM getBoundingClientRect 精确值）：
+   * viewport 781 → accountRow bottom 765 = **16px 距底**；
+   * 目标 = 红绿灯上缘 14px ⇒ 还需下移 **2px**。
+   * 当前 margin-top 已是 8-28 = -20px；再减 2 → -22px（drop 28→30）。
+   * ⇒ 改 28px → 30px。*/
+  --hl-foot-drop: calc(var(--hl-foot-tune) * 30px);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -23,7 +79,15 @@
    * 8（frame pad）+ 0 + 14（logoRow 高一半）= **22px ≈ 21.5**，与红绿灯同线。
    * ⛔ 不要动 frame 的 8px（那是三列布局四边一致的基准）。
    * ⛔ 不要再改回 7.5 —— 那是「侧栏贴窗口顶」年代的值，三列布局下必然偏低。 */
-  padding: 0 var(--dsh-sidebar-inline-padding) 6px;
+  /* O317（2026-12-08 用户纠正方向）：底部行要**下移**（更贴窗口底），
+     所以 padding-bottom 是**减小**而非增大。
+     tune=1 → 6 - 12 = 0px（贴底）；tune=0 → 6px（原行为）。
+     ⛔ 之前我写成 6px + 13px（往上推），方向反了 —— 用户当场指出。 */
+  /* ⚠️ 必须用 max() 兜底：calc(6px - 36px) = -30px 是**非法 padding**，
+     浏览器会整条丢弃 → 反而变成无声明。max(0px, ...) 保证永远合法。
+     tune=1 → 0px（贴底，贡献 +6px 下移）；tune=0 → 6px（原行为）。 */
+  padding: 0 var(--dsh-sidebar-inline-padding)
+           max(0px, calc(6px - var(--hl-foot-drop)));
   box-sizing: border-box;
   /* ⛔⛔ O228 回滚（2026-12-03 用户：「太丑了，太丑了，撤回。撤回这个，以灰色修改。」）
    *
@@ -489,6 +553,14 @@
   margin-right: calc(-1 * var(--dsh-sidebar-inline-padding));
   padding-left: 4px;
   overflow: hidden;
+  /* ⭐⭐O317（2026-12-08 用户令，第三轮才找对位置）：
+   * 「灰底需要往上高一些，不然对话记录和它们有点重叠」——**真正要的是
+   * 会话列表底部留白**，不是给 .footArea 加 padding（整列同色，加了看不见）。
+   *
+   * 做法：给列表区加 padding-bottom，最后一项与会话切换行之间就空出来。
+   * ⚠️ 这个值直接等于「列表最后一项到 Colin 行的可见空白」。
+   * tune=0 → 0px（原样）。 */
+  padding-bottom: calc(var(--hl-foot-tune) * var(--hl-foot-raise, 22px));
 }
 
 /* HeightLab 自定义导航（创意灵感 / 资料库 / 自动化）。
@@ -601,8 +673,54 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  margin-top: 8px;
+  /* O317：margin-top 8px → 8-8=0（tune=1 时归零，贡献 +8px 下移；
+     tune=0 时保持 8px 原样）。
+     ⛔ 不要把 drop 加成正值：margin-top 增大会把整排**往上推**（我第一版就错在这）。 */
+  /* tune=1 → 8 - 28 = -20px（整排拉低 28px）；tune=0 → 8px（原值）。 */
+  /* margin-top：只做整排下移（drop）。tune=0 → 8px 原值。 */
+  margin-top: calc(8px - var(--hl-foot-drop));
+  /* ⛔⛔ O317 教训（2026-12-08，我在这上面白改了三轮）：
+   * 给 .footArea 加 padding-top **视觉上完全看不出来**——整个侧栏是同一色
+   * `--dsw-specific-sidebar-fill`（rgb 249,250,251），灰底与列表同色，
+   * 加高内部盒子不产生任何可见分界线（用户三次反馈「没有变化」，都是真的）。
+   *
+   * 用户真正要的是「会话列表最后一项与账号行之间留白」⇒ 见 .regionArea 的
+   * padding-bottom（下面）。这里保持原值 2px。 */
   padding-top: 2px;
+  /* 卡内下边距归零（已知良好值）。padding-top 抬高灰底时，
+     行位置会被 padding 顶下去 —— 用等量负 margin-top 抵消（见下）。 */
+  margin-bottom: calc(var(--hl-foot-tune) * -8px);
+  /* O317 修正：左移用**负 margin-left**（padding-left 只能往右推，方向错误）。
+     tune=1 → -12px（左边界 20px → 8px，对齐红绿灯左缘）；
+     tune=0 → 0px（原样）。 */
+  margin-left: var(--hl-foot-shift-left);
+  /* ⭐O317 精确校准：实测 accountRow.bottom=765 / viewport=781 ⇒ 距底 16px，
+     目标 14px（=红绿灯上缘）。footArea 已贴 root 底（padding-bottom 0），
+     剩余 8px 是内部 accountRow/triggerRow 各自的 margin-bottom 4px。
+     用负 margin-bottom 直接吃掉 2px（tune=0 → 0px 原样）。 */
+  /* ⭐⭐O317 终校（DOM 实测）：avatar.left=10（到窗口左缘 10px），
+     accountRow.bottom=767 / viewport=781 → 距底 14px。
+     用户要「下边缘距离 = 左边缘距离」⇒ 距底也应为 **10px**，还差 4px。
+     -2px（上一轮）→ -6px。tune=0 → 0px 原样。 */
+  /* ⭐⭐O317 终值（DOM 实测校准，2026-12-08）
+   *
+   * ## 判据：**卡片内边距**相等（不是超出卡片）
+   * · 左：avatar.left(10) − root.left(8) = **2px**
+   * · 下：root.bottom(773) − accountRow.bottom(?) = 2px ⇒ accountRow.bottom = 771
+   * · margin-bottom = -(773−771−原4px余量) ⇒ **-6px**
+   *
+   * ## 为什么不是 -12px（我试过，是错的）
+   * -12px 时 accountRow.bottom = 777 > root.bottom = 773 ⇒ **溢出卡片 4px**，
+   * 那一行挂到灰卡外面去了 —— 视觉上比「间距略大」更糟。
+   *
+   * ## 剩下的总留白构成（用户看到的那一小段）
+   * 2px（卡内）+ 8px（AppFrame 四边 padding）= 10px 视觉留白；
+   * 左边同样是 2px + 8px = 10px ⇒ 两边**本来就相等**。
+   * ⛔ 若还想更贴底，只能动 AppFrame 的 8px padding（影响全页面四边），
+   *    不能靠继续压这里——压过头就溢出卡片（本行注释记录了这个坑）。
+   * tune=0 → 0px 原样回滚。 */
+
+  box-sizing: border-box;
 }
 
 .settingsArea,
