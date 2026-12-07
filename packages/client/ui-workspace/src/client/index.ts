@@ -532,6 +532,46 @@ export function apply(ctx: Context): void {
     /* 2026-11-03 诊断埋点（问题定位后撤除）：把判定依据落宿主日志，
      * 用来区分「索引命中 / cwd 命中 / 查不到」三种情况，避免再靠猜。
      * 必须定义在 sync 之前——sync 的第一个分支就要用它。 */
+    /* ⭐⭐⭐O310（2026-12-07 用户令「把默认位置改成我的工作区，不要再有未分组」）：
+     * 掉队会话补登记。根因：会话树的分组=工作区注册表的 sessionIds 索引；
+     * 凡创建路径没走 connectWorkspace 登记的会话（复刻/bot/断连窗口等）全部
+     * 堆进「未分组」桶——dev 实测注册表只登记 1 条而会话缓存 871 条。
+     *
+     * 修法：cwd 落在「我的工作区」目录内、但未登记进任何工作区的会话，
+     * 走 insertSessionBefore 正规 API 补登记（幂等：已登记的天然跳过）。
+     * 铁律：cwd 不匹配个人目录的（团队/bot 会话）绝不迁入个人区。
+     * sync 周期性跑 → 首轮收敛后每轮零操作。失败单条不阻塞，下一轮重试。 */
+    const healStraySessions = async (): Promise<void> => {
+      const personal = pickPersonalWorkspace()
+      if (personal === undefined) return
+      const wsSnap = workspaces.list.getSnapshot()
+      const sessionSnap = sessions.list.getSnapshot()
+      const registered = new Set(wsSnap.items.flatMap(item => item.sessionIds))
+      const norm = (value: string): string => value.replace(/\/+$/, '')
+      const target = wsSnap.items.find(item => item.workspaceId === personal)
+      if (target === undefined) return
+      const root = norm(target.path)
+      let attached = 0
+      for (const id of sessionSnap.ids) {
+        if (registered.has(id)) continue
+        const cwd = sessionSnap.byId[id]?.cwd
+        if (cwd === undefined || cwd === null || cwd === '') continue
+        const normalized = norm(cwd)
+        if (normalized !== root && !normalized.startsWith(`${root}/`)) continue
+        try {
+          await workspaces.insertSessionBefore(personal as WorkspaceId, id)
+          attached += 1
+        } catch { /* 单条失败不阻塞，下一轮重试 */ }
+      }
+      if (attached > 0) diagSync('stray-attached', { attached })
+    }
+    let strayHealRunning = false
+    const healStraySessionsOnce = (): void => {
+      if (strayHealRunning) return
+      strayHealRunning = true
+      void healStraySessions().finally(() => { strayHealRunning = false })
+    }
+
     const diagSync = (stage: string, extra: Record<string, unknown>): void => {
       try {
         void fetch('/hl/boot-marker', {
@@ -720,6 +760,8 @@ export function apply(ctx: Context): void {
       const activeId = activeSessionId()
       if (activeId !== undefined && belongsToWorkspace(activeId, personal)) {
         diagSync('personal-already', { active: activeId })
+        /* ⭐O310：归位正常时顺手做一轮掉队补登记（fire-and-forget，收敛后零操作）。 */
+        healStraySessionsOnce()
         return
       }
       diagSync('personal-navigate', { active: activeId ?? null, personal })
