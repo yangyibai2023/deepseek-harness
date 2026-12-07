@@ -272,8 +272,39 @@ export function openCatalogItem(item: HeroCardItem): void {
     /* O175cv：PPT 一键生成（大纲先行确认）。 */
     'PPT 一键生成': 'ppt',
   }
+  /* ⭐⭐⭐O321 期0（2026-12-08 用户令「现在就要做」+ 盘点发现）：
+   * **目录 id → agentId 的第二条通道**。
+   *
+   * ## 为什么必须有（否则同一个「口播」打开两个不同的东西）
+   * `AGENT_READY` 的 key 是 **displayName**（`HERO_ALL_ITEMS` 的展示名，如「口播视频制作」）。
+   * 但只有**首页 8 卡**会经过 `resolveHeroItem` 拿到 displayName；
+   * 「视频」分类 / 灵感与技能页 / ip-talk 模块网格 直接渲染 `VIDEO_CATALOG` 原始项
+   * ——原始项**没有 displayName**，`item.name` 是目录名（如「即梦自选场景口播」）
+   * → `AGENT_READY[目录名]` 查不到 → 落到下面的 `hl-template-console` 旧工作台分支。
+   *
+   * 后果（实测）：旧工作台按 `skill` 取 schema，而目录项 skill 是
+   * `heightlab-studio-router` → `SKILL_ALIASES` 别名到 `yunjing-studio-original-ugc`
+   * （16 字段）→ 再叠 4 个口播扩展 = **20 字段 / 标准模式 21 步**，
+   * 标题还显示「原创 UGC 1.0 · 经典广告」。**名实完全不符**。
+   *
+   * ## 为什么用 id 而不是补 displayName
+   * 补 displayName 会吞掉目录里的细分模板名（「即梦自选场景口播」「健身房8秒爆发口播」
+   * 本身是有意义的独立模板），且会污染 `VIDEO_CATALOG` 这份纯数据。
+   * 用 id 映射只影响**点击行为**，不动数据。
+   *
+   * ## ⛔ 边界（必须守住）
+   * · 只登记**确实已接入向导**的目录 id；其余 41 条 router 模板行为**不变**
+   *   （仍走旧工作台——它们没有对应 Wizard）。
+   * · 本表在 `AGENT_READY` 之后查：displayName 命中优先，此处只做兜底。 */
+  const AGENT_BY_CATALOG_ID: Record<string, string> = {
+    /* 口播（O321）：两条「口播」目录项都归到 koubo 向导。
+     * - skill-test-38 即梦自选场景口播 → 首页 8 卡的 refId
+     * - skill-test-40 健身房8秒爆发口播 → ip-talk 模块成员 */
+    'skill-test-38-jimeng-zixuan-changjing-koubo': 'koubo',
+    'skill-test-40-jianshenfang-8miao-baofa-koubo': 'koubo',
+  }
   const agentKey = item.displayName ?? item.name
-  const agentId = AGENT_READY[agentKey]
+  const agentId = AGENT_READY[agentKey] ?? AGENT_BY_CATALOG_ID[item.id]
   if (agentId !== undefined) {
     /* ⭐⭐⭐O175bt（1202 真机确诊）：**只靠事件不可靠**。
      *

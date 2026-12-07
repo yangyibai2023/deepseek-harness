@@ -44,15 +44,38 @@ import type { TemplateWizardProps } from './ReplicationWizard.tsx'
 
 /* ════════ 一、业务配置 ════════ */
 
+/* ⭐⭐⭐O321（2026-12-08 用户令「先按步骤把模板做完，再一个个实现功能」）：
+ *
+ * ## 7 步向导（原 6 步 → 7 步）
+ * 用户原话：「每一步都要按照我们 UI 的规范、你收到的压缩包里的步骤，
+ * 以及我们最终整合出来的步骤来做。把这些步骤做完之后，再一个个实现功能。」
+ *
+ * 步序与产业理由：
+ *   ① topic  讲什么     —— 只解决「说什么」，可选入口「从爆款里挑」
+ *   ② write  怎么写     —— 5 种写法 + 人设 + 时长（时长从独立屏并入）
+ *   ③ figure 谁来讲     —— 形象 3 档 + 背景/服装（仅有人物时出现）
+ *   ④ mood   什么调性   —— 20 种视觉风格，**必须在生成之前**
+ *   ⑤ voice  什么声音   —— 音色 + 语气 + 语速
+ *   ⑥ specs  确认文案   —— 可编辑 + 合规审查
+ *   ⑦ result 结果       —— 预览 + 封面 + 发布
+ *
+ * ## ⛔ 为什么「调性」必须在生成之前（这是与罗根最大的架构差异）
+ * 罗根是**数字人**：先渲染出人像成片，再往成片上套「剪辑模板」（33 套资产）。
+ * 我们是 **AI 生成视频**（MiniMax-H3）：画面由 prompt 从零生成。
+ * ⇒ 若把「选风格」放在生成之后，那时只能改字幕，**改不了画面**。
+ * 用户原话印证：「他选这个风格，在生成视频的时候，一定是选完风格再开始生成。」
+ * ⇒ 一个额外收益：风格可以**联动字幕参数**（一套定义同时管画面和字幕），
+ *    这是罗根做不到的（它的剪辑模板与字幕是两套东西）。 */
 type Screen =
-  | 'topic' | 'figure' | 'voice' | 'duration' | 'specs'
+  | 'topic' | 'write' | 'figure' | 'mood' | 'voice' | 'specs'
   | 'planning' | 'generating' | 'failed' | 'result'
 
 const LABELS: Partial<Record<Screen, string>> = {
   topic: '讲什么',
+  write: '怎么写',
   figure: '谁来讲',
+  mood: '什么调性',
   voice: '用什么声音',
-  duration: '视频时长',
   specs: '确认文案',
   planning: '生成文案',
   generating: '生成中',
@@ -76,6 +99,182 @@ const DURATIONS = [
 ] as const
 type DurationId = (typeof DURATIONS)[number]['id']
 
+/* ⭐O321 新增（第 ② 步）：五种写法。
+ *
+ * 逐字取自罗根智能体 S4「选个写法」界面（帧 t_0038_0438s 等，画面可见）：
+ *   01 解题型「先提问题，再一步一步给解法」
+ *   02 推荐型「清单式安利，看完就想买」
+ *   03 揭秘型「讲内幕、道反差，勾起好奇」
+ *   04 案例型「真人真事，加上完整过程」
+ *   05 疑问型「连开设问，抛出共鸣」
+ *
+ * ## 每种的**结构骨架**与**适用行业**（ASR 归纳，写进任务文本、不给模型自由发挥）
+ * 这是「编导逻辑」的显式化——罗根 ASR：「把大量优质的这个编导逻辑思维喂给了智能体」。
+ * ⛔ 骨架必须逐条写进 prompt：只说「用推荐型写」模型会自由发挥，5 种写法就长一样。 */
+const WRITE_STYLES = [
+  {
+    id: 'solve',
+    no: '01',
+    name: '解题型',
+    desc: '先提问题，再一步一步给解法',
+    skeleton: '痛点提问 → 逐步给解法（每一步一个动作）→ 结论',
+    fit: '通用（尤其是有明确痛点的产品）',
+  },
+  {
+    id: 'recommend',
+    no: '02',
+    name: '推荐型',
+    desc: '清单式安利，看完就想买',
+    skeleton: '清单 1/2/3（每项一句理由）→ 收尾给出推荐结论',
+    fit: '餐饮、零售、快消',
+  },
+  {
+    id: 'reveal',
+    no: '03',
+    name: '揭秘型',
+    desc: '讲内幕、道反差，勾起好奇',
+    skeleton: '先说一个反常事实 → 揭露内幕/行业真相 → 给出正确做法',
+    fit: '二手房、装修、建材',
+  },
+  {
+    id: 'case',
+    no: '04',
+    name: '案例型',
+    desc: '真人真事，加上完整过程',
+    skeleton: '具体人 + 具体事 → 过程（含一次挫折/转折）→ 结果',
+    fit: '教培、舞蹈、咨询服务',
+  },
+  {
+    id: 'question',
+    no: '05',
+    name: '疑问型',
+    desc: '连开设问，抛出共鸣',
+    skeleton: '连续设问（3 个以上）→ 引发共鸣 → 给出答案',
+    fit: '通用（评论区互动最好）',
+  },
+] as const
+type WriteStyleId = (typeof WRITE_STYLES)[number]['id']
+
+/* ⭐O321 新增（第 ④ 步）：20 种视觉调性。
+ *
+ * ## ⛔⛔ 为什么可以有 20 种（不是 8 种）
+ * 罗根的 33 种「剪辑手法」是**资产**（LUT + 动效 + 排版），每种要真做一份预设。
+ * 我们的风格是**写进生成 prompt 的文本**——零资产成本。
+ * 用户原话：「我们和他不一样，直接在提示词里写的话完全没问题……
+ * 那这样的话，我们都可以有更多种，因为我们的这种选项只是提示词，而不用单独做模板。」
+ *
+ * ## 每种 = 画面 prompt 片段 + 一套字幕参数（联动）
+ * `subtitle` 直接映射到 `heightlab_video_assemble` 的 `subtitle_style`：
+ *   position  0=顶端 1=底端（0.33=中上 1/3；0.78=抖音安全区）
+ *   fontScale 字号/画面宽度（默认 0.062）
+ *   outline   描边宽度（相对字号倍率，0 = 无描边）
+ * ⛔ `position` 严禁落到 0.78 以下又贴底（会被抖音 UI 挡住）——贴底一律用 0.78。
+ * ⛔ 这是「一套定义同时管画面和字幕」的关键：用户选一次，画面和字幕同时变。 */
+const MOODS = [
+  { id: 'clean',      name: '清爽口播', desc: '浅灰净背景，柔光正面，中景固定',
+    prompt: '浅灰净色背景，柔光正面打亮，中景固定机位，浅景深（背景轻微虚化），构图人物居中略偏左留出右上留白，色彩低饱和干净，镜头全程稳定不动',
+    subtitle: { position: 0.33, fontScale: 0.058, color: '#3a3a3a', outline: 0 } },
+  { id: 'pro',        name: '专业讲解', desc: '书房/办公室，侧窗自然光',
+    prompt: '书房或办公环境，侧窗自然光形成柔和侧光，中景微俯拍，背景有书架/桌面陈设但不抢戏，色调中性',
+    subtitle: { position: 0.78, fontScale: 0.056, color: '#3a3a3a', outline: 0 } },
+  { id: 'life',       name: '生活感', desc: '居家阳台，自然散射光，近景',
+    prompt: '居家或阳台环境，自然散射光，近景半身，生活道具自然入画，色调温暖柔和，轻微手持感',
+    subtitle: { position: 0.78, fontScale: 0.062, color: '#ffffff', outline: 0.06 } },
+  { id: 'store',      name: '门店实景', desc: '店铺/工厂环境，中景带景深',
+    prompt: '店铺或工厂真实环境，环境光为主，中景带明显景深（背景虚化但可辨识场景），真实工作氛围',
+    subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
+  { id: 'dark',       name: '暗场聚光', desc: '深色背景，单点光打亮面部',
+    prompt: '深色背景，单点定向光从侧上方打亮面部形成明暗对比，中景，背景几乎全暗，电影感',
+    subtitle: { position: 0.33, fontScale: 0.058, color: '#ffffff', outline: 0 } },
+  { id: 'night',      name: '城市夜色', desc: '夜景落地窗/霓虹，冷调',
+    prompt: '城市夜景落地窗或霓虹街景作背景，冷蓝色调，中远景，人物与背景层次分明，光斑虚化',
+    subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
+  { id: 'premium',    name: '高级质感', desc: '低饱和，柔和阴影，电影调色',
+    prompt: '低饱和电影感调色，柔和阴影与渐变过渡，中景浅景深，画面简洁克制，质感细腻',
+    subtitle: { position: 0.82, fontScale: 0.056, color: '#f5f1e8', outline: 0 } },
+  { id: 'docu',       name: '纪实手拍', desc: '自然光，轻微手持感',
+    prompt: '自然光真实环境，轻微手持晃动感（纪录片质感），近中景，不加修饰的真实氛围',
+    subtitle: { position: 0.78, fontScale: 0.062, color: '#ffffff', outline: 0.08 } },
+  { id: 'film',       name: '胶片复古', desc: '轻微颗粒，暖黄调，柔焦',
+    prompt: '胶片质感：轻微颗粒、暖黄色调、柔焦边缘，中景，怀旧氛围',
+    subtitle: { position: 0.78, fontScale: 0.060, color: '#fdf6e3', outline: 0 } },
+  { id: 'minimal',    name: '极简白墙', desc: '纯色背景，硬光落影',
+    prompt: '纯色白墙背景，硬光形成清晰投影，中景正面构图，极简干净，无多余元素',
+    subtitle: { position: 0.33, fontScale: 0.058, color: '#1a1a1a', outline: 0 } },
+  { id: 'warm',       name: '暖调居家', desc: '暖光台灯，木质家具，近景',
+    prompt: '暖色台灯照明，木质家具环境，近景半身，温馨舒适氛围，暖橙色调',
+    subtitle: { position: 0.78, fontScale: 0.062, color: '#fff8f0', outline: 0.06 } },
+  { id: 'tech',       name: '科技冷静', desc: '冷蓝调，几何背景，硬朗光',
+    prompt: '冷蓝色调，简洁几何背景，硬朗单向光，中景，科技感与秩序感',
+    subtitle: { position: 0.78, fontScale: 0.058, color: '#e8f4ff', outline: 0 } },
+  { id: 'biz',        name: '高端商务', desc: '深色西装场景，稳重侧光',
+    prompt: '深色商务环境，稳重侧光，中景，人物着装正式，画面克制有分量',
+    subtitle: { position: 0.82, fontScale: 0.056, color: '#ffffff', outline: 0 } },
+  { id: 'outdoor',    name: '户外自然', desc: '室外绿植阳光，逆光轮廓',
+    prompt: '室外绿植或开阔自然光环境，逆光形成轮廓光，中景，空气感与通透度',
+    subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
+  { id: 'studio',     name: '棚拍专业', desc: '影棚纯背景，三点布光',
+    prompt: '影棚纯色背景，三点布光（主光/辅光/轮廓光），中景整洁构图，专业商业摄影质感',
+    subtitle: { position: 0.33, fontScale: 0.058, color: '#2a2a2a', outline: 0 } },
+  { id: 'energy',     name: '快节奏高能', desc: '高对比，色彩饱和，近景',
+    prompt: '高对比度，色彩饱和鲜明，近景，画面有动感张力，节奏快',
+    subtitle: { position: 0.78, fontScale: 0.072, color: '#ffffff', outline: 0.12 } },
+  { id: 'soft',       name: '温柔慢调', desc: '柔光，浅色，缓慢微推',
+    prompt: '柔光填充（无明显硬影），浅色系，镜头缓慢微推，近景，柔和安静',
+    subtitle: { position: 0.82, fontScale: 0.058, color: '#8a9097', outline: 0 } },
+  { id: 'live',       name: '直播间感', desc: '正面平光，真实家居背景',
+    prompt: '正面平光（均匀照明无阴影），真实家居背景，中景，直播间的直接感',
+    subtitle: { position: 0.78, fontScale: 0.062, color: '#ffffff', outline: 0.08 } },
+  { id: 'magazine',   name: '杂志感', desc: '强构图留白，侧光造型',
+    prompt: '强构图留白（人物偏一侧，大面积留白），侧光造型勾勒轮廓，中景偏侧，时尚杂志排版感',
+    subtitle: { position: 0.22, fontScale: 0.054, color: '#1a1a1a', outline: 0 } },
+  { id: 'workshop',   name: '工作室', desc: '灰背板/道具墙，柔光箱',
+    prompt: '灰色背板或道具墙，柔光箱均匀照明，中景，工作室创作氛围',
+    subtitle: { position: 0.33, fontScale: 0.058, color: '#3a3a3a', outline: 0 } },
+] as const
+type MoodId = (typeof MOODS)[number]['id']
+
+/* ⭐O321 新增（第 ⑤ 步）：11 种语气 —— **逐字照搬罗根界面**（帧 t_0049_0575s，画面可见）。
+ *
+ * ⛔⛔ 不许自己重新拟名：用户明确要求「按照你收到的压缩包里的步骤来做」。
+ * 罗根原文 11 项是：自然 / 嫌弃 / 平静 / 生气 / 质问 / 高兴 / 伤心 / 害怕 / 激动 / 说教 / 轻声细语。
+ * （我第一版擅自改成了"亲切/严肃/温柔…"，那是偏离对标的自造行为——已修正为本表。）
+ *
+ * ⛔⛔ 实现边界（必须知道）：**这些不是 TTS 参数**。
+ * 上游 MiniMax 支持 voice_setting.emotion/speed，但我们的链路 4 层都没透传
+ * （voiceStudio schema → createTTS → media-tasks → minimax_tts），
+ * 且 services/cc-haha/src/ 是 AGENTS.md 明令禁改区。
+ * ⇒ 按用户拍板「提示词里就可以做」：语气通过**文案本身**（语气词/标点/断句）
+ *   与生成 prompt 的表演描述表达，不依赖 TTS 参数。
+ * ⛔ 若未来要加真 TTS 参数：必须先确认 fork 侧能否透传，否则出现假选项
+ *   = 违反「禁止静默降级」。 */
+const TONES = [
+  /* 顺序与名称逐字对齐罗根界面（2 行 6 列：自然…高兴 / 伤心…轻声细语） */
+  { id: 'natural',  name: '自然',     desc: '默认，最饱满自然（罗根也推荐不确定就选它）', use: '通用' },
+  { id: 'disgust',  name: '嫌弃',     desc: '吐槽旧做法的那种嫌弃',                        use: '吐槽、同行对比' },
+  { id: 'calm',     name: '平静',     desc: '平稳克制，不带情绪起伏',                      use: '财经、健康、需要信任感' },
+  { id: 'angry',    name: '生气',     desc: '带火的指责感',                                use: '打假、维权、行业乱象' },
+  { id: 'question', name: '质问',     desc: '连续追问的压迫感',                            use: '揭露、反驳、追问真相' },
+  { id: 'happy',    name: '高兴',     desc: '轻快上扬',                                    use: '餐饮、促销、好消息' },
+  { id: 'sad',      name: '伤心',     desc: '低落、带叹气',                                use: '故事、情感、遗憾' },
+  { id: 'fear',     name: '害怕',     desc: '谨慎、警觉',                                  use: '风险提示、避坑' },
+  { id: 'excited',  name: '激动',     desc: '语速快、强调多',                              use: '重磅发布、限时活动' },
+  { id: 'teach',    name: '说教',     desc: '权威、有分量',                                use: '教育、培训、专业观点' },
+  { id: 'whisper',  name: '轻声细语', desc: '音量低、贴近感',                              use: '睡前、私密、关怀' },
+] as const
+type ToneId = (typeof TONES)[number]['id']
+
+/* ⭐O321 新增（第 ⑤ 步）：3 档语速。
+ * 罗根是连续滑杆 0.5–2.0×；我们改**离散 3 档**，理由（原则 2「显式选项」）：
+ *   · 连续滑杆会让用户反复试，且模型难以稳定执行
+ *   · 3 档覆盖真实需求（年轻人 1.15 / 默认 1.0 / 专业内容 0.9） */
+const SPEEDS = [
+  { id: 'slow',    name: '稍慢', desc: '0.9× · 讲专业内容、需要听懂' },
+  { id: 'normal',  name: '正常', desc: '1.0× · 默认' },
+  { id: 'fast',    name: '稍快', desc: '1.15× · 年轻向、信息密度高' },
+] as const
+type SpeedId = (typeof SPEEDS)[number]['id']
+
 /** 谁来出镜（决定是否需要形象资产 + 口型处理方式）。 */
 const FIGURES = [
   { id: 'asset', name: '用我的形象', desc: '资产库里的真人形象，一致性最好' },
@@ -92,7 +291,79 @@ const VOICES = [
 ] as const
 type VoiceId = (typeof VOICES)[number]['id']
 
-const SNAP_VERSION = 1
+/* ⭐O321 新增（第 ③ 步）：预置背景（8 张，按行业分类）。
+ * 罗根有「背景模板 1–8」；我们同样 8 个，但**按行业命名**（用户选的时候不用猜是哪张）。
+ * ⛔ 当前是**文字描述**驱动（AI 生成），不是预置图片素材——
+ *   这样零素材成本，且背景会随人物真实融合（罗根 ASR：「让你整个人物都身处在这个场景当中」）。
+ * 后续若要升级为「预置图片 + 可预览」，只需给每项加 `img` 字段，UI 已按卡片渲染。 */
+const BG_PRESETS = [
+  { id: 'studio-live',  name: '简约直播间',   prompt: '简约直播间背景，浅灰墙面，柔和环形灯，无杂物' },
+  { id: 'living',       name: '高端会客厅',   prompt: '高端会客厅，暖色木质与布艺沙发，落地窗自然光' },
+  { id: 'factory',      name: '工厂车间',     prompt: '工厂车间背景，整齐的生产线与物料架，工业照明' },
+  { id: 'store',        name: '门店/展厅',    prompt: '门店展厅背景，产品陈列架整齐，暖色射灯' },
+  { id: 'office',       name: '办公空间',     prompt: '现代办公空间，浅色桌面与绿植，窗外城市景观' },
+  { id: 'outdoor',      name: '户外街景',     prompt: '户外街景或园区，自然光线，绿植与建筑虚化' },
+  { id: 'pure',         name: '纯色背景',     prompt: '纯色背景（浅灰或米白），无任何元素，柔光均匀' },
+  { id: 'home',         name: '居家环境',     prompt: '居家客厅或餐厅，生活化陈设，暖光台灯' },
+] as const
+type BgPresetId = (typeof BG_PRESETS)[number]['id']
+
+/* ⭐O321 新增（第 ③ 步）：服装（用户拍板「AI 生成就行」）。
+ * ⛔ 罗根有「服装库 / 上传服装 / 自定义」三个 Tab；
+ *   用户拍板砍成**纯 AI 生成**（一个文字输入 + 预置胶囊）——
+ *   更省事且效果足够（我们不追求换装精度，只求场景协调）。 */
+const CLOTHING_PRESETS = [
+  { id: 'work',    name: '工厂工装' },
+  { id: 'suit',    name: '商务西装' },
+  { id: 'casual',  name: '休闲针织' },
+  { id: 'nurse',   name: '医护制服' },
+  { id: 'chef',    name: '厨师服' },
+  { id: 'sport',   name: '运动装' },
+] as const
+
+/* ⭐⭐O321 第 ⑥ 步：合规审查规则表。
+ *
+ * ## 覆盖范围（对齐罗根 S5「AI 法务审查」的点名行业）
+ * 罗根 ASR 点名的五类：财税 / 律师 / 国学 / 大健康 + 通用虚假宣传。
+ * 我们按「平台规则」分四类，每类给替换建议。
+ *
+ * ## ⛔ 这里必须诚实：这是**规则表**，不是法律意见
+ * · 只覆盖「明确违规的高频词」，覆盖不到语义级问题（如暗示疗效的长句）
+ * · 命中不等于一定违规（如「首发」在某些语境合法）→ 所以设计成**逐条确认**，不是自动改
+ * · 界面上不许出现「保证合规」「法律审核通过」这类承诺性文案 */
+interface ComplianceHit {
+  original: string
+  kind: string
+  suggestion: string
+}
+
+const COMPLIANCE_RULES: { pattern: RegExp; kind: string; fix: (m: string) => string }[] = [
+  /* ① 绝对化用语（《广告法》第九条明确禁止） */
+  { pattern: /(国家级|世界级|最高级|最佳|最好|最强|第一品牌|销量第一|独一无二|史无前例)/g,
+    kind: '绝对化用语（广告法禁用）',
+    fix: () => '较优 / 领先 / 广受好评' },
+  /* ② 虚假承诺 */
+  { pattern: /(100%|百分百|保证见效|保证成功|永久有效|永不|绝对安全|零风险|稳赚|保本|无风险)/g,
+    kind: '虚假承诺（不可验证）',
+    fix: () => '按实际数据描述（如「实测 30 天」）' },
+  /* ③ 医疗/健康宣称（无资质不得宣称疗效） */
+  { pattern: /(治疗|根治|治愈|疗效|药到病除|包治|抗癌|消炎|降血压|降血糖)/g,
+    kind: '医疗健康宣称（需资质）',
+    fix: () => '改为体感描述（如「用着舒服」）' },
+  /* ④ 金融收益承诺 */
+  { pattern: /(保本保息|稳定收益|稳赚不赔|年化收益[0-9]|翻倍|暴富|躺赚)/g,
+    kind: '金融收益承诺（需持牌）',
+    fix: () => '删除收益承诺，只描述服务内容' },
+  /* ⑤ 平台限流词（抖音社区规范高频） */
+  { pattern: /(最便宜|全网最低|跳楼价|清仓甩卖|私聊|加微信|微信号|二维码|扫码加)/g,
+    kind: '平台限流词（站外引流/低价诱导）',
+    fix: () => '删除或改为「评论区见」' },
+]
+
+
+/* ⭐O321：1 → 2 —— 新增 writeStyle/persona/mood/tone/speed/bgMode 等字段。
+ * v 不匹配时走既有的「workflow 二级兜底」分支（不是崩溃），所以升版安全。 */
+const SNAP_VERSION = 2
 
 /* ── ⭐⭐O227（2026-12-03 用户实测）「用我的形象 / 用我的音色」原来是**悬空档位** ──
  *
@@ -134,6 +405,21 @@ interface KouboSnapshot {
   /** ⭐O227：用户在「用我的音色」下选中的具体声音资产（null=还没选）。 */
   voiceAsset?: VoicePick | null
   duration: DurationId
+  /* ⭐O321 新增字段（第 ②/④/⑤/③ 步）——全部可选，保证旧快照能平滑恢复
+   * （缺字段时各自回落到默认值，见挂载恢复分支）。 */
+  writeStyle?: WriteStyleId
+  persona?: string
+  /** 从爆款挑来时的原标题（用于第 ② 步显示「基于《…》仿写」）。 */
+  sourceTitle?: string
+  /** 取值为 'remix'（仿写）/ 'original'（原创）；仅在 sourceTitle 非空时有意义。 */
+  copyMode?: 'remix' | 'original'
+  mood?: MoodId
+  tone?: ToneId
+  speed?: SpeedId
+  bgMode?: 'preset' | 'upload' | 'custom'
+  bgPreset?: BgPresetId
+  bgCustom?: string
+  clothing?: string
   /** AI 产出的口播稿（用户可编辑）。 */
   copyDraft: string
   deliverable: string | null
@@ -158,6 +444,147 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [characterList, setCharacterList] = useState<CharacterPick[]>([])
   const [voiceList, setVoiceList] = useState<VoicePick[]>([])
   const [duration, setDuration] = useState<DurationId>('15')
+  /* ⭐O321 新增状态（第 ②/④/⑤/③ 步）。默认值即「最稳的那一档」：
+   * 写法定「推荐型」之外更中性的是「解题型」→ 但罗根演示选的是推荐型；
+   * 我们取「解题型」作默认（通用性最强，且不暗示"卖东西"）。
+   * 调性默认「清爽口播」（最安全、最不会翻车）。
+   * 语气默认「自然」（罗根也推荐"不确定就选自然"）。语速默认正常 1.0×。 */
+  const [writeStyle, setWriteStyle] = useState<WriteStyleId>('solve')
+  const [persona, setPersona] = useState('')
+  const [sourceTitle, setSourceTitle] = useState('')
+  const [copyMode, setCopyMode] = useState<'remix' | 'original'>('original')
+  const [mood, setMood] = useState<MoodId>('clean')
+  const [tone, setTone] = useState<ToneId>('natural')
+  const [speed, setSpeed] = useState<SpeedId>('normal')
+  const [bgMode, setBgMode] = useState<'preset' | 'upload' | 'custom'>('preset')
+  const [bgPreset, setBgPreset] = useState<BgPresetId>('studio-live')
+  const [bgCustom, setBgCustom] = useState('')
+  const [clothing, setClothing] = useState('')
+  /* ⭐O321 第 ⑦ 步：生成封面。
+   *
+   * ## 复用爆款复刻的现成链路（不重写）
+   * 复刻的做法（`ReplicationWizard.dispatchPoster`）：
+   *   派发任务 → 模型调工具生成封面 → 经 `workflow_stage` 的 `poster_sets` 回传 →
+   *   前端轮询读到 `poster_sets=[{title,cover,image}]` 渲染。
+   * 这里用**同一条通道**，只是任务文本换成口播场景。
+   *
+   * ## ⛔ 封面不是视频截帧（罗根 ASR 明确区分）
+   * 「我们不是把你视频里面某一帧给它抠出来，这样的封面是没有任何特色的……
+   *   首先把这个人物给你抠出来了，字体画面排版上中下排版的也给你做好了。」
+   * ⇒ 任务文本必须硬约束：文字要画进图 + 人物抠像 + 排版，不许截帧。 */
+  const dispatchCover = async (): Promise<void> => {
+    setCoverBusy(true)
+    setCoverImages([])
+    const titleHint = copyDraft.trim().split('\n')[0]?.slice(0, 30) ?? ''
+    const text = [
+      '【模板创作任务】口播视频 · 生成封面',
+      '（执行前先读章程 skill：`heightlab-agent-koubo`）',
+      '',
+      '从下面的口播内容提炼一个封面标题，并生成一张**竖版 9:16 封面**。',
+      titleHint !== '' ? `内容首句：${titleHint}` : '',
+      copyDraft.trim() !== '' ? `【完整口播稿】\n${copyDraft.trim()}` : '',
+      '',
+      '执行要求：',
+      '1. ⛔ **不是从视频里截一帧**。要做的是：人物抠像 + 大字标题 + 排版 + 背景。',
+      '2. 标题要短（6–12 字）、有信息量，能让人一眼知道这条讲什么。',
+      '3. ⛔ **文字必须画进图里**（禁出无字底图）——底图会被发布端当成失败封面。',
+      '4. 人物形象与视频里保持同一个人（脸型/发型/服装一致）。',
+      '5. 生成后调 `workflow_stage(template=口播视频, stage=交付, status=update, '
+        + 'poster_sets="<JSON: [{title, cover, image}]>")` 回传，右侧靠它渲染。',
+      '6. 对话里只说一句「封面好了」，⛔ 不要贴路径。',
+    ].filter(Boolean).join('\n')
+    try {
+      await fetch('/hl/wizard-task', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, label: '口播视频 · 生成封面', prompt: text }),
+      })
+    } catch { /* 宿主不在线 */ }
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: '请按「口播视频 · 生成封面」继续（任务参数已由右侧创作控制台下发）。' },
+    }))
+    /* 120s 兜底：到点还没图就解除 busy，让用户能重试（不留死等） */
+    window.setTimeout(() => { setCoverBusy(false) }, 120_000)
+  }
+
+  /* ⭐O321 第 ⑦ 步：发布交接。
+   * 与爆款复刻**完全同构**（ReplicationWizard:2850-2869）：
+   * 写 `hl-publish-handoff` → 派发 `hl:open-ops-publish` → 运营面板发布页接手。
+   * ⛔ 不在这里直接调发布工具（发布是另一个有登录态依赖的流程）。 */
+  const handoffToPublish = (): void => {
+    try {
+      sessionStorage.setItem('hl-publish-handoff', JSON.stringify({
+        from: 'koubo',
+        deliverable,
+        title: copyDraft.trim().split('\n')[0]?.slice(0, 40) ?? '',
+        at: Date.now(),
+      }))
+    } catch { /* 非致命 */ }
+    window.dispatchEvent(new CustomEvent('hl:open-ops-publish', { detail: { deliverable } }))
+  }
+
+  /* ⭐O321 第 ⑥ 步：跑合规检查（纯本地规则表，零 token、确定性）。
+   * ⛔ 不改用户文案，只产出「命中清单」——采纳与否由用户决定。 */
+  const runComplianceCheck = async (): Promise<void> => {
+    const text = copyDraft
+    if (text.trim() === '') return
+    setComplianceBusy(true)
+    setComplianceHits([])
+    /* 让出一帧，避免长文案卡住点击反馈（同步正则在几千字上也是毫秒级，
+     * 这里只是给「正在检查…」一个可见机会） */
+    await new Promise<void>((r) => { window.setTimeout(r, 50) })
+    const hits: ComplianceHit[] = []
+    for (const rule of COMPLIANCE_RULES) {
+      rule.pattern.lastIndex = 0
+      const seen = new Set<string>()
+      let m: RegExpExecArray | null
+      while ((m = rule.pattern.exec(text)) !== null) {
+        const word = m[0]
+        if (seen.has(word)) continue
+        seen.add(word)
+        hits.push({ original: word, kind: rule.kind, suggestion: rule.fix(word) })
+      }
+    }
+    setComplianceHits(hits)
+    setComplianceChecked(true)
+    setComplianceBusy(false)
+  }
+
+  /* 采纳全部建议：把命中词替换成建议里的「示例表述」。
+   * ⛔ 只替换**明确的词**，不做整句改写（整句改写需要模型，且容易改坏语义）。
+   * 用户仍可在采纳后自己再改。 */
+  const applyAllCompliance = (): void => {
+    let next = copyDraft
+    for (const rule of COMPLIANCE_RULES) {
+      rule.pattern.lastIndex = 0
+      /* 建议里带「/」的是多个候选（如「较优 / 领先」），取第一个 */
+      const first = rule.fix('').split('/')[0]?.trim() ?? ''
+      if (first !== '' && !first.startsWith('删除') && !first.startsWith('改为') && !first.startsWith('按')) {
+        next = next.replace(rule.pattern, first)
+      } else {
+        /* 建议是描述性文字（如「删除或改为…」）→ 保守：删除该词 */
+        next = next.replace(rule.pattern, '')
+      }
+    }
+    setCopyDraft(next)
+    setComplianceChecked(false)
+    setComplianceHits([])
+  }
+
+  /* ⭐O321：爆款选择器（第 ① 步的可选入口）。当前先做「粘贴爆款文案」，
+   * 平台检索通道（Playwright 搜索页 / 已有对标账号池）实测定论后再接。 */
+  const [refPickerOpen, setRefPickerOpen] = useState(false)
+  const [refPasteText, setRefPasteText] = useState('')
+  /* ⭐O321 第 ⑥ 步：合规审查状态。
+   * ⛔ 骨架版用**本地规则表**做检查（零 token、秒出、确定性）。
+   *    后续是否升级为 LLM 审查，取决于实际命中率（规则表覆盖不到的语义问题才需要模型）。 */
+  const [complianceBusy, setComplianceBusy] = useState(false)
+  const [complianceChecked, setComplianceChecked] = useState(false)
+  const [complianceHits, setComplianceHits] = useState<ComplianceHit[]>([])
+  /* ⭐O321 第 ⑦ 步：封面屏（独立一屏，不塞结果页）+ 发布交接。 */
+  const [coverScreenOpen, setCoverScreenOpen] = useState(false)
+  const [coverBusy, setCoverBusy] = useState(false)
+  const [coverImages, setCoverImages] = useState<string[]>([])
   const [copyDraft, setCopyDraft] = useState('')
   const [deliverable, setDeliverable] = useState<string | null>(null)
   const [failureNote, setFailureNote] = useState('')
@@ -185,7 +612,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setScreen(s)
   }
 
-  const ORDER: Screen[] = ['topic', 'figure', 'voice', 'duration', 'specs', 'result']
+  /* ⭐O321：6 步 → **7 步**。原文 duration 独立屏并入 write 屏（同属"怎么写"一个决策）。
+   * 新增 write（怎么写）与 mood（什么调性）。
+   * ⛔ mood 必须在生成之前——详见文件顶部注释。 */
+  const ORDER: Screen[] = ['topic', 'write', 'figure', 'mood', 'voice', 'specs', 'result']
   const navSeq: Screen[] = [...ORDER]
   const navIdx = navSeq.indexOf(screen)
   /* 回看时在步数旁标出来（真实进度没倒退）。 */
@@ -323,6 +753,18 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset)
         if (DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
+        /* ⭐O321：新增字段的恢复。全部可选 —— 旧快照缺这些字段时保持默认值。 */
+        if (WRITE_STYLES.some(x => x.id === snap.writeStyle)) setWriteStyle(snap.writeStyle as WriteStyleId)
+        if (typeof snap.persona === 'string') setPersona(snap.persona)
+        if (typeof snap.sourceTitle === 'string') setSourceTitle(snap.sourceTitle)
+        if (snap.copyMode === 'remix' || snap.copyMode === 'original') setCopyMode(snap.copyMode)
+        if (MOODS.some(x => x.id === snap.mood)) setMood(snap.mood as MoodId)
+        if (TONES.some(x => x.id === snap.tone)) setTone(snap.tone as ToneId)
+        if (SPEEDS.some(x => x.id === snap.speed)) setSpeed(snap.speed as SpeedId)
+        if (snap.bgMode === 'preset' || snap.bgMode === 'upload' || snap.bgMode === 'custom') setBgMode(snap.bgMode)
+        if (BG_PRESETS.some(x => x.id === snap.bgPreset)) setBgPreset(snap.bgPreset as BgPresetId)
+        if (typeof snap.bgCustom === 'string') setBgCustom(snap.bgCustom)
+        if (typeof snap.clothing === 'string') setClothing(snap.clothing)
         if (typeof snap.copyDraft === 'string') setCopyDraft(snap.copyDraft)
         if (typeof snap.deliverable === 'string') setDeliverable(snap.deliverable)
         if (typeof snap.failureNote === 'string') setFailureNote(snap.failureNote)
@@ -342,6 +784,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const snapshot: Record<string, unknown> = {
     hlKouboWizard: {
       v: SNAP_VERSION, screen, topic, figure, voice, characterAsset, voiceAsset, duration, copyDraft, deliverable, failureNote, visited,
+      /* ⭐O321 新增（第 ②/④/⑤/③ 步） */
+      writeStyle, persona, sourceTitle, copyMode, mood, tone, speed, bgMode, bgPreset, bgCustom, clothing,
     } satisfies KouboSnapshot,
   }
   useWizardSnapshot(sessionId, snapshot,
@@ -428,6 +872,39 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     const words = dur?.words ?? '按时长换算'
     const figName = FIGURES.find(f => f.id === figure)?.name ?? figure
     const vcName = VOICES.find(v => v.id === voice)?.name ?? voice
+    /* ⭐O321：把第 ② 步的三项（写法/人设/仿写模式）与第 ⑤ 步的语气语速
+     * **逐条写死进任务文本**——这是「显式选项，不给模型猜」原则的落地。
+     * ⛔ 只写「用推荐型写」不够：必须把该写法的**结构骨架**原样给出，
+     *    否则 5 种写法会长得一模一样（模型会退回通用叙述）。 */
+    const styleObj = WRITE_STYLES.find(x => x.id === writeStyle)
+    const styleBlock = styleObj === undefined
+      ? ''
+      : `写法：**${styleObj.no} ${styleObj.name}**（${styleObj.desc}）\n`
+        + `　⛔ 必须严格按这个结构骨架写，不许改成通用叙述：${styleObj.skeleton}\n`
+        + `　（这个写法最适合：${styleObj.fit}）`
+    const personaBlock = persona.trim() === ''
+      ? '人设口吻：（未填 → 用中性、像朋友说话的口吻，⛔ 不要编造具体从业年限/服务人数）'
+      : `人设口吻：**${persona.trim()}**\n`
+        + '　⛔ 必须把这个人设**自然融进正文**（第一人称，讲自己的经历），'
+        + '不是只写在开头当标签。同一篇选题换个口吻应当是完全不同的稿子。'
+    const remixBlock = sourceTitle === ''
+      ? ''
+      : copyMode === 'remix'
+        ? `⭐参考爆款：《${sourceTitle}》（用户指定**仿写**）\n`
+          + '　⛔ 保留原文案的**结构骨架与节奏**，把主体换成用户的主题与产品。'
+          + '⛔ 不许照抄原文句子（那是抄袭），只借结构与逻辑。'
+        : `⭐参考爆款：《${sourceTitle}》（用户指定**原创**，只借选题）\n`
+          + '　⛔ 不要沿用原文结构，只把这个选题当锚点重新创作。'
+    const toneObj = TONES.find(t => t.id === tone)
+    const speedObj = SPEEDS.find(sp => sp.id === speed)
+    const toneBlock = voice === 'none' || toneObj === undefined
+      ? ''
+      : `语气：**${toneObj.name}**（${toneObj.desc}；适合 ${toneObj.use}）｜`
+        + `语速：**${speedObj?.name ?? ''}**（${speedObj?.desc ?? ''}）\n`
+        + '　⛔ 语气要在**文案本身**体现：用词、标点（！/…）、断句长短都要贴合，'
+        + '不是只在末尾标注「语气：高兴」。'
+        + (speed === 'fast' ? '句子要更短更碎（语速快，长句会赶不上）。' : '')
+        + (speed === 'slow' ? '句子可以稍长，句间留出停顿（方便听众跟上）。' : '')
 
     const text = [
       '【模板创作任务】口播视频 · 生成口播稿',
@@ -435,6 +912,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '',
       `讲什么：${topic.trim() !== '' ? topic.trim() : '（未填，请按产品/主题推断）'}`,
       `出镜：**${figName}**｜声音：**${vcName}**｜总时长：**${durName}**`,
+      styleBlock,
+      personaBlock,
+      remixBlock,
+      toneBlock,
       '',
       '执行要求（这一步**只出口播稿，禁止生成任何画面/视频，禁止扣费调用**）：',
       /* 口播专有硬约束 A：字数按时长换算 */
@@ -494,11 +975,34 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           + '声音**全部走后期合成**（`voice_studio`），⛔ 不要让模型生成原生对白音频。'
           + 'prompt 里写「mouth moves naturally as if speaking; audio added in post」。'
 
+    /* ⭐O321：把第 ④ 步调性 + 第 ③ 步背景/服装 写进生成任务文本。
+     * 这三项都是**生成前的画面约束**，必须出现在 prompt 里才有用。 */
+    const moodObj = MOODS.find(m => m.id === mood)
+    const moodBlock = moodObj === undefined
+      ? ''
+      : `画面调性：**${moodObj.name}**（${moodObj.desc}）\n`
+        + '　⛔ 所有分段的画面 prompt 都必须带上这段风格描述（逐字复用，保证跨段一致）：\n'
+        + `　「${moodObj.prompt}」`
+    const bgBlock = figure === 'none'
+      ? ''
+      : bgMode === 'custom' && bgCustom.trim() === ''
+        ? ''
+        : `场景背景：**${bgMode === 'custom' ? bgCustom.trim() : (BG_PRESETS.find(b => b.id === bgPreset)?.name ?? '')}**\n`
+          + `　描述：${bgMode === 'custom' ? bgCustom.trim() : (BG_PRESETS.find(b => b.id === bgPreset)?.prompt ?? '')}\n`
+          + '　⛔ 人物必须**真实处于该场景中**：光影方向、景深、遮挡关系都要一致，'
+          + '⛔ 不是把人物贴在背景上（要有环境光打在人物身上）。'
+    const clothingBlock = figure === 'none' || clothing.trim() === ''
+      ? ''
+      : `服装：**${clothing.trim()}**（⛔ 跨段不许换衣服）`
+
     const text = [
       '【模板创作任务】口播视频 · 开始生成',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
       '',
       `总时长：**${durName}**｜出镜：**${figName}**｜声音：**${vcName}**`,
+      moodBlock,
+      bgBlock,
+      clothingBlock,
       copyDraft.trim() !== '' ? `【确认的口播稿（逐行，必须逐句说出，不改字）】\n${copyDraft.trim()}` : '',
       '',
       '执行要求（严格按顺序）：',
@@ -541,7 +1045,17 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '5. **少切镜**：口播忌讳频繁换机位——切镜就破口型的连续性。'
         + '尽量用**一个机位说完**；确实需要分段时，段与段之间保持同一机位与光线。',
       '6. 每段生成完调 `workflow_stage`（template=口播视频, status=update, detail="第 N 段完成"）。',
-      '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→烧字幕→自检（不要手工拼 ffmpeg）。',
+      '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→烧字幕→自检（不要手工拼 ffmpeg）。'
+        /* ⭐⭐O321：字幕样式与调性**联动** —— 用户在第 ④ 步选了一次调性，
+         * 画面和字幕同时按它走。这是罗根做不到的（它的剪辑模板与字幕是两套）。
+         * ⛔ 必须显式给出 subtitle_style，否则 assemble 会用默认样式（与所选调性不符）。 */
+        + (moodObj !== undefined
+          ? `\n   　⭐**字幕样式必须用这套参数**（与所选调性「${moodObj.name}」配套，不要自己另选）：\n`
+            + `   　\`heightlab_video_assemble(subtitle_style={position: ${String(moodObj.subtitle.position)}, `
+            + `fontScale: ${String(moodObj.subtitle.fontScale)}, color: "${moodObj.subtitle.color}", `
+            + `outline: ${String(moodObj.subtitle.outline)}})\`\n`
+            + '   　⛔ 如果嘴上说"加了字幕"但没传这组参数，用户看到的样式就和选的调性不一致。'
+          : ''),
       '8. ⭐**交付必须回传成片路径**：`workflow_stage(template=口播视频, stage=交付, status=done, '
         + 'deliverable="<成片绝对路径>")` —— 不传这一项，右侧结果页永远拿不到视频。',
       '9. 生成完必须自检五项：口型同步 / 人物一致 / 声音一致 / 文案每句都说出 / 音频与画面长度差 < 0.5 秒。'
@@ -563,6 +1077,67 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     window.setTimeout(() => setBusy(false), 120_000)
   }
 
+  /* ⭐O321：爆款选择器（第 ① 步的可选入口）。
+   *
+   * ## 形态选择（为什么不直接做搜索框在页面上）
+   * 用户的核心诉求是「输入行业 → 拿到爆款视频」。但这依赖平台检索通道，
+   * 而抖音官方三条路全封（CLI search 组已删+服务端 28001056、开放平台
+   * 「实验能力，现不对外开放」、headless 被验证码拦）。当前**确定可用**的是：
+   *   ① 用户粘贴爆款文案（100% 可靠，零成本）
+   *   ② 已有对标账号池（bench-posts，生产已跑）
+   * 所以这里先给 **粘贴** 这条确定的路，检索通道待实测通过后再加 Tab。
+   *
+   * ⛔ 不给假承诺：不提示"正在搜索"这类做不到的状态。 */
+  const renderRefPicker = (): ReactNode => (
+    <div
+      style={{
+        position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(0,0,0,.32)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+      }}
+      onClick={() => { setRefPickerOpen(false) }}
+    >
+      <div
+        style={{
+          background: 'var(--dsw-alias-bg-base, #fff)', borderRadius: 14,
+          boxShadow: '0 16px 48px rgba(0,0,0,.22)', padding: '20px 22px',
+          width: 420, maxWidth: '92vw', maxHeight: '84vh', overflow: 'auto',
+        }}
+        onClick={(e) => { e.stopPropagation() }}
+      >
+        <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>从爆款里挑一个</div>
+        <div className={css.wizSub} style={{ marginBottom: 10 }}>
+          把你想参考的爆款视频文案贴进来（或只贴标题）。我会保留它的结构，换成你的主题。
+        </div>
+        <div style={BOX}>
+          <textarea
+            rows={6}
+            value={refPasteText}
+            placeholder={'粘贴爆款文案或标题，例如：\n真正值得花心思的全屋定制，看的根本不是展厅里那面墙多好看…'}
+            onChange={e => setRefPasteText(e.target.value)}
+            style={{ ...INP, resize: 'vertical', lineHeight: 1.6 }}
+          />
+        </div>
+        <div className={css.wizActions}>
+          <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`}
+            onClick={() => { setRefPickerOpen(false) }}>取消</button>
+          <button type="button"
+            className={`${css.wizBtn} ${css.wizBtnPrimary} ${refPasteText.trim() === '' ? css.wizBtnDisabled : ''}`}
+            disabled={refPasteText.trim() === ''}
+            onClick={() => {
+              const t = refPasteText.trim()
+              const firstLine = t.split('\n')[0]?.slice(0, 40) ?? t.slice(0, 40)
+              setSourceTitle(firstLine)
+              setCopyMode('remix')
+              /* 若主题还是空的，把标题填进主题（用户可以直接改） */
+              if (topic.trim() === '') setTopic(firstLine)
+              setRefPickerOpen(false)
+            }}
+          >用它</button>
+        </div>
+      </div>
+    </div>
+  )
+
   /* ════════ 三、各屏 ════════ */
 
   /* ── 第 1 步：讲什么 ── */
@@ -579,13 +1154,123 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           style={{ ...INP, resize: 'vertical', lineHeight: 1.6 }}
         />
       </div>
+      {/* ⭐O321：爆款入口（可选，不占屏）。
+       * ⛔ 形态是**一行文字链接**，不是一步、不是一个按钮——低频可选入口不该占屏位。
+       * 点击行为见下方 onPickReference（当前先做「粘贴爆款文案」，
+       * 平台检索通道的实测定论见计划文档 §7.1）。 */}
+      <div style={{ marginTop: 4 }}>
+        <button
+          type="button"
+          className={css.wizDemoLink}
+          onClick={() => { setRefPickerOpen(true) }}
+        >
+          没思路？从爆款里挑一个 →
+        </button>
+      </div>
       <div className={css.wizActions}>
-        {primaryBtn('下一步', topic.trim() === '', () => goNext('figure'))}
+        {primaryBtn('下一步', topic.trim() === '', () => goNext('write'))}
+      </div>
+      {refPickerOpen ? renderRefPicker() : null}
+    </>)
+  }
+
+  /* ── 第 2 步 ⭐O321 新增：怎么写 ──
+   *
+   * 一屏三组，但**同属一个决策**（"这篇稿子长什么样"）：
+   *   ① 写法（5 选 1）② 人设（预置/新建）③ 目标时长（3 选 1）
+   * 原本时长是独立一屏；并入后少一次翻页，且时长本来就是"写多长"的一部分。
+   *
+   * ⛔ 「可选=不出现」原则：人设允许为空（不写人设就不出现人设段），
+   *    但**不显示成"可跳过"**——它就是留空即可，没有"跳过"按钮。 */
+  if (screen === 'write') {
+    const dur = DURATIONS.find(d => d.id === duration)
+    const style = WRITE_STYLES.find(x => x.id === writeStyle)
+    return shell(<>
+      <div className={css.wizTitle}>怎么写？</div>
+      <div className={css.wizSub}>选一种写法，我会按它的结构来写——五种写法的骨架不一样，出来的稿子差别很大。</div>
+
+      {/* 仿写 / 原创（仅在从爆款挑来时才出现 —— "可选=不出现"） */}
+      {sourceTitle !== '' ? (
+        <>
+          <div className={css.wizFieldLabel}>基于《{sourceTitle.slice(0, 24)}》</div>
+          <div className={css.wizSegCtrl}>
+            <button
+              type="button"
+              className={`${css.wizSeg} ${copyMode === 'remix' ? css.wizSegOn : ''}`}
+              onClick={() => setCopyMode('remix')}
+            >仿写（保留结构）</button>
+            <button
+              type="button"
+              className={`${css.wizSeg} ${copyMode === 'original' ? css.wizSegOn : ''}`}
+              onClick={() => setCopyMode('original')}
+            >原创（只借选题）</button>
+          </div>
+        </>
+      ) : null}
+
+      {/* ① 五种写法 */}
+      <div className={css.wizFieldLabel}>写法</div>
+      <div className={css.wizChoices}>
+        {WRITE_STYLES.map(w => (
+          <button
+            key={w.id}
+            type="button"
+            className={`${css.wizChoice} ${writeStyle === w.id ? css.wizChoiceOn : ''}`}
+            onClick={() => setWriteStyle(w.id)}
+          >
+            <div className={css.wizChoiceTitle}>{w.no} {w.name}</div>
+            <div className={css.wizChoiceDesc}>{w.desc}</div>
+          </button>
+        ))}
+      </div>
+      {style !== undefined ? (
+        <div className={css.wizSub}>骨架：{style.skeleton}　适用：{style.fit}</div>
+      ) : null}
+
+      {/* ② 人设（可留空） */}
+      <div className={css.wizFieldLabel}>用谁的口吻（不填就用中性口吻）</div>
+      <div style={BOX}>
+        <input
+          type="text"
+          value={persona}
+          placeholder="例：从事全屋定制 8 年，服务过 1000 多个家庭"
+          onChange={e => setPersona(e.target.value)}
+          style={INP}
+        />
+      </div>
+      <div className={css.wizSub}>
+        写下你的经历或成就。同一篇选题，换个口吻就是完全不同的稿子——人设是用户相信你的理由。
+      </div>
+
+      {/* ③ 目标时长 */}
+      <div className={css.wizFieldLabel}>做多长</div>
+      <div className={css.wizChoices}>
+        {DURATIONS.map(d => (
+          <button
+            key={d.id}
+            type="button"
+            className={`${css.wizChoice} ${duration === d.id ? css.wizChoiceOn : ''}`}
+            onClick={() => setDuration(d.id)}
+          >
+            <div className={css.wizChoiceTitle}>{d.name}</div>
+            <div className={css.wizChoiceDesc}>{d.desc}</div>
+          </button>
+        ))}
+      </div>
+
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook('topic'))}
+        {primaryBtn('下一步', false, () => goNext('figure'))}
+      </div>
+      <div className={css.wizSub}>
+        已选 {style?.name ?? ''}{persona.trim() !== '' ? ` · ${persona.trim().slice(0, 16)}` : ' · 中性口吻'} · {dur?.name ?? ''}
       </div>
     </>)
   }
 
-  /* ── 第 2 步：谁来讲 ── */
+  /* ── 第 3 步：谁来讲 ──
+   * ⭐O321：形象三档保留，**新增背景/服装**（只在"有人物"时出现 —— 可选=不出现）。
+   * 背景 3 个来源（背景库/上传/自定义）照罗根形态；服装按用户拍板砍成纯 AI 生成。 */
   if (screen === 'figure') {
     return shell(<>
       <div className={css.wizTitle}>谁来讲？</div>
@@ -622,14 +1307,108 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </label>
         )
       ) : null}
+      {/* ⭐⭐O321 新增：背景（只在有人物时出现 —— "可选=不出现"） */}
+      {figure !== 'none' ? (
+        <>
+          <div className={css.wizFieldLabel}>换个场景（可选）</div>
+          <div className={css.wizSegCtrl}>
+            <button type="button" className={`${css.wizSeg} ${bgMode === 'preset' ? css.wizSegOn : ''}`}
+              onClick={() => setBgMode('preset')}>背景库</button>
+            <button type="button" className={`${css.wizSeg} ${bgMode === 'custom' ? css.wizSegOn : ''}`}
+              onClick={() => setBgMode('custom')}>自己描述</button>
+          </div>
+          {bgMode === 'preset' ? (
+            <div className={css.wizChoices}>
+              {BG_PRESETS.map(b => (
+                <button key={b.id} type="button"
+                  className={`${css.wizChoice} ${bgPreset === b.id ? css.wizChoiceOn : ''}`}
+                  onClick={() => setBgPreset(b.id)}>
+                  <div className={css.wizChoiceTitle}>{b.name}</div>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div style={BOX}>
+                <input type="text" value={bgCustom} placeholder="例：家居定制工厂背景（至少 4 个字）"
+                  onChange={e => setBgCustom(e.target.value)} style={INP} />
+              </div>
+              <div className={css.wizSub}>
+                大白话就行。描述得越详细，生成的场景越贴合——人物会真实身处其中，不是贴上去的。
+              </div>
+            </>
+          )}
+
+          {/* ⭐O321 新增：服装（用户拍板「AI 生成就行」——纯文字，不用上传） */}
+          <div className={css.wizFieldLabel}>换身衣服（可选）</div>
+          <div className={css.wizChoices}>
+            {CLOTHING_PRESETS.map(c => (
+              <button key={c.id} type="button"
+                className={`${css.wizChoice} ${clothing === c.name ? css.wizChoiceOn : ''}`}
+                onClick={() => setClothing(clothing === c.name ? '' : c.name)}>
+                <div className={css.wizChoiceTitle}>{c.name}</div>
+              </button>
+            ))}
+          </div>
+          <div style={BOX}>
+            <input type="text" value={clothing} placeholder="也可以自己写，例：藏青色西装外套"
+              onChange={e => setClothing(e.target.value)} style={INP} />
+          </div>
+        </>
+      ) : null}
+
       <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook('topic'))}
-        {primaryBtn('下一步', figure === 'asset' && characterAsset === null, () => goNext('voice'))}
+        {ghostBtn('上一步', () => goLook('write'))}
+        {primaryBtn('下一步', figure === 'asset' && characterAsset === null, () => goNext('mood'))}
       </div>
     </>)
   }
 
-  /* ── 第 3 步：用什么声音 ── */
+  /* ── 第 4 步 ⭐O321 新增：什么调性 ──
+   *
+   * ⛔⛔ 这一步**必须在生成之前**。罗根把「选剪辑风格」放在数字人成片之后，
+   * 因为它是往成片上套模板；我们是 AI 从零生成画面，风格是 prompt 的一部分。
+   * 若放在生成之后，用户只能改字幕、改不了画面。
+   *
+   * 每种风格 = 画面 prompt 片段 + 一套字幕参数（联动）。
+   * 用户选一次，画面与字幕同时变——这是罗根做不到的。 */
+  if (screen === 'mood') {
+    const cur = MOODS.find(m => m.id === mood)
+    return shell(<>
+      <div className={css.wizTitle}>什么调性？</div>
+      <div className={css.wizSub}>选一种视觉风格。画面和字幕会一起按这个风格出——不需要你自己配字幕样式。</div>
+      <div className={css.wizChoices}>
+        {MOODS.map(m => (
+          <button
+            key={m.id}
+            type="button"
+            className={`${css.wizChoice} ${mood === m.id ? css.wizChoiceOn : ''}`}
+            onClick={() => setMood(m.id)}
+          >
+            <div className={css.wizChoiceTitle}>{m.name}</div>
+            <div className={css.wizChoiceDesc}>{m.desc}</div>
+          </button>
+        ))}
+      </div>
+      {cur !== undefined ? (
+        <div className={css.wizSub}>
+          字幕：{cur.subtitle.color === '#ffffff' || cur.subtitle.color.startsWith('#f') ? '白字' : '深色字'}
+          {' · '}
+          {cur.subtitle.position <= 0.35 ? '居中偏上' : cur.subtitle.position >= 0.75 ? '贴底' : '居中偏下'}
+          {cur.subtitle.outline > 0 ? ' · 带描边' : ' · 无描边'}
+        </div>
+      ) : null}
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook('figure'))}
+        {primaryBtn('下一步', false, () => goNext('voice'))}
+      </div>
+    </>)
+  }
+
+  /* ── 第 5 步：用什么声音 ──
+   * ⭐O321：音色三档保留，**新增语气（11 种）+ 语速（3 档）**。
+   * ⛔ 关键实现边界：语气与语速**不是 TTS 参数**（链路 4 层没透传 + cc-haha 禁改），
+   *    走文案层与 prompt 表达。详见 TONES / SPEEDS 常量注释。 */
   if (screen === 'voice') {
     return shell(<>
       <div className={css.wizTitle}>用什么声音？</div>
@@ -668,38 +1447,46 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook('figure'))}
-        {primaryBtn('下一步', voice === 'asset' && voiceAsset === null, () => goNext('duration'))}
+        {primaryBtn('生成口播稿', voice === 'asset' && voiceAsset === null, () => { void dispatchPlan() })}
       </div>
+      {/* ⭐O321 新增：语气 + 语速（只在"有配音"时出现 —— 可选=不出现） */}
+      {voice !== 'none' ? (
+        <>
+          <div className={css.wizFieldLabel}>语气（怎么写、怎么演）</div>
+          <div className={css.wizChoices}>
+            {TONES.map(t => (
+              <button key={t.id} type="button"
+                className={`${css.wizChoice} ${tone === t.id ? css.wizChoiceOn : ''}`}
+                onClick={() => setTone(t.id)}>
+                <div className={css.wizChoiceTitle}>{t.name}</div>
+                <div className={css.wizChoiceDesc}>{t.desc}</div>
+              </button>
+            ))}
+          </div>
+          {(() => {
+            const cur = TONES.find(t => t.id === tone)
+            return cur !== undefined ? <div className={css.wizSub}>适合：{cur.use}</div> : null
+          })()}
+
+          <div className={css.wizFieldLabel}>语速</div>
+          <div className={css.wizChoices}>
+            {SPEEDS.map(sp => (
+              <button key={sp.id} type="button"
+                className={`${css.wizChoice} ${speed === sp.id ? css.wizChoiceOn : ''}`}
+                onClick={() => setSpeed(sp.id)}>
+                <div className={css.wizChoiceTitle}>{sp.name}</div>
+                <div className={css.wizChoiceDesc}>{sp.desc}</div>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+
       {figure === 'none' && voice === 'none' ? (
         <div className={css.wizSub} style={{ color: '#b45309' }}>
           没有人物也没有配音，这条视频只能靠字幕传达信息。建议至少选一个。
         </div>
       ) : null}
-    </>)
-  }
-
-  /* ── 第 4 步：多长 ── */
-  if (screen === 'duration') {
-    return shell(<>
-      <div className={css.wizTitle}>做多长？</div>
-      <div className={css.wizSub}>时长直接决定口播稿的字数——我会按这个字数写，不多不少。</div>
-      <div className={css.wizChoices}>
-        {DURATIONS.map(d => (
-          <button
-            key={d.id}
-            type="button"
-            className={`${css.wizChoice} ${duration === d.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setDuration(d.id)}
-          >
-            <div className={css.wizChoiceTitle}>{d.name}</div>
-            <div className={css.wizChoiceDesc}>{d.desc}</div>
-          </button>
-        ))}
-      </div>
-      <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook('voice'))}
-        {primaryBtn('生成口播稿', false, () => { void dispatchPlan() })}
-      </div>
     </>)
   }
 
@@ -718,7 +1505,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         </div>
       ) : null}
       <div className={css.wizActions}>
-        {ghostBtn('回去改参数', () => goLook('duration'))}
+        {ghostBtn('回去改参数', () => goLook('voice'))}
         {stalled !== null ? primaryBtn('重新生成', false, () => { void dispatchPlan() }) : null}
       </div>
     </>)
@@ -757,8 +1544,57 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       </div>
       <div className={css.wizActions}>
         {ghostBtn('重新生成', () => { void dispatchPlan() })}
-        {ghostBtn('上一步', () => goLook('duration'))}
+        {ghostBtn('上一步', () => goLook('voice'))}
         {primaryBtn(busy ? '提交中…' : '开始生成', !canGenerate, () => { void dispatchGenerate() })}
+      </div>
+
+      {/* ⭐⭐O321 新增（第 ⑥ 步）：AI 合规审查（罗根 S5「AI 法务审查」）。
+       *
+       * ## 为什么放这里（定稿前，而不是发布后）
+       * 罗根 ASR：「尤其是涉及到一些行业，比如说像什么财什么税的，律什么师的，
+       * 国什么学的大某康的，像这些行业这个违禁词比较多。那么有了我们这个违禁检查，
+       * 你就不用担心了，它会自动地帮你检查出来，而且是直接帮你修改掉。」
+       * ⇒ 合规是**内容生产的一环**，不是发布环节的补丁。
+       *
+       * ## ⛔ 输出形态：**可逐条确认的 diff**，不是「已自动修改」
+       * 罗根是直接改掉；我们要求用户知情（与「失败必须显性」同一个精神）。
+       * 每条命中项给出：原文 / 问题类型 / 改后建议，用户可全部采纳或逐条选。 */}
+      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(127,127,127,.12)' }}>
+        <button
+          type="button"
+          className={css.wizDemoLink}
+          disabled={copyDraft.trim() === '' || complianceBusy}
+          onClick={() => { void runComplianceCheck() }}
+        >
+          {complianceBusy ? '正在检查…' : 'AI 合规审查（查违禁词与敏感表述）→'}
+        </button>
+        {complianceChecked ? (
+          complianceHits.length === 0 ? (
+            <div className={css.wizSub} style={{ color: '#2fbf71', marginTop: 8 }}>
+              ✓ 没有发现违禁词或敏感表述
+            </div>
+          ) : (
+            <div style={{ marginTop: 10 }}>
+              <div className={css.wizFieldLabel}>发现 {String(complianceHits.length)} 处需要留意</div>
+              {complianceHits.map((h, i) => (
+                <div key={i} style={{
+                  padding: '8px 10px', borderRadius: 10, marginBottom: 6,
+                  background: 'rgba(180,83,9,.06)',
+                }}>
+                  <div style={{ fontSize: 13, lineHeight: 1.5 }}>
+                    <span style={{ color: '#b45309' }}>「{h.original}」</span>
+                    <span className={css.wizSub}> · {h.kind}</span>
+                  </div>
+                  <div className={css.wizSub}>建议改为：{h.suggestion}</div>
+                </div>
+              ))}
+              <div className={css.wizActions}>
+                {ghostBtn('忽略', () => { setComplianceChecked(false); setComplianceHits([]) })}
+                {primaryBtn('全部采纳', false, () => { applyAllCompliance() })}
+              </div>
+            </div>
+          )
+        ) : null}
       </div>
     </>)
   }
@@ -799,15 +1635,61 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     </>)
   }
 
-  /* ── 结果 ── */
-  /* ⭐O175cg/I10eu：**没有成片时不许说「已生成」**（假报成功会导致用户去左边找不存在的视频）。 */
+  /* ── 结果（第 ⑦ 步）──
+   * ⭐O175cg/I10eu：**没有成片时不许说「已生成」**（假报成功会导致用户去左边找不存在的视频）。
+   *
+   * ⭐⭐O321 新增两个出口（罗根 S10「标题与封面 / 前往发布」）：
+   *   · **封面**：复用爆款复刻的现成实现（`dispatchPoster` 走 workflow_stage 的
+   *     `poster_sets` 回传 + 封面独立成屏）——不重写。
+   *   · **发布**：写 `hl-publish-handoff` + 派发 `hl:open-ops-publish`（与复刻同构）。
+   *
+   * ## ⛔ 形态：封面是**独立一屏**而不是塞在结果页
+   * 复刻的经验（O175cm2）：结果页塞两栏播放器 + 三张封面卡 → 必须下滚才能看全。
+   * 所以这里结果页只放视频 + 两个按钮，封面单独一屏。 */
   const hasVideo = deliverable !== null && deliverable !== ''
   const videoUrl = hasVideo ? `/hl/local-media?path=${encodeURIComponent(deliverable)}` : undefined
+
+  /* 封面屏（独立一屏；只有点了「做封面」才进） */
+  if (coverScreenOpen) {
+    return shell(<>
+      <div className={css.wizTitle}>封面</div>
+      <div className={css.wizSub}>
+        {coverBusy
+          ? '正在按你的视频内容生成封面…'
+          : coverImages.length === 0
+            ? '还没生成封面。点下面按钮，会从视频里提炼标题并做一张封面（不是截帧）。'
+            : '选一张满意的，或重新生成。'}
+      </div>
+      {coverImages.length > 0 ? (
+        <div className={css.wizCoverGrid}>
+          {coverImages.map((src, i) => (
+            <div key={i} className={css.wizCoverCard}>
+              <img src={src} alt={`封面 ${String(i + 1)}`} className={css.wizCoverImg} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className={css.wizActions}>
+        {ghostBtn('返回结果', () => { setCoverScreenOpen(false) })}
+        {primaryBtn(
+          coverBusy ? '生成中…' : (coverImages.length > 0 ? '重新生成' : '生成封面'),
+          coverBusy,
+          () => { void dispatchCover() },
+        )}
+      </div>
+      {coverImages.length > 0 ? (
+        <div className={css.wizActions}>
+          {primaryBtn('完成', false, finish)}
+        </div>
+      ) : null}
+    </>)
+  }
+
   return shell(<>
     <div className={css.wizTitle}>{hasVideo ? '口播视频已生成' : '还没拿到成品'}</div>
     <div className={css.wizSub}>
       {hasVideo
-        ? '可以在这里直接预览、下载，也可以去发布。'
+        ? '可以在这里直接预览、下载，也可以做封面或去发布。'
         : '这次没有收到成片文件。可以回去改一下参数重试，或到左侧对话里看看执行到了哪一步。'}
     </div>
     {hasVideo && videoUrl !== undefined ? (
@@ -815,12 +1697,22 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         src={`${videoUrl}#t=0.1`}
         controls
         preload="metadata"
+        poster={`${videoUrl.replace(/^\/hl\/local-media\?path=/, '/hl/local-media?poster=1&path=')}`}
         style={{ width: '100%', borderRadius: 10, marginTop: 8 }}
       />
     ) : null}
     {!hasVideo && copyDraft.trim() !== '' ? (
       <div className={css.wizSummary} style={{ fontSize: 13 }}>口播稿已保留，重试不用重写。</div>
     ) : null}
+
+    {/* ⭐O321：两个新增出口（只在有片时出现 —— 没片时点封面/发布没有意义） */}
+    {hasVideo ? (
+      <div className={css.wizActions} style={{ marginTop: 4 }}>
+        {ghostBtn('做封面', () => { setCoverScreenOpen(true) })}
+        {ghostBtn('去发布', () => { handoffToPublish() })}
+      </div>
+    ) : null}
+
     <div className={css.wizActions}>
       {hasVideo ? ghostBtn('再做一条', () => goLook('topic')) : ghostBtn('回去改参数', () => goLook('specs'))}
       {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
