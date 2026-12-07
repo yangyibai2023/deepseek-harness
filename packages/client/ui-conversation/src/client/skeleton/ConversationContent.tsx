@@ -629,7 +629,15 @@ export function ConversationContent(props: ConversationContentProps) {
         * 24px 透明垫片提供折叠行程（一次轻滑输入框压成一行、模板随之上移）。
         * 注：曾试动态测量高度 → ResizeObserver 自反馈把栈撑到 12178px
         * （垫片变高→栈变高→再测量=死循环实锤），故固定值。 */}
-      {hero && !replicationMode && <div aria-hidden style={{ height: 24, flex: 'none' }} />}
+      {hero && !replicationMode && (
+        /* ⭐⭐⭐O318（2026-12-08）：右栏打开态的剩余空间**改由本垫片吸收**。
+         * 原来由网格的 `margin-top: auto` 吃掉 → 卡片越少缝越宽（品牌 4 张
+         * 时约 230px）。现在网格改成固定 20px（ConversationRoot.module.css
+         * 的同名注释），空白下移到网格**下方** → 栈总高度不变、滚动行程不变，
+         * 「输入卡 → 网格」间距对所有分类恒定。
+         * ⛔ marginTop:auto 只在 flex 列有剩余空间时生效（右栏关闭时为 0）。 */
+        <div aria-hidden style={{ height: 24, flex: 'none', marginTop: 'auto' }} />
+      )}
     </div>
   )
 

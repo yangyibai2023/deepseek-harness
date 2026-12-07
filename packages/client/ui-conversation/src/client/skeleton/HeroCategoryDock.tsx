@@ -119,6 +119,21 @@ const CATEGORY_SOURCES: Partial<Record<HeroCategory, string[]>> = {
   global: [],
 }
 
+/** 卡片 displayName → agentId（7 个已接入向导的模板）。
+ *  与 openTemplatePanel 内的判定**同一口径**。
+ *  ⛔ key 必须是卡片 displayName 原文（含空格），见 O176d 的 Vlog 事故。
+ *  ⭐O318（2026-12-08）：提升为**模块级常量**——它不依赖任何 props/state，
+ *  留在组件内会让 `useMemo(activeIds)` 触发 exhaustive-deps 警告。 */
+const AGENT_BY_CARD_NAME: Readonly<Record<string, string>> = {
+  海报图片制作: 'poster',
+  带货视频制作: 'daohuo',
+  口播视频制作: 'koubo',
+  'Vlog 视频制作': 'vlog',
+  电商图片制作: 'dianshang',
+  小红书图文生成: 'xiaohongshu',
+  'PPT 一键生成': 'ppt',
+}
+
 /* 2026-11-28（用户定稿）：全能创作=八个产品级入口（自定义名称/简介），
  * refId 指向目录里最接近的模板——取封面（叠图装饰）与 skill（点击打开
  * 对应工作台）；PPT 暂无模板，点击走插入指令（chatOnly）。 */
@@ -442,11 +457,22 @@ export function HeroCategoryCards({ category, compact = false }: {
   const [activeAgent, setActiveAgent] = useState<string>('')
   const [panelOpen, setPanelOpen] = useState<boolean>(false)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
-  /* ⭐O298（2026-12-05 用户令）：通用模板向导打开时 8 张卡一律不高亮。
-   * 用户原话：「如果不是这 8 个里面的，就不要出现这 8 个里面的选中态」——
-   * 车内主播等通用模板打开时 agentId 还停在 replication，复刻卡假高亮。 */
-  const [templateOpen, setTemplateOpen] = useState<boolean>(() => {
-    try { return (sessionStorage.getItem('hl-console-template') ?? '') !== '' } catch { return false }
+  /* ⭐⭐⭐O318（2026-12-08 用户令）：「以精选分类和爆款复刻模板的逻辑为准，
+   * 全部复用到所有分类和所有模板」——**选中态对所有模板统一生效**。
+   *
+   * ## 旧实现（O298）及其局限
+   * 原来只有一个布尔态：只要有模板打开就把**所有卡**都不高亮。
+   * 目的是修「车内主播打开时复刻卡假高亮」（agentId 残留 replication）。
+   * 但它同时把「**该亮的卡也不亮**」——111 个模板里除 7 个 AGENT_READY 之外
+   * 全都没有选中态（用户 5 张截图实测）。
+   *
+   * ## 新实现：从「布尔」升级为「**模板名**」
+   * `activeTemplate` = 当前打开的模板名（'' = 未打开）。
+   * 判据变成「这张卡的模板名 === 当前打开的模板名」→ 精确命中，不再一律黑。
+   * 同时 O298 的原目标依然满足：车内主播打开时，复刻卡名不符 → 不亮。
+   * ⛔ 不要退回布尔「一律不高亮」——那正是全分类无选中态的根因。 */
+  const [activeTemplate, setActiveTemplate] = useState<string>(() => {
+    try { return sessionStorage.getItem('hl-console-template') ?? '' } catch { return '' }
   })
 
   useEffect(() => {
@@ -457,7 +483,7 @@ export function HeroCategoryCards({ category, compact = false }: {
     window.addEventListener('hl:console-agent-changed', onAgentChanged)
     const onTemplateChanged = (e: Event): void => {
       const name = (e as CustomEvent<{ name?: unknown }>).detail?.name
-      setTemplateOpen(typeof name === 'string' ? name !== '' : false)
+      setActiveTemplate(typeof name === 'string' ? name : '')
     }
     window.addEventListener('hl:console-template-changed', onTemplateChanged)
 
@@ -467,7 +493,7 @@ export function HeroCategoryCards({ category, compact = false }: {
       let open = false
       try { open = document.querySelector('[data-sidebar-right-open]') !== null } catch { open = false }
       setPanelOpen(open)
-      if (!open) { setActiveAgent(''); setTemplateOpen(false) }
+      if (!open) { setActiveAgent(''); setActiveTemplate('') }
     }
     syncPanelState()
     const observer = new MutationObserver(syncPanelState)
@@ -487,28 +513,77 @@ export function HeroCategoryCards({ category, compact = false }: {
     }
   }, [])
 
-  /** 卡片 displayName → agentId。与 openTemplatePanel 内的判定**同一口径**。
-   *  ⛔ key 必须是卡片 displayName 原文（含空格），见 O176d 的 Vlog 事故。 */
-  const AGENT_BY_CARD_NAME: Readonly<Record<string, string>> = {
-    海报图片制作: 'poster',
-    带货视频制作: 'daohuo',
-    口播视频制作: 'koubo',
-    'Vlog 视频制作': 'vlog',
-    电商图片制作: 'dianshang',
-    小红书图文生成: 'xiaohongshu',
-    'PPT 一键生成': 'ppt',
+  /** 卡片 displayName → agentId（模块级常量，见文件上方 AGENT_BY_CARD_NAME）。 */
+
+  /** 该卡片是否为当前选中（右栏开着 + 身份命中）。
+   *
+   * ⭐⭐⭐O318（2026-12-08 用户令：「以精选分类和爆款复刻的逻辑为准，全部复用到
+   * 所有分类和所有模板」）。
+   *
+   * ## ⛔ 为什么必须「精确优先 + 子串兜底」，而不是「三条通道各自 return true」
+   * 第一版写成「任一通道命中即 true」，实测立刻暴露**双亮**：
+   * 视频分类点「原创种草视频 1.0」→ 种草卡亮 + **爆款卡也亮**。
+   * 根因：爆款那条特例排在模板名通道之前，而 `activeAgent` 里残留 `replication`
+   * （上一次开复刻留下的）→ 两条通道各自命中 → 2 张亮。
+   * 这正是 O298 当初要消灭的「假高亮」，只是换了个形态。
+   *
+   * ## 单值仲裁（任何时刻最多一张亮）
+   *   · **模板名有值** → 只用模板名通道（覆盖全部 111 个模板），
+   *     agentId / 爆款特例**一律不参与**（它们正是残留污染的来源）。
+   *   · **模板名为空** → 才退回 agentId 通道（7 个向导模板 + 爆款 replication）。
+   * 通道之间互斥、不叠加，所以不可能双亮。
+   *
+   * ## 精确优先（防「1.0 亮 2.0 也亮」）
+   * 先找**完全相等**的卡；只有当没有任何完全相等时，才退回「互为子串」
+   * （解决目录名「原创种草视频 1.0」vs 展示名「原创种草视频1.0」的历史写法差异）。
+   *
+   * ## ⛔ O207 三条硬要求原样保留（用户已验收，不得破坏）
+   *   1「关掉的时候，选中态消失」→ panelOpen 变 false 时直接 return false
+   *   2「重启的时候，选中态也是消失」→ 不写 localStorage，state 初始值来自
+   *     sessionStorage（重启即清空）
+   *   3「只接受阴影和悬浮，不接受任何描边」→ 视觉在渲染处，本函数只判布尔
+   *
+   * ## ⛔ O298 的原目标依然满足
+   * 「车内主播打开时复刻卡不能假高亮」：模板名「车内主播」≠「爆款视频复刻」
+   * 且模板名通道下 agentId 不参与 → 复刻卡不亮。
+   * **从「一律不亮」升级为「只亮对的那张」。** */
+  const normName = (v: string): string =>
+    v.replace(/[\s\u3000]+/g, '').replace(/[·・]/g, '').toLowerCase()
+
+  const isBaokuanCard = (item: HeroCardItem): boolean => {
+    const cardName = item.displayName ?? item.name
+    return item.id.includes('baokuan') || item.name === '爆款视频复刻' || cardName === '爆款视频复刻'
   }
 
-  /** 该卡片是否为当前选中（双条件：agentId 匹配 **且** 右栏开着）。 */
-  const isCardActive = (item: HeroCardItem): boolean => {
-    if (activeAgent === '' || !panelOpen) return false
-    /* ⭐O298：通用模板向导开着 → 8 卡全部不高亮（哪怕 agentId 还残留）。 */
-    if (templateOpen) return false
-    if (item.id.includes('baokuan') || item.name === '爆款视频复刻') {
-      return activeAgent === 'replication'
+  /** 当前选中集合（用 useMemo 一次算完，避免逐卡重复归一化）。 */
+  const activeIds = useMemo<Set<string>>(() => {
+    const none = new Set<string>()
+    /* O207 要求 1：面板收起 → 一律不亮 */
+    if (!panelOpen) return none
+
+    /* ── 通道 A：模板名（精确优先，子串兜底）────────────────────────── */
+    if (activeTemplate !== '') {
+      const opened = normName(activeTemplate)
+      /* ① 完全相等优先 */
+      const exact = items.filter(it => normName(it.displayName ?? it.name) === opened)
+      if (exact.length > 0) return new Set(exact.map(it => it.id))
+      /* ② 没有任何精确命中 → 互为子串兜底 */
+      const loose = items.filter((it) => {
+        const card = normName(it.displayName ?? it.name)
+        return card !== '' && opened !== '' && (opened.includes(card) || card.includes(opened))
+      })
+      return new Set(loose.map(it => it.id))
     }
-    return AGENT_BY_CARD_NAME[item.displayName ?? item.name] === activeAgent
-  }
+
+    /* ── 通道 B：agentId（仅当没有模板名时启用，防止残留污染）────────── */
+    if (activeAgent === '') return none
+    const hit = items.filter(it => isBaokuanCard(it)
+      ? activeAgent === 'replication'
+      : AGENT_BY_CARD_NAME[it.displayName ?? it.name] === activeAgent)
+    return new Set(hit.map(it => it.id))
+  }, [panelOpen, activeTemplate, activeAgent, items])
+
+  const isCardActive = (item: HeroCardItem): boolean => activeIds.has(item.id)
 
   /* O293：实现已提升到模块级 openCatalogItem（与灵感货架共用），此处仅别名。 */
   const openTemplatePanel = openCatalogItem
@@ -576,7 +651,13 @@ export function HeroCategoryCards({ category, compact = false }: {
        * 露出约 20px 白），但内容整体上移约 36px，一屏可见 3 排卡。
        * ⛔ 完整态不得低于 16px（低于则与托盘灰糊成一片，O149 实测结论）。 */
       margin: compact ? '14px auto 0' : '20px auto 0',
-      /* O151（1129 用户：「不要融合就行」）：压缩态模板区**自身可滚 + 限高**——
+      /* ⭐⭐⭐O318（2026-12-08 用户令「以精选分类和爆款复刻的逻辑为准，全部复用到
+       * 所有分类——无非就是它们离输入框的距离要一致」）：
+       * 本行是**右栏关闭态**的固定值。右栏打开态由 ConversationRoot.module.css
+       * 的 `[data-hl-template-grid] { margin-top: 20px !important }` 覆盖
+       * （原值是 `auto`，会让卡片越少缝越宽）。两态都固定后，
+       * 「输入卡底 → 网格顶」对所有分类恒为 74px（实测值）。
+       * ⛔ 任何一侧都不要再改回 `auto`——那正是分类间距离不一致的根因。 */      /* O151（1129 用户：「不要融合就行」）：压缩态模板区**自身可滚 + 限高**——
        * 外层栈滚动时它整体上移到"贴住托盘下方"为止，之后只剩它自己内滚，
        * 因此永远钻不到托盘底下（不靠 JS clamp，无回弹/抖动）。 */
       /* O152（1129 用户：「这样只能显示 3 排…只要能把整个页面排出来就很好」）：

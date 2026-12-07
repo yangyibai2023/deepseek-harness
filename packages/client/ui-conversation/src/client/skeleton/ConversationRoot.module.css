@@ -1599,7 +1599,7 @@
  * ## 修法
  * ① seat / stack `flex: 1 1 auto` → 吃满 scrollBody 的剩余空间
  *    （原来 `0 1 auto` 时栈高=内容高，没有余量可分给 auto margin）
- * ② grid `margin-top: auto !important` → **必须 !important** 才能压过内联样式，
+ * ② grid 的顶边距覆盖为 auto → **必须 !important** 才能压过内联样式，
  *    把 8 张卡推到栈底
  *
  * 实测（viewport 1280×763，右栏打开）：
@@ -1618,7 +1618,31 @@
 .root[data-phase='hero'][data-console-open='1'] [data-hl-template-grid] {
   /* ⛔ !important 不可省：grid 的 margin 由组件写成内联样式，
    * 不加 !important 这条规则会被静默忽略（实测 gridMT 恒为 20px）。 */
-  margin-top: auto !important;
+  /* ⭐⭐⭐O318（2026-12-08 用户令「以精选分类和爆款复刻的逻辑为准，全部复用到
+   * 所有分类——无非就是它们离输入框的距离要一致」）：
+   *
+   * ## 原值 `auto` 的致命副作用（用户 5 张截图 + 宿主日志实测）
+   * `auto` 吃掉**全部剩余空间**，于是「输入卡底 → 网格顶」的间距 =
+   * 固定层（chip 行 + 栈 gap ≈ 54px）+ auto 分到的剩余空间。
+   * **卡片越少 → 剩余越大 → 缝越宽**，这就是「精选/图片正常、文案/品牌太远」
+   * 的几何原因。日志两批实测（同一构建、仅状态不同）：
+   *   图片 20 张（2 列 10 排，撑满）→ computed marginTop=0px，gap=54
+   *   8 张（4 列 2 排，右栏关）     → computed marginTop=20px，gap=74
+   *
+   * ## 修法：固定 0（= 保留用户已批准的那两个分类的原始几何）
+   * ⛔⛔ 这里必须是 **0**，不能是 20：
+   *   · 用户对「图片」说「距离是正常的，不用修复，不用修改」
+   *   · 对「视频」说「离输入框的距离非常好」
+   *   —— 这两类在旧实现里 auto 恰好被撑满 = **margin 0 / gap 54**。
+   *   若这里填 20px，等于把用户已批准的两个分类往下推 20px（实测栈高 +20、
+   *   scrollable 3168→3188），那是「修坏已验收状态」。
+   *   填 0 则：图片/视频几何**逐像素不变**，只把发散的文案(≈150)/品牌(≈230)
+   *   拉回到 54 → 全部 5 个分类 gap 恒为 54。
+   *
+   * 剩余空间仍由 ConversationContent 尾部垫片 `margin-top:auto` 吸收，
+   * 因此**栈总高度与滚动行程与改前完全一致**（A/B 实测均为 3168）。
+   * ⛔ 不要再改回 auto（分类间缝宽必然发散）；也不要填正值（会动已批准状态）。 */
+  margin-top: 0 !important;
 }
 .root[data-phase='hero'] .composerHero {
   /* O138（1129 用户实测「向上滑不动、第 4 排显示不全」）：此前 height=

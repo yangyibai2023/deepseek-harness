@@ -21,8 +21,11 @@
  * `hl:close-console` / `hl:rightbar-open{open:false}` 都**不在那条路径上**
  * （lib 只包装了 `layout.openRightbar/closeRightbar`，toggleExpanded 绕过它）。
  * → 本 hook 的 `open` 卡在 `true` → `data-console-open='1'` 一直挂着 →
- * O208 的打开态布局（`--hl-seat-reserve:70px` + `grid margin-top:auto!important`）
+ * O208 的打开态布局（`--hl-seat-reserve:70px` + 网格顶边距覆盖为 auto）
  * 在右栏已收起后仍生效 → 模板网格被推到底部，与输入框之间出现大段空白。
+ * （注：O318 已把该顶边距从 auto 改成固定 20px，所以现在这个残留态不会再
+ * 产生「大段空白」；但 hook 仍必须以 DOM 为权威信号——否则打开态的其他
+ * 几何变量会继续错挂。）
  *
  * 修复后：无论用户是点收起按钮、快捷键、还是程序性调用，
  * 只要面板 DOM 上的 `data-sidebar-right-open` 消失，本 hook 立即回到 false，
