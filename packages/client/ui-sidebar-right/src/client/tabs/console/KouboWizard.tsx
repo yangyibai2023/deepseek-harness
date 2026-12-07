@@ -54,10 +54,10 @@ import { uploadAsset } from './ConsoleBody.tsx'
  * 用户原话：「每一步都要按照我们 UI 的规范、你收到的压缩包里的步骤，
  * 以及我们最终整合出来的步骤来做。把这些步骤做完之后，再一个个实现功能。」
  *
- * 步序与产业理由：
+ * 步序与产业理由（历史：7 步 → 13 步 → 10 步 → 现行 9 步，见下方 O323 说明）：
  *   ① topic  讲什么     —— 只解决「说什么」，可选入口「从爆款里挑」
  *   ② write  怎么写     —— 5 种写法 + 人设 + 时长（时长从独立屏并入）
- *   ③ figure 谁来讲     —— 形象 3 档 + 背景/服装（仅有人物时出现）
+ *   ③ figure 谁来讲     —— 形象 3 档（场景/服装 O323 起独立成屏）
  *   ④ mood   什么调性   —— 20 种视觉风格，**必须在生成之前**
  *   ⑤ voice  什么声音   —— 音色 + 语气 + 语速
  *   ⑥ specs  确认文案   —— 可编辑 + 合规审查
@@ -95,6 +95,16 @@ import { uploadAsset } from './ConsoleBody.tsx'
  *   · "什么声音"（音色 + 语气 + 语速）→ 是（都是怎么念）
  * ⛔ 反之若把"声音"和"调性"塞一起 → 不是（一个是听觉一个是视觉）→ 必须分开。
  *
+ * ## ⭐⭐⭐O323 N7 修正（1208 用户看真机后改口 —— 用户新指令覆盖旧指令）
+ * 用户原话：「那个谁来讲，那个页面只出现他自己单独一页，下面不要加场景和服装，
+ * 场景和服装单独他俩在一页」。
+ * ⇒ 「谁来讲」只留形象档；**场景 + 服装独立成「在哪讲」一页**（两者同屏，
+ *   同属"画面里人在什么环境、穿什么"）。10 步 → **9 步基础序**
+ *   （「不要人物」时场景页整屏消失 → 8 步）。
+ * ⛔ 为什么会推翻"人+场景同屏"：真机上「谁来讲」屏要同时容纳 3 档形象 +
+ *   人物资产卡片列表 + 场景三来源 + 服装三来源，一屏塞不下，滚动很长。
+ *   而人物资产卡片（N3）比原生 select 高得多，必须把它单独留在一屏。
+ *
  * ## ⛔⛔ 既有规范（爆款复刻 O176g，用户本次再次强调）
  * **选了自带声音的人物资产 → 声音不再让用户选**（人物自带音色），
  * voice 屏整屏消失；没选人物才出现声音选项。
@@ -103,7 +113,7 @@ import { uploadAsset } from './ConsoleBody.tsx'
  * —— 否则会出现「选了我的人物，却用别人的嗓子」。 */
 type Screen =
   | 'topic' | 'style' | 'duration'
-  | 'figure' | 'mood' | 'voice'
+  | 'figure' | 'scene' | 'mood' | 'voice'
   | 'specs' | 'planning' | 'generating' | 'failed' | 'result'
 
 const LABELS: Partial<Record<Screen, string>> = {
@@ -111,6 +121,7 @@ const LABELS: Partial<Record<Screen, string>> = {
   style: '怎么写',
   duration: '做多长',
   figure: '谁来讲',
+  scene: '在哪讲',
   mood: '什么调性',
   voice: '什么声音',
   specs: '确认文案',
@@ -134,7 +145,42 @@ const DURATIONS = [
   { id: '30', name: '30 秒', desc: '140–200 字 · 建议 2 段', words: '140–200' },
   { id: '60', name: '60 秒', desc: '280–400 字 · 建议 3~4 段', words: '280–400' },
 ] as const
-type DurationId = (typeof DURATIONS)[number]['id']
+
+/* ⭐O323 N1（1208 用户令「在'60 秒'的右侧，增加一个用户可以自定义的按钮，
+ * 大小要和它们一样，用户可以在里面自己填写多少秒」）：
+ * 第 4 张卡与前三张**同尺寸同排**（同一个 grid 里，天然等宽等高），
+ * 选中后在下面出现一个秒数输入框。
+ *
+ * ## ⛔ 自定义秒数不能脱离分段硬约束
+ * 视频模型单次只出 5 / 10 / 15 秒（见计划文档 B.6），长片是**多段合成**。
+ * 所以：输入范围 5–600 秒，并提示「按 5/10/15 秒分段合成」——
+ * 用户填 47 秒我们不拒绝（合成时会凑到最近的合法总长），但要让用户知道为什么。
+ * ⛔ 字数仍必须按时长换算（章程 §3），换算率沿用 15/30/60 三档实测值：
+ *   70/15≈4.67 字/秒 · 100/15≈6.67 字/秒。 */
+const CUSTOM_DURATION_ID = 'custom'
+const CUSTOM_SECONDS_MIN = 5
+const CUSTOM_SECONDS_MAX = 600
+const CUSTOM_SECONDS_DEFAULT = '45'
+type DurationId = (typeof DURATIONS)[number]['id'] | typeof CUSTOM_DURATION_ID
+
+/** 秒数 → 口播字数区间（与前三档同一换算率，不是另起一套）。 */
+function wordsForSeconds(sec: number): string {
+  return `${String(Math.round((sec * 14) / 3))}–${String(Math.round((sec * 20) / 3))}`
+}
+
+/** 档位 → 展示名 / 字数区间（自定义档按用户填的秒数实时换算）。
+ *  ⛔ 单一实现：派发①、派发②、时长屏、确认文案屏四处共用，不许各写一份。 */
+function resolveDuration(id: DurationId, customText: string): { name: string; words: string } {
+  if (id !== CUSTOM_DURATION_ID) {
+    const d = DURATIONS.find(x => x.id === id)
+    return { name: d?.name ?? `${id} 秒`, words: d?.words ?? '按时长换算' }
+  }
+  const sec = Number(customText.trim())
+  if (!Number.isFinite(sec) || sec < CUSTOM_SECONDS_MIN || sec > CUSTOM_SECONDS_MAX) {
+    return { name: '自定义时长', words: '按你填的秒数换算' }
+  }
+  return { name: `${String(sec)} 秒`, words: wordsForSeconds(sec) }
+}
 
 /* ⭐O321 新增（第 ② 步）：五种写法。
  *
@@ -400,7 +446,10 @@ const COMPLIANCE_RULES: { pattern: RegExp; kind: string; fix: (m: string) => str
 
 /* ⭐O321：1 → 2 —— 新增 writeStyle/persona/mood/tone/speed/bgMode 等字段。
  * v 不匹配时走既有的「workflow 二级兜底」分支（不是崩溃），所以升版安全。 */
-const SNAP_VERSION = 2
+/* ⭐O323：v2 → v3 —— duration 取值域扩到含 'custom'，并新增 customSeconds。
+ * ⛔ 快照版本号必须升：旧快照的 duration 只会是 15/30/60，新代码仍能读；
+ *   但新快照可能写 'custom'，旧构建读到会回落默认档 —— 升版本让语义可追溯。 */
+const SNAP_VERSION = 3
 
 /* ── ⭐⭐O227（2026-12-03 用户实测）「用我的形象 / 用我的音色」原来是**悬空档位** ──
  *
@@ -442,6 +491,8 @@ interface KouboSnapshot {
   /** ⭐O227：用户在「用我的音色」下选中的具体声音资产（null=还没选）。 */
   voiceAsset?: VoicePick | null
   duration: DurationId
+  /** ⭐O323 N1：duration==='custom' 时用户填的秒数（字符串，保留输入中间态）。 */
+  customSeconds?: string
   /* ⭐O321 新增字段（第 ②/④/⑤/③ 步）——全部可选，保证旧快照能平滑恢复
    * （缺字段时各自回落到默认值，见挂载恢复分支）。 */
   writeStyle?: WriteStyleId
@@ -478,14 +529,26 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [screen, setScreen] = useState<Screen>('topic')
   const [progressScreen, setProgressScreen] = useState<Screen>('topic')
   const [topic, setTopic] = useState('')
-  const [figure, setFigure] = useState<FigureId>('ai')
+  /* ⭐O323 N2（1208 用户令「默认是用我的资产和人物，而不是默认用 AI」）：
+   * 默认档 = **用我的形象**。口播最容易翻车的是人物一致性，
+   * 资产里的真人形象最稳，所以默认就往最稳的那一档走。
+   * ⛔ 代价：默认档下没选具体人物时「下一步」是禁用的（见 figure 屏）——
+   *   这是对的：选了 asset 却没选哪个资产 = 选了等于没选（O227 口径）。 */
+  const [figure, setFigure] = useState<FigureId>('asset')
   const [voice, setVoice] = useState<VoiceId>('ai')
   /* O227：asset 档下的具体资产选择（选不到具体那一个 = 选了等于没选）。 */
   const [characterAsset, setCharacterAsset] = useState<CharacterPick | null>(null)
   const [voiceAsset, setVoiceAsset] = useState<VoicePick | null>(null)
   const [characterList, setCharacterList] = useState<CharacterPick[]>([])
   const [voiceList, setVoiceList] = useState<VoicePick[]>([])
+  /* ⭐O323：区分「正在读资产」与「真的一个都没有」——
+   * 不加这两个标记的话，进屏瞬间会闪一句「还没有可用的人物资产」，
+   * 用户以为资产丢了（实际是请求还没回来）。 */
+  const [characterLoaded, setCharacterLoaded] = useState(false)
+  const [voiceLoaded, setVoiceLoaded] = useState(false)
   const [duration, setDuration] = useState<DurationId>('15')
+  /* ⭐O323 N1：自定义秒数的输入值（字符串，用户可能正在敲中间态）。 */
+  const [customSeconds, setCustomSeconds] = useState(CUSTOM_SECONDS_DEFAULT)
   /* ⭐O321 新增状态（第 ②/④/⑤/③ 步）。默认值即「最稳的那一档」：
    * 写法定「推荐型」之外更中性的是「解题型」→ 但罗根演示选的是推荐型；
    * 我们取「解题型」作默认（通用性最强，且不暗示"卖东西"）。
@@ -700,27 +763,28 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * 我第一版把三类塞进一屏（写法+人设+时长 / 形象+背景+服装 / 音色+语气+语速），
    * 那是**三个决策挤在一屏**，必须拆开。
    *
-   * ## 定稿：**10 步**（先 13 步，用户令「13 步有点多，10 步就行」→ 二次合并）
+   * ## 定稿：**9 步**（先 13 步 → 用户令「10 步就行」合并到 10 → O323 再拆场景屏）
    *   ① topic    讲什么
    *   ② style    怎么写（5 种写法 + 口吻 —— 同属"文字层"）
-   *   ③ duration 做多长（独立：决定字数，硬约束）
-   *   ④ figure   谁来讲（形象 + 场景3来源 + 服装3来源 —— 同属"画面里出现什么"）
-   *   ⑤ mood     什么调性（独立：20 种风格是重决策）
-   *   ⑥ voice    什么声音（音色 + 11 语气 + 3 语速 —— 同属"怎么念"）
-   *   ⑦ specs    确认文案
-   *   ⑧ result   结果
+   *   ③ duration 做多长（独立：决定字数，硬约束；含自定义秒数）
+   *   ④ figure   谁来讲（**只放形象档 + 人物资产**，O323 N7 拆出场景服装）
+   *   ⑤ scene    在哪讲（场景 3 来源 + 服装 3 来源 —— 两者同屏，O323 N7 新增）
+   *   ⑥ mood     什么调性（独立：20 种风格是重决策）
+   *   ⑦ voice    什么声音（音色 + 11 语气 + 3 语速 —— 同属"怎么念"）
+   *   ⑧ specs    确认文案
+   *   ⑨ result   结果（含封面）
    *
    * ## 合并的判据（这次与"混装"的本质区别）
    * 同屏选项是否共同回答**同一个问句**？
    *   · ② 写法 + 口吻 → 是（这篇稿子以什么姿态写出来）
-   *   · ④ 人 + 场景 + 衣服 → 是（画面里出现什么）
-   *   · ⑥ 音色 + 语气 + 语速 → 是（这句话怎么说出来）
+   *   · ⑤ 场景 + 衣服 → 是（人到什么环境里、穿什么）
+   *   · ⑦ 音色 + 语气 + 语速 → 是（这句话怎么说出来）
    * ⛔ 反例：把"声音"和"调性"合一起 → 一个听觉一个视觉 → 必须分开。
    *
-   * ## 两个动态条件（条件屏不适用时**整屏消失**，不是灰掉）
+   * ## 三个动态条件（条件屏不适用时**整屏消失**，不是灰掉）
    *   · `voice` 屏 → 当 figure==='asset' 且已选人物资产时消失
    *     （爆款复刻 O176g 既有规范：人物资产自带声音，不再让用户选声音）
-   *   · 场景/服装小节 → 当 figure==='none' 时整块不出现（可选=不出现）
+   *   · `scene` 屏 → 当 figure==='none' 时整屏消失（场景是给人待的）
    *
    * ## 为什么用 BASE_ORDER + filter 而不是写死
    * 用户回退改「不要人物」后，相关屏/块必须**从导航条消失**（否则出现
@@ -729,7 +793,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * ⛔ 不要改回写死数组——那会让条件屏变成死步。 */
   const BASE_ORDER: Screen[] = [
     'topic', 'style', 'duration',
-    'figure', 'mood', 'voice',
+    'figure', 'scene', 'mood', 'voice',
     'specs', 'result',
   ]
   const isApplicable = (s: Screen): boolean => {
@@ -737,8 +801,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
      * 「选了自带声音的人物资产 → 声音由人物自带，后面不要再让用户选声音」。
      * 判定 = figure==='asset'（用我的形象/人物资产，自带音色）
      *   → voice 屏整屏消失（不只是灰掉）。
-     * 「可选=不出现」的正确形态：不是"出现了能跳过"，而是**根本不出现**。 */
+     * 「可选=不出现」的正确形态：不是"出现了能跳过"，而是**根本不出现**。
+     * ⭐O323 N5/N6：两个方向都要成立 ——
+     *   用我的形象 + 已选人物资产 → 无声音屏（N5）
+     *   不是那个声音（AI 人物 / 不要人物 / 选了档但还没选具体人物）→ 有声音屏（N6） */
     if (s === 'voice') return !(figure === 'asset' && characterAsset !== null)
+    /* ⭐O323 N7：场景/服装**不再寄生在「谁来讲」屏**（用户原话：
+     * 「那个谁来讲，那个页面只出现他自己单独一页，下面不要加场景和服装，
+     *   场景和服装单独他俩在一页」）。
+     * 「不要人物」时仍整屏消失（场景是给人待的、服装是给人穿的）。 */
+    if (s === 'scene') return figure !== 'none'
     return true
   }
   const ORDER: Screen[] = BASE_ORDER.filter(isApplicable)
@@ -793,6 +865,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         }
         setCharacterList(rows)
       } catch { /* 静默：清单拿不到不影响「AI 生成人物 / 不要人物」这两档 */ }
+      finally { setCharacterLoaded(true) }
     })()
   }, [figure, characterList.length])
 
@@ -817,6 +890,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         }
         setVoiceList(rows)
       } catch { /* 静默 */ }
+      finally { setVoiceLoaded(true) }
     })()
   }, [voice, voiceList.length])
 
@@ -853,6 +927,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   )
   const BOX = { border: '1px dashed rgba(0,0,0,0.18)', borderRadius: 14, padding: '12px 14px' } as const
   const INP = { width: '100%', border: 'none', outline: 'none', background: 'transparent', fontSize: 14 } as const
+  /* ⭐O323 N3/N4：人物/音色卡片的内层排版（缩略图 + 两行文字）。
+   * ⛔ 只在卡片内用，不改 `.wizChoice` 本体（那是所有向导屏共用的）。 */
+  const PICKROW = { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, width: '100%' } as const
+  const PICKCOL = { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, textAlign: 'left' } as const
+  const PICKTHUMB = {
+    width: 34, height: 34, borderRadius: 10, objectFit: 'cover',
+    display: 'block', flex: '0 0 auto', background: 'rgba(127,127,127,.12)',
+  } as const
 
   /* ══ 挂载恢复（快照 → workflow-state 二级兜底）══ */
   useEffect(() => {
@@ -896,7 +978,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
          * 用户得重选，而"下一步"又会被拦住 → 看起来像卡死。 */
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset)
-        if (DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
+        /* ⭐O323 N1：duration 现在可能是 'custom'（v3 起），旧快照只有 15/30/60。 */
+        if (snap.duration === CUSTOM_DURATION_ID || DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
+        if (typeof snap.customSeconds === 'string') setCustomSeconds(snap.customSeconds)
         /* ⭐O321：新增字段的恢复。全部可选 —— 旧快照缺这些字段时保持默认值。 */
         if (WRITE_STYLES.some(x => x.id === snap.writeStyle)) setWriteStyle(snap.writeStyle as WriteStyleId)
         if (typeof snap.persona === 'string') setPersona(snap.persona)
@@ -933,6 +1017,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const snapshot: Record<string, unknown> = {
     hlKouboWizard: {
       v: SNAP_VERSION, screen, topic, figure, voice, characterAsset, voiceAsset, duration, copyDraft, deliverable, failureNote, visited,
+      /* ⭐O323：自定义秒数（duration==='custom' 时才有意义） */
+      customSeconds,
       /* ⭐O321 新增（第 ②/④/⑤/③ 步） */
       writeStyle, persona, sourceTitle, copyMode, mood, tone, speed, bgMode, bgPreset, bgCustom, clothing,
       bgUploadedPath, bgUploadName, clothingMode, clothingUploadedPath, clothingUploadName,
@@ -1017,9 +1103,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setDispatched('plan')
     goNext('planning')
 
-    const dur = DURATIONS.find(d => d.id === duration)
-    const durName = dur?.name ?? `${duration} 秒`
-    const words = dur?.words ?? '按时长换算'
+    const { name: durName, words } = resolveDuration(duration, customSeconds)
     const figName = FIGURES.find(f => f.id === figure)?.name ?? figure
     const vcName = VOICES.find(v => v.id === voice)?.name ?? voice
     /* ⭐O321：把第 ② 步的三项（写法/人设/仿写模式）与第 ⑤ 步的语气语速
@@ -1108,8 +1192,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setDeliverable(null)
     goNext('generating')
 
-    const dur = DURATIONS.find(d => d.id === duration)
-    const durName = dur?.name ?? `${duration} 秒`
+    const { name: durName } = resolveDuration(duration, customSeconds)
     const figName = FIGURES.find(f => f.id === figure)?.name ?? figure
     const vcName = VOICES.find(v => v.id === voice)?.name ?? voice
 
@@ -1426,7 +1509,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* ── 第 3 步：做多长？（独立屏 —— 它决定字数，是硬约束，塞别处会被忽略）── */
   if (screen === 'duration') {
-    const dur = DURATIONS.find(d => d.id === duration)
+    const dur = resolveDuration(duration, customSeconds)
+    const customNum = Number(customSeconds.trim())
+    const customBad = duration === CUSTOM_DURATION_ID
+      && (!Number.isFinite(customNum) || customNum < CUSTOM_SECONDS_MIN || customNum > CUSTOM_SECONDS_MAX)
     return shell(<>
       <div className={css.wizTitle}>做多长？</div>
       <div className={css.wizSub}>时长直接决定口播稿的字数——我会按这个字数写，不多不少。</div>
@@ -1439,29 +1525,67 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             <div className={css.wizChoiceDesc}>{d.desc}</div>
           </button>
         ))}
+        {/* ⭐O323 N1：自定义秒数卡。与前三张**同一个 grid**，因此天然等宽等高
+            （不是另起一行、不是不同尺寸的输入框）。 */}
+        <button type="button"
+          className={`${css.wizChoice} ${duration === CUSTOM_DURATION_ID ? css.wizChoiceOn : ''}`}
+          onClick={() => setDuration(CUSTOM_DURATION_ID)}>
+          <div className={css.wizChoiceTitle}>自定义</div>
+          <div className={css.wizChoiceDesc}>
+            {duration === CUSTOM_DURATION_ID && !customBad ? `${String(customNum)} 秒` : '自己填秒数'}
+          </div>
+        </button>
       </div>
-      {dur !== undefined ? (
+      {duration === CUSTOM_DURATION_ID ? (
+        <>
+          <div className={css.wizFieldLabel}>要多少秒？</div>
+          <div style={BOX}>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={CUSTOM_SECONDS_MIN}
+              max={CUSTOM_SECONDS_MAX}
+              value={customSeconds}
+              placeholder="例如 45"
+              onChange={e => setCustomSeconds(e.target.value)}
+              style={INP}
+            />
+          </div>
+          {customBad ? (
+            <div className={css.wizSub} style={{ color: '#b45309' }}>
+              请填 {String(CUSTOM_SECONDS_MIN)}–{String(CUSTOM_SECONDS_MAX)} 之间的秒数。
+            </div>
+          ) : (
+            <div className={css.wizSub}>按 {String(customNum)} 秒算 → 稿子会落在 {dur.words} 字。</div>
+          )}
+        </>
+      ) : (
         <div className={css.wizSub}>选 {dur.name} → 稿子会落在 {dur.words} 字。</div>
-      ) : null}
+      )}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('duration')))}
-        {primaryBtn('下一步', false, () => goNext(nextFrom('duration')))}
+        {primaryBtn('下一步', customBad, () => goNext(nextFrom('duration')))}
       </div>
     </>)
   }
 
-  /* ── 第 4 步：谁来讲？（形象 + 场景 + 服装 —— 同属"画面里出现什么"）──
+  /* ── 第 4 步：谁来讲？（⭐O323 N7：**只留形象**，场景/服装已独立成「在哪讲」屏）──
    *
-   * ## 为什么这三项同屏（用户原话：「人物和场景放一个里面」）
-   * 它们共同回答「画面主体长什么样」：人是谁、在哪、穿什么。
-   * 而且三者有**依赖关系**：选了「不要人物」→ 场景与服装整块消失
-   * （场景是给人待的、服装是给人穿的）。同屏才能自然表达这个联动。
+   * ## ⛔ N7 为什么把场景/服装搬走（1208 用户看真机后改口，新指令覆盖旧指令）
+   * 用户原话：「那个谁来讲，那个页面只出现他自己单独一页，下面不要加场景和服装，
+   * 场景和服装单独他俩在一页」。
+   * 真机原因：这一屏原本要同时放 3 档形象 + 人物资产列表 + 场景三来源 + 服装三来源；
+   * N3 把资产下拉框升级成卡片列表后每张 60px+，一屏彻底放不下，
+   * 用户要滚很久才看到「下一步」。⇒ 一页一件事：形象归形象，环境归环境。
    *
-   * ## ⭐⭐用户本次硬要求：「服装、场景等一定要支持上传功能」
-   * 罗根是数字人（只能选它的库/描述）；我们是 AI 生成，用户**自己的照片
-   * 必须能上传**（自己的店、工厂、外景、自己的衣服）。所以场景与服装都是
-   * **三来源**：选一个（预置）/ 上传照片 / 自己描述。
-   * ⛔ 上传通道复用 `wizDropClick`（与爆款复刻同一套上传 UI，不另起）。 */
+   * ## ⛔ N2 形象档默认「用我的形象」（用户令「默认是用我的资产和人物」）
+   * 口播最容易翻车的是人物一致性，资产里的真人形象最稳 → 默认就往最稳那档走。
+   *
+   * ## ⭐ N3：人物资产选择从原生下拉控件升级成卡片列表
+   * 用户原话：「这个下拉框太 low 了，不符合我们的 UI 逻辑，需要优化一下这个 UI」。
+   * 原生控件的三个问题：① 系统控件长相各平台不一致 ② 看不到缩略图
+   * （人物是视觉资产，凭名字选不出来）③ 与向导其它屏的卡片体系断裂。
+   * ⇒ 改用 `wizChoices` + `wizChoice`（灰底圆角卡 / 选中黑底白字，与其它屏同一套）。 */
   if (screen === 'figure') {
     return shell(<>
       <div className={css.wizTitle}>谁来讲？</div>
@@ -1477,125 +1601,171 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </button>
         ))}
       </div>
+
       {figure === 'asset' ? (
-        characterList.length === 0 ? (
+        !characterLoaded ? (
+          <div className={css.wizSub}>正在读取人物资产…</div>
+        ) : characterList.length === 0 ? (
           <div className={css.wizSub} style={{ color: '#b45309' }}>
-            还没有可用的人物资产。去「资产空间 → 形象与声音」上传一段 2~15 秒说话视频即可创建。
+            还没有可用的人物资产。去「资产空间 → 形象与声音」上传一段 2~15 秒说话视频即可创建；
+            也可以先选「AI 生成人物」。
           </div>
         ) : (
-          <label className={css.field}>
-            <span>选择人物资产</span>
-            <select
-              value={characterAsset?.ref ?? ''}
-              onChange={e => setCharacterAsset(characterList.find(c => c.ref === e.target.value) ?? null)}
-            >
-              <option value="">请选择人物</option>
-              {characterList.map(c => <option key={c.ref} value={c.ref}>{c.name}</option>)}
-            </select>
-          </label>
+          <>
+            <div className={css.wizFieldLabel}>选一个你的人物（点一下选中，再点取消）</div>
+            <div className={css.wizChoices}>
+              {characterList.map((a) => {
+                const on = characterAsset?.ref === a.ref
+                const thumb = a.frameUrls[0]
+                return (
+                  <button key={a.ref} type="button"
+                    className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
+                    onClick={() => setCharacterAsset(on ? null : a)}>
+                    <span style={PICKROW}>
+                      {thumb !== undefined ? <img src={thumb} alt="" style={PICKTHUMB} /> : null}
+                      <span style={PICKCOL}>
+                        <span className={css.wizChoiceTitle}>{a.name}</span>
+                        <span className={css.wizChoiceDesc}>
+                          {a.audioUrl !== '' ? '形象 + 声音' : '只有形象（另配声音）'}
+                          {on ? ' · 已选' : ''}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </>
         )
       ) : null}
-      {/* ⭐O176g 既有规范：人物资产自带声音 → 明确告知用户，声音不再让他选 */}
+      {/* ⭐O176g 既有规范：人物资产自带声音 → 明确告知，后面不再让他选声音 */}
       {figure === 'asset' && characterAsset !== null ? (
         <div className={css.wizSub}>
           这个人物资产自带声音，后面不再单独配音——嘴型和声音天然一致。
         </div>
       ) : null}
 
-      {/* 场景 + 服装：仅"有人物"时出现（不要人物时整块不出现） */}
-      {figure !== 'none' ? (
-        <>
-          <div className={css.wizFieldLabel}>在哪讲（可选）</div>
-          <div className={css.wizSegCtrl}>
-            <button type="button" className={`${css.wizSeg} ${bgMode === 'preset' ? css.wizSegOn : ''}`}
-              onClick={() => setBgMode('preset')}>选一个</button>
-            <button type="button" className={`${css.wizSeg} ${bgMode === 'upload' ? css.wizSegOn : ''}`}
-              onClick={() => setBgMode('upload')}>上传照片</button>
-            <button type="button" className={`${css.wizSeg} ${bgMode === 'custom' ? css.wizSegOn : ''}`}
-              onClick={() => setBgMode('custom')}>自己描述</button>
-          </div>
-          {bgMode === 'preset' ? (
-            <div className={css.wizChoices}>
-              {BG_PRESETS.map(b => (
-                <button key={b.id} type="button"
-                  className={`${css.wizChoice} ${bgPreset === b.id ? css.wizChoiceOn : ''}`}
-                  onClick={() => setBgPreset(b.id)}>
-                  <div className={css.wizChoiceTitle}>{b.name}</div>
-                </button>
-              ))}
-            </div>
-          ) : bgMode === 'upload' ? (
-            /* ⭐用户要求：必须支持上传自己的场景照片 */
-            <div>
-              <input
-                type="file" accept="image/*" style={{ display: 'none' }}
-                id="koubo-bg-upload"
-                onChange={(e) => { void onUploadBg(e.target.files?.[0] ?? null) }}
-              />
-              <button type="button" className={css.wizDrop}
-                onClick={() => { document.getElementById('koubo-bg-upload')?.click() }}>
-                <span className={css.wizDropIcon}>↑</span>
-                <span className={css.wizDropText}>
-                  {bgUploading ? '正在上传…' : (bgUploadName === '' ? '点击上传场景照片' : bgUploadName)}
-                </span>
-                <span className={css.wizDropHint}>你的店、工厂、外景都行 · JPG/PNG</span>
-              </button>
-            </div>
-          ) : (
-            <div style={BOX}>
-              <input type="text" value={bgCustom} placeholder="例：家居定制工厂背景（至少 4 个字）"
-                onChange={e => setBgCustom(e.target.value)} style={INP} />
-            </div>
-          )}
-
-          <div className={css.wizFieldLabel}>穿什么（可选）</div>
-          <div className={css.wizSegCtrl}>
-            <button type="button" className={`${css.wizSeg} ${clothingMode === 'preset' ? css.wizSegOn : ''}`}
-              onClick={() => setClothingMode('preset')}>选一个</button>
-            <button type="button" className={`${css.wizSeg} ${clothingMode === 'upload' ? css.wizSegOn : ''}`}
-              onClick={() => setClothingMode('upload')}>上传照片</button>
-            <button type="button" className={`${css.wizSeg} ${clothingMode === 'custom' ? css.wizSegOn : ''}`}
-              onClick={() => setClothingMode('custom')}>自己描述</button>
-          </div>
-          {clothingMode === 'preset' ? (
-            <div className={css.wizChoices}>
-              {CLOTHING_PRESETS.map(c => (
-                <button key={c.id} type="button"
-                  className={`${css.wizChoice} ${clothing === c.name ? css.wizChoiceOn : ''}`}
-                  onClick={() => setClothing(clothing === c.name ? '' : c.name)}>
-                  <div className={css.wizChoiceTitle}>{c.name}</div>
-                </button>
-              ))}
-            </div>
-          ) : clothingMode === 'upload' ? (
-            /* ⭐用户要求：必须支持上传自己的服装照片 */
-            <div>
-              <input
-                type="file" accept="image/*" style={{ display: 'none' }}
-                id="koubo-cloth-upload"
-                onChange={(e) => { void onUploadClothing(e.target.files?.[0] ?? null) }}
-              />
-              <button type="button" className={css.wizDrop}
-                onClick={() => { document.getElementById('koubo-cloth-upload')?.click() }}>
-                <span className={css.wizDropIcon}>↑</span>
-                <span className={css.wizDropText}>
-                  {clothingUploading ? '正在上传…' : (clothingUploadName === '' ? '点击上传服装照片' : clothingUploadName)}
-                </span>
-                <span className={css.wizDropHint}>平铺或挂拍，背景干净 · JPG/PNG · 10MB 内</span>
-              </button>
-            </div>
-          ) : (
-            <div style={BOX}>
-              <input type="text" value={clothing} placeholder="例：藏青色西装外套"
-                onChange={e => setClothing(e.target.value)} style={INP} />
-            </div>
-          )}
-        </>
-      ) : null}
-
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('figure')))}
         {primaryBtn('下一步', figure === 'asset' && characterAsset === null, () => goNext(nextFrom('figure')))}
+      </div>
+    </>)
+  }
+
+  /* ── 第 5 步：在哪讲？（场景 + 服装 —— 同属"人到什么环境里、穿什么"）──
+   *
+   * ⭐O323 N7：本屏由原「谁来讲」屏拆出（用户令「场景和服装单独他俩在一页」）。
+   *
+   * ## 两项同屏的判据（与 E2/E3 那次「三个决策塞一屏」有本质区别）
+   * 场景与服装共同回答**同一个问句**：「画面里这个人处在什么环境、穿成什么样」。
+   * 且两者的操作形态完全同构（三来源：选一个 / 上传 / 自己描述），
+   * 并排放两遍用户不需要重新学习交互。
+   * ⛔ 不可再往里塞第三个决策（如形象档）——那会重回 E2 的错误。
+   *
+   * ## ⛔ 整屏在「不要人物」时不出现（场景是给人待的、服装是给人穿的）
+   * 判定在 `isApplicable('scene')`，不是屏内灰掉。
+   *
+   * ## ⭐⭐用户硬要求：「服装、场景等一定要支持上传功能」
+   * 罗根是数字人（只能选它的库/描述）；我们是 AI 生成，用户**自己的照片
+   * 必须能上传**（自己的店、工厂、外景、自己的衣服）。所以场景与服装都是
+   * **三来源**：选一个（预置）/ 上传照片 / 自己描述。
+   * ⛔ 上传通道复用 `uploadAsset`（与爆款复刻同一套上传通道，不另起）。 */
+  if (screen === 'scene') {
+    return shell(<>
+      <div className={css.wizTitle}>在哪讲、穿什么？</div>
+      <div className={css.wizSub}>
+        场景和服装都是可选的，不选就由我按调性自己配。想用自己的店、工厂、衣服就上传照片。
+      </div>
+
+      <div className={css.wizFieldLabel}>在哪讲（可选）</div>
+      <div className={css.wizSegCtrl}>
+        <button type="button" className={`${css.wizSeg} ${bgMode === 'preset' ? css.wizSegOn : ''}`}
+          onClick={() => setBgMode('preset')}>选一个</button>
+        <button type="button" className={`${css.wizSeg} ${bgMode === 'upload' ? css.wizSegOn : ''}`}
+          onClick={() => setBgMode('upload')}>上传照片</button>
+        <button type="button" className={`${css.wizSeg} ${bgMode === 'custom' ? css.wizSegOn : ''}`}
+          onClick={() => setBgMode('custom')}>自己描述</button>
+      </div>
+      {bgMode === 'preset' ? (
+        <div className={css.wizChoices}>
+          {BG_PRESETS.map(b => (
+            <button key={b.id} type="button"
+              className={`${css.wizChoice} ${bgPreset === b.id ? css.wizChoiceOn : ''}`}
+              onClick={() => setBgPreset(b.id)}>
+              <div className={css.wizChoiceTitle}>{b.name}</div>
+            </button>
+          ))}
+        </div>
+      ) : bgMode === 'upload' ? (
+        /* ⭐用户要求：必须支持上传自己的场景照片 */
+        <div>
+          <input
+            type="file" accept="image/*" style={{ display: 'none' }}
+            id="koubo-bg-upload"
+            onChange={(e) => { void onUploadBg(e.target.files?.[0] ?? null) }}
+          />
+          <button type="button" className={css.wizDrop}
+            onClick={() => { document.getElementById('koubo-bg-upload')?.click() }}>
+            <span className={css.wizDropIcon}>↑</span>
+            <span className={css.wizDropText}>
+              {bgUploading ? '正在上传…' : (bgUploadName === '' ? '点击上传场景照片' : bgUploadName)}
+            </span>
+            <span className={css.wizDropHint}>你的店、工厂、外景都行 · JPG/PNG</span>
+          </button>
+        </div>
+      ) : (
+        <div style={BOX}>
+          <input type="text" value={bgCustom} placeholder="例：家居定制工厂背景（至少 4 个字）"
+            onChange={e => setBgCustom(e.target.value)} style={INP} />
+        </div>
+      )}
+
+      <div className={css.wizFieldLabel}>穿什么（可选）</div>
+      <div className={css.wizSegCtrl}>
+        <button type="button" className={`${css.wizSeg} ${clothingMode === 'preset' ? css.wizSegOn : ''}`}
+          onClick={() => setClothingMode('preset')}>选一个</button>
+        <button type="button" className={`${css.wizSeg} ${clothingMode === 'upload' ? css.wizSegOn : ''}`}
+          onClick={() => setClothingMode('upload')}>上传照片</button>
+        <button type="button" className={`${css.wizSeg} ${clothingMode === 'custom' ? css.wizSegOn : ''}`}
+          onClick={() => setClothingMode('custom')}>自己描述</button>
+      </div>
+      {clothingMode === 'preset' ? (
+        <div className={css.wizChoices}>
+          {CLOTHING_PRESETS.map(c => (
+            <button key={c.id} type="button"
+              className={`${css.wizChoice} ${clothing === c.name ? css.wizChoiceOn : ''}`}
+              onClick={() => setClothing(clothing === c.name ? '' : c.name)}>
+              <div className={css.wizChoiceTitle}>{c.name}</div>
+            </button>
+          ))}
+        </div>
+      ) : clothingMode === 'upload' ? (
+        /* ⭐用户要求：必须支持上传自己的服装照片 */
+        <div>
+          <input
+            type="file" accept="image/*" style={{ display: 'none' }}
+            id="koubo-cloth-upload"
+            onChange={(e) => { void onUploadClothing(e.target.files?.[0] ?? null) }}
+          />
+          <button type="button" className={css.wizDrop}
+            onClick={() => { document.getElementById('koubo-cloth-upload')?.click() }}>
+            <span className={css.wizDropIcon}>↑</span>
+            <span className={css.wizDropText}>
+              {clothingUploading ? '正在上传…' : (clothingUploadName === '' ? '点击上传服装照片' : clothingUploadName)}
+            </span>
+            <span className={css.wizDropHint}>平铺或挂拍，背景干净 · JPG/PNG · 10MB 内</span>
+          </button>
+        </div>
+      ) : (
+        <div style={BOX}>
+          <input type="text" value={clothing} placeholder="例：藏青色西装外套"
+            onChange={e => setClothing(e.target.value)} style={INP} />
+        </div>
+      )}
+
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('scene')))}
+        {primaryBtn('下一步', false, () => goNext(nextFrom('scene')))}
       </div>
     </>)
   }
@@ -1659,21 +1829,31 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         ))}
       </div>
       {voice === 'asset' ? (
-        voiceList.length === 0 ? (
+        !voiceLoaded ? (
+          <div className={css.wizSub}>正在读取音色资产…</div>
+        ) : voiceList.length === 0 ? (
           <div className={css.wizSub} style={{ color: '#b45309' }}>
             还没有可用的克隆音色。去「资产空间 → 形象与声音」录一段 10 秒以上的音即可创建。
           </div>
         ) : (
-          <label className={css.field}>
-            <span>选择音色</span>
-            <select
-              value={voiceAsset?.ref ?? ''}
-              onChange={e => setVoiceAsset(voiceList.find(v => v.ref === e.target.value) ?? null)}
-            >
-              <option value="">请选择音色</option>
-              {voiceList.map(v => <option key={v.ref} value={v.ref}>{v.name}</option>)}
-            </select>
-          </label>
+          <>
+            {/* ⭐O323 N4：音色选择也是同一个原生下拉控件（用户：「第三个也是这个」），
+                改成卡片列表——与人物屏同一套 wizChoice，选中黑底白字。 */}
+            <div className={css.wizFieldLabel}>选一个你的音色（点一下选中，再点取消）</div>
+            <div className={css.wizChoices}>
+              {voiceList.map((v) => {
+                const on = voiceAsset?.ref === v.ref
+                return (
+                  <button key={v.ref} type="button"
+                    className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
+                    onClick={() => setVoiceAsset(on ? null : v)}>
+                    <div className={css.wizChoiceTitle}>{v.name}</div>
+                    <div className={css.wizChoiceDesc}>{on ? '已选 · 点一下取消' : '克隆音色'}</div>
+                  </button>
+                )
+              })}
+            </div>
+          </>
         )
       ) : null}
 
@@ -1740,15 +1920,15 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     </>)
   }
 
-  /* ── 第 5 步：确认文案（可编辑）── */
+  /* ── 第 8 步：确认文案（可编辑）── */
   if (screen === 'specs') {
     const canGenerate = copyDraft.trim() !== '' && !busy
     const chars = copyDraft.replace(/[\s\p{P}]/gu, '').length
-    const dur = DURATIONS.find(d => d.id === duration)
+    const durInfo = resolveDuration(duration, customSeconds)
     return shell(<>
       <div className={css.wizTitle}>确认口播稿</div>
       <div className={css.wizSub}>
-        {dur?.name} · {FIGURES.find(f => f.id === figure)?.name} · {VOICES.find(v => v.id === voice)?.name}
+        {durInfo.name} · {FIGURES.find(f => f.id === figure)?.name} · {VOICES.find(v => v.id === voice)?.name}
       </div>
       {wfDetail !== '' ? (
         <div className={css.wizSummary} style={{ fontSize: 13 }}>{wfDetail}</div>
@@ -1765,9 +1945,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       </div>
       {/* 字数实时核对：这是口播最容易翻车的量化指标 */}
       <div className={css.wizSub} style={{ color: chars === 0 ? undefined : '#b45309' }}>
-        当前 {String(chars)} 字 · 建议 {dur?.words ?? '按'} 字
-        {chars > 0 && dur !== undefined && /^\d+/.test(dur.words) ? (() => {
-          const hi = Number(dur.words.split(/[–-]/)[1] ?? '0')
+        当前 {String(chars)} 字 · 建议 {durInfo.words} 字
+        {chars > 0 && /^\d+/.test(durInfo.words) ? (() => {
+          const hi = Number(durInfo.words.split(/[–-]/)[1] ?? '0')
           return hi > 0 && chars > hi ? '（偏多，念不完会赶）' : ''
         })() : ''}
       </div>
