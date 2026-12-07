@@ -20,7 +20,7 @@
  *
  * 刻意**不使用** `<input type="file">` 的可见形态：那是英文的来源。
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 
 interface VoiceItem {
@@ -418,140 +418,117 @@ export function VoiceClonePanel() {
   }
 
   const readyVoices = voices.filter(item => item.status === 'ready')
+  /* ⭐O310（2026-12-07 用户令「侧边栏上方是不是应该有个切换？声音库在哪看呢」）：
+   * 面板拆成两个**平级视图**——「克隆」和「我的声音」。用户的核心诉求就是这两件事，
+   * 不需要在一屏里滚动找。默认停在克隆（首次使用的主路径），已克隆过声音的老用户
+   * 会自然切到「我的声音」查看/使用。
+   * 数据始终来自 /hl/voices（退出软件再登录也在，服务端是真源）。 */
+  const [panelTab, setPanelTab] = useState<'clone' | 'library'>('clone')
+
+  /* ⭐O310：顶部切换（克隆 / 我的声音）。样式复用全站已验收的胶囊规格：
+   * 选中白底+轻投影+加粗，未选中透明。与"灵感与技能"等页面同一视觉语言。 */
+  const tabBtn = (key: 'clone' | 'library', label: string, count?: number): ReactNode => {
+    const active = panelTab === key
+    return (
+      <button
+        key={key}
+        type="button"
+        role="tab"
+        aria-selected={active}
+        onClick={() => { setPanelTab(key) }}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 5,
+          padding: '6px 14px',
+          border: 'none',
+          borderRadius: 999,
+          background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'transparent',
+          boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
+          color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)',
+          fontSize: 13,
+          fontWeight: active ? 600 : 400,
+          cursor: 'pointer',
+          fontFamily: 'inherit',
+        }}
+      >
+        {label}
+        {count !== undefined && count > 0 && (
+          <span style={{ fontSize: 11, opacity: 0.7 }}>{count}</span>
+        )}
+      </button>
+    )
+  }
 
   return (
     <div style={panelStyle}>
+      {/* ⭐O310：顶部两个平级视图切换 */}
+      <div
+        role="tablist"
+        aria-label="声音面板"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 4,
+          padding: 3,
+          borderRadius: 999,
+          background: 'rgba(127,127,127,0.055)',
+        }}
+      >
+        {tabBtn('clone', '克隆声音')}
+        {tabBtn('library', '我的声音', voices.length)}
+      </div>
+
       {/* ① 克隆声音 */}
-      <div style={cardStyle}>
-        <div style={labelStyle}>克隆我的声音</div>
-        <input
-          style={singleLineStyle()}
-          value={voiceName}
-          placeholder="给这个声音起个名字（可留空）"
-          onChange={event => setVoiceName(event.target.value)}
-          disabled={cloning}
-        />
-        <div style={rowStyle}>
-          <HiddenFilePicker
-            accept="audio/mpeg,audio/wav,audio/mp4,.mp3,.wav,.m4a"
+      {panelTab === 'clone' && (
+        <div style={cardStyle}>
+          <div style={labelStyle}>克隆我的声音</div>
+          <input
+            style={singleLineStyle()}
+            value={voiceName}
+            placeholder="给这个声音起个名字（可留空）"
+            onChange={event => setVoiceName(event.target.value)}
             disabled={cloning}
-            label={cloning ? '正在克隆…' : '上传录音'}
-            hint="mp3 / wav / m4a · 10 秒～5 分钟"
-            onPick={file => void cloneVoice(file)}
           />
-        </div>
-        {/* ⭐O310（2026-12-07 用户令「那些注释、AI 的注释或者一些没用的东西也去掉，
+          <div style={rowStyle}>
+            <HiddenFilePicker
+              accept="audio/mpeg,audio/wav,audio/mp4,.mp3,.wav,.m4a"
+              disabled={cloning}
+              label={cloning ? '正在克隆…' : '上传录音'}
+              hint="mp3 / wav / m4a · 10 秒～5 分钟"
+              onPick={file => void cloneVoice(file)}
+            />
+          </div>
+          {/* ⭐O310（2026-12-07 用户令「那些注释、AI 的注释或者一些没用的东西也去掉，
          * 简化一下」）：原来这里有两段灰字（用法整句 + 两行积分说明），现已合并压缩成
          * 一行——只保留用户真正需要知道的那件事（首次朗读会扣一次克隆费）。
          * 「创建不扣积分」不写：不扣钱的事不需要解释。 */}
-        <p style={{ ...hintStyle, fontSize: 11 }}>
+          <p style={{ ...hintStyle, fontSize: 11 }}>
           首次朗读时一次性扣 31,635 积分
-        </p>
-        {/* ⭐O310：克隆成功后上游同步合成的试听音频就地播放——用户不用滚动到
+          </p>
+          {/* ⭐O310：克隆成功后上游同步合成的试听音频就地播放——用户不用滚动到
          * 下面的朗读卡。这也是「克隆完成即已使用」的证据（音色不会 7 天失效）。 */}
-        {demoAudio !== null && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ ...hintStyle, fontSize: 11, flexShrink: 0 }}>试听：</span>
-            <audio src={demoAudio} controls autoPlay style={{ height: 30, flex: 1, minWidth: 160 }} />
-          </div>
-        )}
-      </div>
-
-      {/* ② 朗读 */}
-      <div style={cardStyle}>
-        <div style={labelStyle}>输入文案朗读</div>
-        {readyVoices.length > 0 && (
-          <div style={rowStyle}>
-            <span style={hintStyle}>使用声音：</span>
-            <select
-              value={selected}
-              onChange={event => setSelected(event.target.value)}
-              style={{
-                padding: '6px 8px',
-                fontSize: '12px',
-                borderRadius: 'var(--dsw-radius-md, 8px)',
-                /* O234：输入控件同样遵守「无边框」规范 —— 用灰底 + 圆角区分，不画线。 */
-                border: 'none',
-                background: 'var(--dsw-alias-bg-base, transparent)',
-                color: 'var(--dsw-alias-label-primary)',
-              }}
-            >
-              <option value="">默认合成音</option>
-              {readyVoices.map(item => (
-                <option key={item.voice_reference} value={item.voice_reference}>
-                  {item.name ?? '未命名声音'}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {/* ⭐O310（用户令「简化、够简单」）：音质从两张占半屏的卡压成两颗胶囊，
-         * 去掉 desc 行（单价是中间量——下面预估行已经直接给出最终积分）。
-         * 选中态沿用全站胶囊规格：白底 + 轻投影 + 加粗。 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {(Object.keys(VOICE_PRICE) as Array<keyof typeof VOICE_PRICE>).map((key) => {
-            const active = ttsModel === key
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTtsModel(key)}
-                aria-pressed={active}
-                style={{
-                  padding: '5px 12px',
-                  border: 'none',
-                  borderRadius: 999,
-                  background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'rgba(127,127,127,0.055)',
-                  boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
-                  color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
-                  fontSize: 12,
-                  fontWeight: active ? 600 : 400,
-                  cursor: 'pointer',
-                  fontFamily: 'inherit',
-                }}
-              >
-                {VOICE_PRICE[key].label}
-              </button>
-            )
-          })}
-        </div>
-        <textarea
-          style={textFieldStyle()}
-          value={text}
-          placeholder="输入要朗读的文案"
-          onChange={event => setText(event.target.value)}
-          disabled={busy}
-        />
-        {/* ⭐O234 保留：实时预估（用户令「点之前就知道花多少」）。
-         * ⭐O310：原预估行尾部还有一段重复的克隆费括注，已删除——卡① 已经说过
-         * 一次首次朗读会扣克隆费，同一件事讲两遍是「看起来乱」的主因。
-         * ⛔ 注意：这里不要在注释里复述那一整句原文，否则入包断言会把它当成
-         *    「源码里还有该串」而误判缺失（该断言对源码只做 includes，不剥注释）。 */}
-        {(() => {
-          const chars = billableChars(text)
-          const credits = Math.ceil((chars / 1000) * VOICE_PRICE[ttsModel].perKChar)
-          return (
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-              <span style={hintStyle}>{chars.toLocaleString()} 字符</span>
-              <span style={{ ...hintStyle, color: 'var(--dsw-alias-label-secondary)' }}>
-                预计 <strong>{credits.toLocaleString()} 积分</strong>
-              </span>
+          {demoAudio !== null && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ ...hintStyle, fontSize: 11, flexShrink: 0 }}>试听：</span>
+              <audio src={demoAudio} controls autoPlay style={{ height: 30, flex: 1, minWidth: 160 }} />
             </div>
-          )
-        })()}
-        <div style={rowStyle}>
-          <Button variant="primary" size="md" disabled={busy} onClick={() => void speak()}>
-            {busy ? '正在合成…' : '开始朗读'}
-          </Button>
-          {audioUrl !== null && <audio src={audioUrl} controls style={{ height: '32px', flex: 1, minWidth: '180px' }} />}
+          )}
         </div>
-      </div>
+      )}
 
       {/* ③ 我的声音 —— ⭐O310（用户令「一定要美观、界面必须足够简单」）：
        * 从「一行挤着 名字·状态 + 播放器 + 改名 + 删除」改成**行卡**（复用灵感货架
        * 行卡视觉：左侧主副标题两行、右侧紧凑动作），每行只露「用」一个主动作，
        * 播放/改名/删除收进次要位置。用户第一眼看到的是「有哪些声音、点哪个用」。 */}
-      {voices.length > 0 && (
+      {panelTab === 'library' && voices.length === 0 && (
+        <div style={cardStyle}>
+          <p style={{ ...hintStyle, textAlign: 'center', padding: '20px 0' }}>
+            还没有克隆过声音。切到「克隆声音」上传一段录音开始。
+          </p>
+        </div>
+      )}
+      {panelTab === 'library' && voices.length > 0 && (
         <div style={cardStyle}>
           <div style={labelStyle}>
             我的声音
@@ -628,6 +605,98 @@ export function VoiceClonePanel() {
               </div>
             )
           })}
+        </div>
+      )}
+
+      {/* ② 朗读（属于「我的声音」视图：选了声音才有意义） */}
+      {panelTab === 'library' && (
+        <div style={cardStyle}>
+          <div style={labelStyle}>输入文案朗读</div>
+          {readyVoices.length > 0 && (
+            <div style={rowStyle}>
+              <span style={hintStyle}>使用声音：</span>
+              <select
+                value={selected}
+                onChange={event => setSelected(event.target.value)}
+                style={{
+                  padding: '6px 8px',
+                  fontSize: '12px',
+                  borderRadius: 'var(--dsw-radius-md, 8px)',
+                  /* O234：输入控件同样遵守「无边框」规范 —— 用灰底 + 圆角区分，不画线。 */
+                  border: 'none',
+                  background: 'var(--dsw-alias-bg-base, transparent)',
+                  color: 'var(--dsw-alias-label-primary)',
+                }}
+              >
+                <option value="">默认合成音</option>
+                {readyVoices.map(item => (
+                  <option key={item.voice_reference} value={item.voice_reference}>
+                    {item.name ?? '未命名声音'}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {/* ⭐O310（用户令「简化、够简单」）：音质从两张占半屏的卡压成两颗胶囊，
+         * 去掉 desc 行（单价是中间量——下面预估行已经直接给出最终积分）。
+         * 选中态沿用全站胶囊规格：白底 + 轻投影 + 加粗。 */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {(Object.keys(VOICE_PRICE) as Array<keyof typeof VOICE_PRICE>).map((key) => {
+              const active = ttsModel === key
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTtsModel(key)}
+                  aria-pressed={active}
+                  style={{
+                    padding: '5px 12px',
+                    border: 'none',
+                    borderRadius: 999,
+                    background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'rgba(127,127,127,0.055)',
+                    boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
+                    color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+                    fontSize: 12,
+                    fontWeight: active ? 600 : 400,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  {VOICE_PRICE[key].label}
+                </button>
+              )
+            })}
+          </div>
+          <textarea
+            style={textFieldStyle()}
+            value={text}
+            placeholder="输入要朗读的文案"
+            onChange={event => setText(event.target.value)}
+            disabled={busy}
+          />
+          {/* ⭐O234 保留：实时预估（用户令「点之前就知道花多少」）。
+         * ⭐O310：原预估行尾部还有一段重复的克隆费括注，已删除——卡① 已经说过
+         * 一次首次朗读会扣克隆费，同一件事讲两遍是「看起来乱」的主因。
+         * ⛔ 注意：这里不要在注释里复述那一整句原文，否则入包断言会把它当成
+         *    「源码里还有该串」而误判缺失（该断言对源码只做 includes，不剥注释）。 */}
+          {(() => {
+            const chars = billableChars(text)
+            const credits = Math.ceil((chars / 1000) * VOICE_PRICE[ttsModel].perKChar)
+            return (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <span style={hintStyle}>{chars.toLocaleString()} 字符</span>
+                <span style={{ ...hintStyle, color: 'var(--dsw-alias-label-secondary)' }}>
+                预计 <strong>{credits.toLocaleString()} 积分</strong>
+                </span>
+              </div>
+            )
+          })()}
+          <div style={rowStyle}>
+            <Button variant="primary" size="md" disabled={busy} onClick={() => void speak()}>
+              {busy ? '正在合成…' : '开始朗读'}
+            </Button>
+            {audioUrl !== null && <audio src={audioUrl} controls style={{ height: '32px', flex: 1, minWidth: '180px' }} />}
+          </div>
         </div>
       )}
 
