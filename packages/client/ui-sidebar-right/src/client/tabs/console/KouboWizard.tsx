@@ -113,18 +113,22 @@ import { uploadAsset } from './ConsoleBody.tsx'
  * —— 否则会出现「选了我的人物，却用别人的嗓子」。 */
 type Screen =
   | 'topic' | 'style' | 'duration'
-  | 'figure' | 'scene' | 'mood' | 'voice'
-  | 'specs' | 'planning' | 'generating' | 'failed' | 'result'
+  /* ⭐O326：specs（确认文案）**前移到视觉/声音选择之前** —— 见 BASE_ORDER 注释 */
+  | 'specs' | 'figure' | 'scene' | 'mood' | 'voice'
+  /* ⭐O326 新增：付费闸。所有选择汇总 + 唯一扣费入口，恒在末位。 */
+  | 'ready'
+  | 'planning' | 'generating' | 'failed' | 'result'
 
 const LABELS: Partial<Record<Screen, string>> = {
   topic: '讲什么',
   style: '怎么写',
   duration: '做多长',
+  specs: '确认文案',
   figure: '谁来讲',
   scene: '在哪讲',
   mood: '什么调性',
   voice: '什么声音',
-  specs: '确认文案',
+  ready: '开拍确认',
   planning: '生成文案',
   generating: '生成中',
   failed: '失败',
@@ -492,9 +496,11 @@ const COMPLIANCE_RULES: { pattern: RegExp; kind: string; fix: (m: string) => str
 /* ⭐O321：1 → 2 —— 新增 writeStyle/persona/mood/tone/speed/bgMode 等字段。
  * v 不匹配时走既有的「workflow 二级兜底」分支（不是崩溃），所以升版安全。 */
 /* ⭐O323：v2 → v3 —— duration 取值域扩到含 'custom'，并新增 customSeconds。
- * ⛔ 快照版本号必须升：旧快照的 duration 只会是 15/30/60，新代码仍能读；
- *   但新快照可能写 'custom'，旧构建读到会回落默认档 —— 升版本让语义可追溯。 */
-const SNAP_VERSION = 3
+ * ⭐O326：v3 → v4 —— 步序重构（specs 前移 + 新增 ready 付费闸）。
+ * ⛔ 为什么必须再升版：旧快照的 `screen` 语义已变（旧代码 specs 在第 8 步、
+ *    新代码在第 4 步）。旧屏号硬套新顺序会让用户以为自己"跳过了一半步骤"。
+ *    升版 → 旧快照走「workflow 二级兜底」分支，按实际进度落到 specs/result。 */
+const SNAP_VERSION = 4
 
 /* ── ⭐⭐O227（2026-12-03 用户实测）「用我的形象 / 用我的音色」原来是**悬空档位** ──
  *
@@ -523,6 +529,27 @@ interface CharacterPick {
 interface VoicePick {
   ref: string
   name: string
+}
+
+/* ⭐O327：按热点的两类候选（真实数据形状）。
+ * ⛔ 抽成具名类型而不是内联——内联那版单行 159/203 字符，触发 max-len 门禁。 */
+interface HotTopic {
+  rank: number | null
+  word: string
+  hotValue: number | null
+  contentCount: number | null
+  webUrl: string
+}
+
+interface HotVideo {
+  id: string
+  title: string
+  plays: number | null
+  diggs: number | null
+  comments: number | null
+  collects: number | null
+  asr: string
+  score: number
 }
 
 interface KouboSnapshot {
@@ -639,7 +666,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '【模板创作任务】口播视频 · 生成封面',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
       '',
-      '从下面的口播内容提炼一个封面标题，并生成一张**竖版 9:16 封面**。',
+      '从下面的口播内容提炼封面标题，并生成**3 张竖版 9:16 封面候选**（让用户挑一张）。',
       titleHint !== '' ? `内容首句：${titleHint}` : '',
       copyDraft.trim() !== '' ? `【完整口播稿】\n${copyDraft.trim()}` : '',
       '',
@@ -648,9 +675,13 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '2. 标题要短（6–12 字）、有信息量，能让人一眼知道这条讲什么。',
       '3. ⛔ **文字必须画进图里**（禁出无字底图）——底图会被发布端当成失败封面。',
       '4. 人物形象与视频里保持同一个人（脸型/发型/服装一致）。',
-      '5. 生成后调 `workflow_stage(template=口播视频, stage=交付, status=update, '
-        + 'poster_sets="<JSON: [{title, cover, image}]>")` 回传，右侧靠它渲染。',
-      '6. 对话里只说一句「封面好了」，⛔ 不要贴路径。',
+      /* ⭐O330：罗根给 13 种风格挑一个；我们至少给 **3 组不同排版/配色** 让用户挑。 */
+      '5. ⭐**产出 3 组候选**，三组的**版式与配色必须有明显差异**（不要只换标题文字）：'
+        + '例如 ①人物居中+上下压条 ②人物偏侧+竖排大字 ③人物抠像+纯色/渐变底。',
+      '6. 生成后调 `workflow_stage(template=口播视频, stage=交付, status=update, '
+        + 'poster_sets="<JSON: [{title, cover, image}, {…}, {…}]>")` 回传'
+        + '（**必须 3 条，image 是图片绝对路径**），右侧靠它渲染三选一。',
+      '7. 对话里只说一句「封面好了」，⛔ 不要贴路径。',
     ].filter(Boolean).join('\n')
     try {
       await fetch('/hl/wizard-task', {
@@ -709,6 +740,114 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setComplianceBusy(false)
   }
 
+  /* ⭐⭐⭐O327：按热点取数（两路真实数据并行）。
+   *
+   * ## 数据来源（都是我们已在生产跑的，零新后端）
+   *   ① `POST /hl/ops/hot-board` → DTK 抖音热搜榜，返回 rank/word/hotValue/contentCount。
+   *      公开数据、**不计费**（`contentTools.ts:2085` 注释：公开数据只读，不计费）。
+   *   ② `GET /hl/ops/store?keys=hl-ops-bench-v1` → 对标账号池作品，
+   *      带 plays/diggs/comments/collects/shares + asr（原视频文案）。
+   *
+   * ## ⛔⛔ 能力边界必须如实告知用户（实测证据）
+   * DTK **没有「按话题取作品」的端点**（只有 `/trending` 和 `/user/posts`；
+   * O57 文档实测：搜索页能搜到账号卡但拿不到作品列表）。
+   * ⇒ 「话题 → 该话题下按点赞排序的视频」**做不到全抖音**。
+   *   视频层只能来自**我们自己监控的对标账号池**。
+   *   这一点必须在 UI 上写清楚，不能让用户以为这是全站数据。
+   *
+   * ## 排序口径
+   * 视频层用与运营面板同一个加权公式 `diggs + 3*comments + 4*collects + 5*shares`
+   * （`opsPanel.ts:153` 的 benchScore）——沿用同一口径，不另造一套。 */
+  const fetchHot = async (): Promise<void> => {
+    setTrendLoading(true)
+    setTrendTopicErr('')
+    setTrendVideoErr('')
+    setHotTopics([])
+    setHotVideos([])
+    const kw = trendKeyword.trim()
+
+    /* ① 热榜：不带关键词也会返回全站热榜（用户可以在结果里自己挑）。 */
+    try {
+      const res = await fetch('/hl/ops/hot-board', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ platform: 'douyin' }),
+      })
+      const j = (await res.json().catch(() => null)) as
+        | { ok?: boolean; data?: { items?: Array<Record<string, unknown>> }; error?: string }
+        | null
+      const items = j?.data?.items ?? []
+      if (j?.ok === true && items.length > 0) {
+        const rows = items.map(it => ({
+          rank: typeof it.rank === 'number' ? it.rank : null,
+          word: String(it.word ?? ''),
+          hotValue: typeof it.hotValue === 'number' ? it.hotValue : null,
+          contentCount: typeof it.contentCount === 'number' ? it.contentCount : null,
+          webUrl: String(it.webUrl ?? ''),
+        })).filter(r => r.word !== '')
+        /* 有关键词就优先展示命中的，没有命中就回到全站热榜 —— 但**必须告知**，
+         * 否则用户搜「全屋定制」却看到一堆时政新闻会以为搜错了。 */
+        const matched = kw === '' ? rows : rows.filter(r => r.word.includes(kw))
+        setHotTopics((matched.length > 0 ? matched : rows).slice(0, 12))
+        if (kw !== '' && matched.length === 0) {
+          setTrendTopicErr(
+            `全站热榜里暂时没有和「${kw}」直接相关的热搜，下面显示的是当前全站热榜。`
+            + '可以直接点一个改写成你的行业，或在「自己写」里手写选题。',
+          )
+        }
+      } else {
+        setTrendTopicErr('热榜暂时拿不到，可以直接在下面自己写选题。')
+      }
+    } catch {
+      setTrendTopicErr('热榜暂时拿不到（网络或宿主未就绪），可以直接自己写选题。')
+    }
+
+    /* ② 对标爆款视频：从本地运营数据读，关键词过滤 desc/asr。 */
+    try {
+      const res = await fetch(`/hl/ops/store?keys=${encodeURIComponent('hl-ops-bench-v1')}`)
+      const j = (await res.json().catch(() => null)) as
+        | { ok?: boolean; values?: Record<string, string | null> }
+        | null
+      const raw = j?.values?.['hl-ops-bench-v1'] ?? null
+      if (typeof raw === 'string' && raw !== '') {
+        const parsed = JSON.parse(raw) as { accounts?: Array<{ nickname?: string; works?: Array<Record<string, unknown>> }> }
+        const all: typeof hotVideos = []
+        for (const acc of parsed.accounts ?? []) {
+          for (const w of acc.works ?? []) {
+            if (w.missing === true) continue
+            const title = String(w.desc ?? '')
+            const asr = String(w.asr ?? '')
+            /* 关键词过滤：标题或 ASR 文案命中即算相关。 */
+            if (kw !== '' && !`${title}${asr}`.includes(kw)) continue
+            const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+            const diggs = n(w.diggs), comments = n(w.comments), collects = n(w.collects), shares = n(w.shares)
+            const score = (diggs ?? 0) + 3 * (comments ?? 0) + 4 * (collects ?? 0) + 5 * (shares ?? 0)
+            if (title === '' && asr === '') continue
+            all.push({
+              id: String(w.awemeId ?? ''),
+              title: title !== '' ? title : asr.slice(0, 30),
+              plays: n(w.plays), diggs, comments, collects, asr, score,
+            })
+          }
+        }
+        all.sort((a, b) => b.score - a.score)
+        setHotVideos(all.slice(0, 10))
+        if (all.length === 0) {
+          setTrendVideoErr(kw !== ''
+            ? `对标池里没有和「${kw}」相关的作品。可换个词，或去运营面板加对标账号。`
+            : '对标池里还没有作品。去「运营面板 → 对标」加几个账号，这里就会出现可参考的爆款。')
+        }
+      } else {
+        setTrendVideoErr('还没有对标账号数据。去「运营面板 → 对标」加账号后，这里能按点赞/播放挑爆款。')
+      }
+    } catch {
+      setTrendVideoErr('对标数据读不到（宿主未就绪），可先自己写选题。')
+    }
+
+    setTrendFetched(true)
+    setTrendLoading(false)
+  }
+
   /* 采纳全部建议：把命中词替换成建议里的「示例表述」。
    * ⛔ 只替换**明确的词**，不做整句改写（整句改写需要模型，且容易改坏语义）。
    * 用户仍可在采纳后自己再改。 */
@@ -763,6 +902,33 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * 平台检索通道（Playwright 搜索页 / 已有对标账号池）实测定论后再接。 */
   const [refPickerOpen, setRefPickerOpen] = useState(false)
   const [refPasteText, setRefPasteText] = useState('')
+  /* ⭐⭐⭐O327（2026-12-08 用户令）：第一页加滑块，选「按热点」还是「自己写」。
+   *
+   * ## 用户原话
+   * 「可以在第一页加一个滑块，用来选择是'按热点'还是'不按热点'……
+   *  因为现在虽然有个很小的提示说'可以用热点'，但实际上有两种方式：
+   *  1. 按照最开始的计划：搜索关键词在抖音上筛选量最高的…
+   *  2. 当前这种方式：不选热点，直接写。」
+   *
+   * ## 两档命名（用户拍板「按热点 / 自己写」）
+   * · 按热点 = 帮我想讲什么（从真实数据里找选题）
+   * · 自己写 = 我已经知道讲什么（原行为，默认）
+   *
+   * ## ⛔ 默认停在「自己写」
+   * 保持现有行为不突变——老用户不会因为这次改动突然被要求先搜热点。 */
+  const [trendMode, setTrendMode] = useState<'off' | 'hot'>('off')
+  /** 行业/品类关键词（按热点模式下的检索词）。 */
+  const [trendKeyword, setTrendKeyword] = useState('')
+  /** 抖音热搜话题（真实数据：DTK /trending，免费）。 */
+  const [hotTopics, setHotTopics] = useState<HotTopic[]>([])
+  /** 对标账号池里的相关爆款视频（真实数据：hl-ops-bench-v1）。 */
+  const [hotVideos, setHotVideos] = useState<HotVideo[]>([])
+  const [trendLoading, setTrendLoading] = useState(false)
+  /** ⛔ 三种诚实状态（绝不假装"正在搜索"）： */
+  const [trendTopicErr, setTrendTopicErr] = useState('')
+  const [trendVideoErr, setTrendVideoErr] = useState('')
+  const [trendFetched, setTrendFetched] = useState(false)
+
   /* ⭐O321 第 ⑥ 步：合规审查状态。
    * ⛔ 骨架版用**本地规则表**做检查（零 token、秒出、确定性）。
    *    后续是否升级为 LLM 审查，取决于实际命中率（规则表覆盖不到的语义问题才需要模型）。 */
@@ -778,6 +944,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [failureNote, setFailureNote] = useState('')
   const [visited, setVisited] = useState<Screen[]>(['topic'])
   const [busy, setBusy] = useState(false)
+  /* ⭐O326：付费闸的显式确认（防"一路点下一步"误扣费，真机实测过）。
+   * ⛔ 不持久化、不进快照：每次进 ready 屏都必须重新勾选——
+   *    "上次确认过"绝不能当作"这次也同意花钱"。 */
+  const [readyConfirmed, setReadyConfirmed] = useState(false)
   const [hydrated, setHydrated] = useState(false)
   const [wfStage, setWfStage] = useState('')
   const [wfDetail, setWfDetail] = useState('')
@@ -792,11 +962,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const restoredRef = useRef(false)
 
   const goNext = (s: Screen): void => {
+    /* ⭐O326：离开付费闸就清掉确认勾选——"上次确认过"不等于"这次也同意花钱"。 */
+    if (s !== 'ready') setReadyConfirmed(false)
     setScreen(s)
     setProgressScreen(s)
     setVisited(v => (v.includes(s) ? v : [...v, s]))
   }
   const goLook = (s: Screen): void => {
+    if (s !== 'ready') setReadyConfirmed(false)
     setScreen(s)
   }
 
@@ -809,22 +982,47 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * 我第一版把三类塞进一屏（写法+人设+时长 / 形象+背景+服装 / 音色+语气+语速），
    * 那是**三个决策挤在一屏**，必须拆开。
    *
-   * ## 定稿：**9 步**（先 13 步 → 用户令「10 步就行」合并到 10 → O323 再拆场景屏）
-   *   ① topic    讲什么
-   *   ② style    怎么写（5 种写法 + 口吻 —— 同属"文字层"）
-   *   ③ duration 做多长（独立：决定字数，硬约束；含自定义秒数）
-   *   ④ figure   谁来讲（**只放形象档 + 人物资产**，O323 N7 拆出场景服装）
-   *   ⑤ scene    在哪讲（场景 3 来源 + 服装 3 来源 —— 两者同屏，O323 N7 新增）
-   *   ⑥ mood     什么调性（独立：20 种风格是重决策）
-   *   ⑦ voice    什么声音（音色 + 11 语气 + 3 语速 —— 同属"怎么念"）
-   *   ⑧ specs    确认文案
-   *   ⑨ result   结果（含封面）
+   * ## 定稿：**10 步**（先 13 → 10 → O323 拆场景屏得 9 → O326 顺序重构 + 付费闸得 10）
    *
-   * ## 合并的判据（这次与"混装"的本质区别）
+   * ## ⭐⭐⭐O326（2026-12-08 用户令「顺序很重要，什么时候出文案、什么时候做选择都很重要。
+   * 我记得用户一开始是希望先看到文案再做后续选择的」）
+   *
+   * 用户是对标罗根看出来的，我也核实了：**罗根文案在 S4→S5（选完写法/人设就出稿），
+   * 之后才是声音/形象/背景/剪辑/封面**。而我们原来把「确认文案」放在第 8 步，
+   * 前面 6 步全是盲选（用户还没看到稿子就要定形象、场景、调性、声音）。
+   *
+   * ### 为什么罗根的顺序是对的（产业逻辑，不是抄）
+   *   · 文案是**下游全部输入的源**：配音念它、口型对它、字幕出它、封面标题提炼它。
+   *   · 改文案**零成本**（纯文本），改视频**要重扣费**渲染。
+   *     ⇒ 便宜的决策前置、贵的执行后置，才是正确成本顺序。
+   *   · 先给一版稿子，用户看到实质内容才有耐心去调声音/形象/背景。
+   *
+   * ### 新顺序
+   *   ① topic    讲什么
+   *   ② style    怎么写（5 种写法 + 口吻）
+   *   ③ duration 做多长（决定字数，硬约束；含自定义秒数）
+   *   ④ specs    确认文案 ← **前移**（此屏主按钮改为「下一步」，不再扣费）
+   *   ⑤ figure   谁来讲（只放形象档 + 人物资产）
+   *   ⑥ scene    在哪讲（场景 3 来源 + 服装 3 来源）
+   *   ⑦ mood     什么调性（20 种风格）
+   *   ⑧ voice    什么声音（音色 + 11 语气 + 语速滑杆）
+   *   ⑨ ready    开拍确认 ← **新增付费闸**（只读汇总 + 唯一扣费入口）
+   *   ⑩ result   结果（含封面）
+   *
+   * ### ⛔ 为什么必须新增 `ready` 屏（不能只挪顺序）
+   * 旧实现里「开始生成」这个**扣费动作**长在 specs 屏上。顺序前移后如果不动它，
+   * 用户会在「还没选形象/场景/调性/声音」的时候就被扣费生成视频 —— 严重错误。
+   * ⇒ 扣费闸必须独立成一屏，且**恒在末位**（不受 voice/scene 条件隐藏影响）。
+   *
+   * ### ⛔ 保留与罗根的有意差异
+   * 我们保留**时长前置**（罗根没有时长选项，它是文案长度的派生结果）。
+   * 原因：带货/口播要投特定广告位时长，时长是硬约束，必须写稿前就定。
+   *
+   * ## 合并的判据（与"混装"的本质区别）
    * 同屏选项是否共同回答**同一个问句**？
    *   · ② 写法 + 口吻 → 是（这篇稿子以什么姿态写出来）
-   *   · ⑤ 场景 + 衣服 → 是（人到什么环境里、穿什么）
-   *   · ⑦ 音色 + 语气 + 语速 → 是（这句话怎么说出来）
+   *   · ⑥ 场景 + 衣服 → 是（人到什么环境里、穿什么）
+   *   · ⑧ 音色 + 语气 + 语速 → 是（这句话怎么说出来）
    * ⛔ 反例：把"声音"和"调性"合一起 → 一个听觉一个视觉 → 必须分开。
    *
    * ## 三个动态条件（条件屏不适用时**整屏消失**，不是灰掉）
@@ -838,9 +1036,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * 且 goNext 要能**跳过不适用屏**（见 nextFrom）。
    * ⛔ 不要改回写死数组——那会让条件屏变成死步。 */
   const BASE_ORDER: Screen[] = [
+    /* ⭐O326：specs 前移到 duration 之后（先给文案，再做视觉/声音选择）。
+     * ready 恒在末位 = 付费闸永远最后一步。 */
     'topic', 'style', 'duration',
+    'specs',
     'figure', 'scene', 'mood', 'voice',
-    'specs', 'result',
+    'ready', 'result',
   ]
   const isApplicable = (s: Screen): boolean => {
     /* ⛔⛔ 爆款复刻既有规范（O176g，用户本次再次强调）：
@@ -1082,7 +1283,26 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (Array.isArray(snap.visited)) {
           setVisited(snap.visited.filter((s): s is Screen => ORDER.includes(s) || TRANSIENT.includes(s)))
         }
-        const restored = TRANSIENT.includes(snap.screen) ? (snap.visited?.at(-1) ?? 'topic') : snap.screen
+        /* ⭐⭐O326：恢复时**必须校验屏号仍在新 ORDER 里**。
+         *
+         * ## 原实现的漏洞（顺序重构后被放大）
+         * 旧代码只判 `TRANSIENT.includes` —— 只要不是瞬时屏就直接 setScreen。
+         * 后果：屏号若已不在 BASE_ORDER（比如将来再调顺序、或旧的 specs 屏），
+         * `navIdx = -1` → 步数标签为空、两个箭头全禁用、没有高亮圆点，
+         * 用户落在一个"没有导航的孤岛屏"上（能操作但不知道自己在第几步）。
+         *
+         * ## 修法
+         *   ① 瞬时屏 → 回 visited 里最后一个**有效**屏
+         *   ② 非瞬时屏但不在 ORDER → 同样回退到 visited 里最后一个有效屏
+         *   ③ 全都没有 → 'topic'（从第一步开始，绝不落到死屏） */
+        const validVisited = Array.isArray(snap.visited)
+          ? snap.visited.filter((sc): sc is Screen => ORDER.includes(sc))
+          : []
+        const candidate = TRANSIENT.includes(snap.screen) || !ORDER.includes(snap.screen)
+          ? (validVisited.at(-1) ?? 'topic')
+          : snap.screen
+        /* 再校验一次适用性（例如 voice 屏在「人物自带声音」下不适用） */
+        const restored = isApplicable(candidate) ? candidate : (validVisited.at(-1) ?? 'topic')
         setScreen(restored)
         setProgressScreen(restored)
       } catch { /* ignore: 宿主未就绪/无快照 → 从第 1 步开始（预期路径） */ }
@@ -1127,9 +1347,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     return () => { window.clearInterval(iv) }
   }, [screen])
 
-  /* ══ 轮询（planning 读 copy_draft；generating 读 deliverable）══ */
+  /* ══ 轮询（planning 读 copy_draft；generating 读 deliverable；result/封面屏读 poster_sets）══
+   *
+   * 🔴O330（2026-12-08 审计发现真缺陷）：原来只轮询 planning/generating 两屏，
+   * 且**从不读 poster_sets** → `coverImages` 只在 dispatchCover 里被 `setCoverImages([])`
+   * 清空过、**从没被赋过值** → 点「做封面」后界面永远空白，等于这个功能不存在。
+   * 修法：把 result 屏（封面屏是它的 overlay）也纳入轮询，并补 poster_sets 解析
+   * （与 `ReplicationWizard.tsx:1506-1520` 同一口径，不另造一套）。 */
   useEffect(() => {
-    if ((screen !== 'planning' && screen !== 'generating') || sessionId === '') return
+    const pollsCover = screen === 'result' || coverScreenOpen
+    if ((screen !== 'planning' && screen !== 'generating' && !pollsCover) || sessionId === '') return
     let alive = true
     const tick = async (): Promise<void> => {
       try {
@@ -1151,6 +1378,26 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         /* 成片路径——**必须读**，否则结果页永远空（O175ci 教训） */
         const d = k('deliverable')
         if (typeof d === 'string' && d.trim() !== '') setDeliverable(d.trim())
+
+        /* ⭐O330：封面三组（poster_sets）。这是 `coverImages` 的**唯一生产者**
+         * —— 原实现缺这一段，导致封面屏永远空白（真缺陷）。
+         * 解析口径与 ReplicationWizard.tsx:1506-1520 完全一致：
+         * `[{title, cover, image}]`，只收 image 为非空字符串的项，
+         * 再用 /hl/local-media 转成可渲染 URL（裸本地路径在 <img> 里是问号）。 */
+        if (pollsCover) {
+          const ps = k('poster_sets')
+          if (Array.isArray(ps) && ps.length > 0) {
+            const urls = ps
+              .filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
+              .map(x => (typeof x.image === 'string' ? x.image.trim() : ''))
+              .filter(u => u !== '')
+              .map(u => (u.startsWith('http') ? u : `/hl/local-media?path=${encodeURIComponent(u)}`))
+            if (urls.length > 0) {
+              setCoverImages(prev => (prev.length === urls.length && prev.every((u, i) => u === urls[i]) ? prev : urls))
+              setCoverBusy(false)
+            }
+          }
+        }
 
         if (statusNow === 'blocked' && alive) {
           setBusy(false)
@@ -1181,13 +1428,24 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setDispatched('plan')
     goNext('planning')
 
-    const { name: durName, words } = resolveDuration(duration, customSeconds, speed)
-    const figName = FIGURES.find(f => f.id === figure)?.name ?? figure
-    const vcName = VOICES.find(v => v.id === voice)?.name ?? voice
-    /* ⭐O321：把第 ② 步的三项（写法/人设/仿写模式）与第 ⑤ 步的语气语速
-     * **逐条写死进任务文本**——这是「显式选项，不给模型猜」原则的落地。
-     * ⛔ 只写「用推荐型写」不够：必须把该写法的**结构骨架**原样给出，
-     *    否则 5 种写法会长得一模一样（模型会退回通用叙述）。 */
+    /* ⭐⭐⭐O326：稿子阶段**只用脚本级输入**（topic/style/persona/duration/reference）。
+     *
+     * ## 为什么必须拆掉 voice/tone/speed 依赖
+     * 顺序重构后，`specs`（出稿）跑在「谁来讲/在哪讲/什么调性/什么声音」**之前**
+     * —— 那时 voice/tone/speed 还是默认值，读进来只会把默认值写进任务文本，
+     * 等于骗模型「用户选了 AI 音色/自然/1.0×」，而用户根本没选过。
+     *
+     * ## tone/speed 的正确位置
+     * 它们是**表演指令**，属于「怎么念」→ 本来就应该在 `dispatchGenerate`
+     * （那时用户已选完）下发。罗根也是把情绪/语速放在配音页（文案之后）。
+     *
+     * ## 字数的处理
+     * 稿子阶段按 **1.0×** 算字数（还不知道用户会选什么语速）。
+     * `ready` 屏会在语速≠1.0 时显示「成片会比目标时长短/长约 N 秒」的诚实提示，
+     * 并给出「回上一步改语速或改字数」的路径——不是默默算错。 */
+    const durInfo = resolveDuration(duration, customSeconds, SPEED_DEFAULT)
+    const durName = durInfo.name
+    const words = durInfo.words
     const styleObj = WRITE_STYLES.find(x => x.id === writeStyle)
     const styleBlock = styleObj === undefined
       ? ''
@@ -1207,46 +1465,19 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           + '⛔ 不许照抄原文句子（那是抄袭），只借结构与逻辑。'
         : `⭐参考爆款：《${sourceTitle}》（用户指定**原创**，只借选题）\n`
           + '　⛔ 不要沿用原文结构，只把这个选题当锚点重新创作。'
-    const toneObj = TONES.find(t => t.id === tone)
-    /* ⭐O324：语速从 3 档改连续倍速后，任务文本必须给出**具体数值**，
-     * 并且把「字数已在时长基础上乘过倍速」这件事说清 ——
-     * 不然模型看到「45 秒 / 210–300 字」会以为要在 45 秒里念完 300 字原速。 */
-    const toneBlock = voice === 'none' || toneObj === undefined
-      ? ''
-      : `语气：**${toneObj.name}**（${toneObj.desc}；适合 ${toneObj.use}）\n`
-        + '　⛔ 语气要在**文案本身**体现：用词、标点（！/…）、断句长短都要贴合，'
-        + '不是只在末尾标注「语气：高兴」。'
-
-    /* ⭐O324/O325：稿子阶段就要按语速定节奏。
-     * ⚠️ 两种链路的落地方式不同，这里必须分清（否则模型以为都是 atempo）：
-     *   · TTS 音轨（AI 音色 / 我的音色）→ 合成层 atempo，物理精确
-     *   · 人物资产自带声音 → 模型生成时现场说 → 语速靠**表演指令**
-     *     （O325 用户纠正：「在提示词里去说，对吧？」——对） */
-    const charOwnsVoiceForPlan = figure === 'asset' && characterAsset !== null
-    const speedBlock = voice === 'none'
-      ? ''
-      : `语速：**${speed.toFixed(2)}×**（${speedLabel(speed)}·${speedHint(speed)}）\n`
-        + (charOwnsVoiceForPlan
-          ? '　本次用人物资产自带声音 → 语速靠生成时的**表演指令**落实（见生成任务第 8 条）。\n'
-          : `　合成时会按 ${speed.toFixed(2)}× 对 TTS 音轨做 ffmpeg atempo 物理变速。\n`)
-        + '　⇒ 你写稿时必须按这个倍速算节奏：'
-        + (speed > 1.05
-          ? '句子要更短更碎（长句在快语速下会赶不上，听起来像念稿）。'
-          : speed < 0.95
-            ? '句子可以稍长，句间留出停顿（慢语速下短句会显得拖）。'
-            : '按正常口语节奏，句间自然停顿。')
+    /* ⭐O326：tone/speed 已从稿子阶段**移除** —— 它们属于「怎么念」，
+     * 在 dispatchGenerate（用户已选完声音后）下发。这里保留变量名注释便于检索：
+     * 作者曾在此处拼 toneBlock / speedBlock，顺序重构后不再需要。 */
 
     const text = [
       '【模板创作任务】口播视频 · 生成口播稿',
       '（执行前先读章程 skill：`heightlab-agent-koubo`。读不到就如实说明，不要凭猜测执行）',
       '',
       `讲什么：${topic.trim() !== '' ? topic.trim() : '（未填，请按产品/主题推断）'}`,
-      `出镜：**${figName}**｜声音：**${vcName}**｜总时长：**${durName}**`,
+      `总时长：**${durName}**`,
       styleBlock,
       personaBlock,
       remixBlock,
-      toneBlock,
-      speedBlock,
       '',
       '执行要求（这一步**只出口播稿，禁止生成任何画面/视频，禁止扣费调用**）：',
       /* 口播专有硬约束 A：字数按时长换算 */
@@ -1555,33 +1786,140 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* ════════ 三、各屏 ════════ */
 
-  /* ── 第 1 步：讲什么 ── */
+  /* ── 第 1 步：讲什么 ──
+   * ⭐⭐⭐O327：顶部两档切换「按热点 / 自己写」（用户令）。
+   * ⛔ 「自己写」= 原行为，一个字符都没改（textarea + 从爆款里挑一个 全保留）。 */
   if (screen === 'topic') {
     return shell(<>
       <div className={css.wizTitle}>这条口播讲什么？</div>
-      <div className={css.wizSub}>写清主题或观点就够。我会据此写一版像人说话的口播稿，你可以再改。</div>
-      <div style={BOX}>
-        <textarea
-          rows={5}
-          value={topic}
-          placeholder={'例：\n这个榨汁杯我用了三个月，最想说的是它真的不用拆洗'}
-          onChange={e => setTopic(e.target.value)}
-          style={{ ...INP, resize: 'vertical', lineHeight: 1.6 }}
-        />
+
+      {/* 两档切换：与「仿写/原创」同一套胶囊控件（wizSegCtrl + wizSeg） */}
+      <div className={css.wizSegCtrl}>
+        <button type="button" className={`${css.wizSeg} ${trendMode === 'hot' ? css.wizSegOn : ''}`}
+          onClick={() => { setTrendMode('hot') }}>按热点</button>
+        <button type="button" className={`${css.wizSeg} ${trendMode === 'off' ? css.wizSegOn : ''}`}
+          onClick={() => { setTrendMode('off') }}>自己写</button>
       </div>
-      {/* ⭐O321：爆款入口（可选，不占屏）。
-       * ⛔ 形态是**一行文字链接**，不是一步、不是一个按钮——低频可选入口不该占屏位。
-       * 点击行为见下方 onPickReference（当前先做「粘贴爆款文案」，
-       * 平台检索通道的实测定论见计划文档 §7.1）。 */}
-      <div style={{ marginTop: 4 }}>
-        <button
-          type="button"
-          className={css.wizDemoLink}
-          onClick={() => { setRefPickerOpen(true) }}
-        >
-          没思路？从爆款里挑一个 →
-        </button>
-      </div>
+
+      {trendMode === 'hot' ? (
+        <>
+          <div className={css.wizSub}>
+            给我一个行业或品类，我去取抖音热搜话题和相关爆款视频，你挑一个再改写成自己的。
+          </div>
+          <div style={BOX}>
+            <input
+              type="text"
+              value={trendKeyword}
+              placeholder="例：全屋定制 / 母婴 / 健身"
+              onChange={e => setTrendKeyword(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !trendLoading) { void fetchHot() } }}
+              style={INP}
+            />
+          </div>
+          <div className={css.wizActions}>
+            {primaryBtn(trendLoading ? '正在取热榜…' : '找热点', trendLoading, () => { void fetchHot() })}
+          </div>
+
+          {/* 层 A：抖音热搜话题（真实数据，公开不计费） */}
+          {hotTopics.length > 0 ? (
+            <>
+              <div className={css.wizFieldLabel}>抖音热搜话题（点一个就用它当选题）</div>
+              <div className={css.wizChoices}>
+                {hotTopics.map(t => (
+                  <button key={`${String(t.rank)}-${t.word}`} type="button"
+                    className={`${css.wizChoice} ${topic === t.word ? css.wizChoiceOn : ''}`}
+                    onClick={() => setTopic(t.word)}>
+                    <div className={css.wizChoiceTitle}>#{t.word}</div>
+                    <div className={css.wizChoiceDesc}>
+                      {t.rank !== null ? `第 ${String(t.rank)} 名` : ''}
+                      {t.hotValue !== null ? ` · 热度 ${(t.hotValue / 10000).toFixed(1)}w` : ''}
+                      {/* ⛔ contentCount 实测 DTK 常返回 null（"0.0w 内容"是假信息），
+                          有值才显示，没有就不显示——不编造数字。 */}
+                      {t.contentCount !== null && t.contentCount > 0
+                        ? ` · ${(t.contentCount / 10000).toFixed(1)}w 内容`
+                        : ''}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+          {trendTopicErr !== '' ? (
+            <div className={css.wizSub} style={{ color: '#b45309' }}>{trendTopicErr}</div>
+          ) : null}
+
+          {/* 层 B：对标账号池里的相关爆款（带真实点赞/播放） */}
+          {hotVideos.length > 0 ? (
+            <>
+              <div className={css.wizFieldLabel}>对标爆款（按互动加权排序，点一个参考它的结构）</div>
+              <div className={css.wizChoices}>
+                {hotVideos.map(v => (
+                  <button key={v.id} type="button"
+                    className={`${css.wizChoice} ${sourceTitle === v.title ? css.wizChoiceOn : ''}`}
+                    onClick={() => {
+                      setSourceTitle(v.title)
+                      setCopyMode('remix')
+                      if (topic.trim() === '') setTopic(v.title.slice(0, 40))
+                    }}>
+                    <div className={css.wizChoiceTitle}>{v.title.slice(0, 40)}</div>
+                    <div className={css.wizChoiceDesc}>
+                      {v.plays !== null ? `${String(v.plays)} 播放 · ` : ''}
+                      {v.diggs !== null ? `${String(v.diggs)} 赞` : '赞 —'}
+                      {v.comments !== null ? ` · ${String(v.comments)} 评` : ''}
+                      {v.collects !== null ? ` · ${String(v.collects)} 藏` : ''}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+          {trendVideoErr !== '' ? (
+            <div className={css.wizSub} style={{ color: '#b45309' }}>{trendVideoErr}</div>
+          ) : null}
+          {/* ⛔ 能力边界如实说明（不能让用户以为这是全抖音数据） */}
+          {trendFetched ? (
+            <div className={css.wizSub} style={{ fontSize: 12 }}>
+              说明：热搜话题是全站实时数据；下面的爆款视频来自<strong>我们监控的对标账号池</strong>，
+              不是全抖音检索（抖音不开放按话题取作品的接口）。
+            </div>
+          ) : null}
+
+          {/* 选中后确认选题（可编辑，避免用户被"锁死"在候选里） */}
+          {topic.trim() !== '' ? (
+            <>
+              <div className={css.wizFieldLabel}>这次的选题（可改）</div>
+              <div style={BOX}>
+                <input type="text" value={topic} onChange={e => setTopic(e.target.value)} style={INP} />
+              </div>
+            </>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <div className={css.wizSub}>写清主题或观点就够。我会据此写一版像人说话的口播稿，你可以再改。</div>
+          <div style={BOX}>
+            <textarea
+              rows={5}
+              value={topic}
+              placeholder={'例：\n这个榨汁杯我用了三个月，最想说的是它真的不用拆洗'}
+              onChange={e => setTopic(e.target.value)}
+              style={{ ...INP, resize: 'vertical', lineHeight: 1.6 }}
+            />
+          </div>
+          {/* ⭐O321：爆款入口（可选，不占屏）。
+           * ⛔ 形态是**一行文字链接**，不是一步、不是一个按钮——低频可选入口不该占屏位。 */}
+          <div style={{ marginTop: 4 }}>
+            <button
+              type="button"
+              className={css.wizDemoLink}
+              onClick={() => { setRefPickerOpen(true) }}
+            >
+              没思路？从爆款里挑一个 →
+            </button>
+          </div>
+        </>
+      )}
+
       <div className={css.wizActions}>
         {primaryBtn('下一步', topic.trim() === '', () => goNext(nextFrom('topic')))}
       </div>
@@ -1714,7 +2052,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       )}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('duration')))}
-        {primaryBtn('下一步', customBad, () => goNext(nextFrom('duration')))}
+        {/* ⭐O326：时长是脚本级输入，所以「出稿」动作落在这一屏的末步上。
+            这是**免费**动作（只出文本、不生成画面）——付费闸在末位的 ready 屏。 */}
+        {primaryBtn('生成口播稿', customBad, () => { void dispatchPlan() })}
       </div>
     </>)
   }
@@ -2069,13 +2409,105 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('voice')))}
-        {primaryBtn('生成口播稿', voice === 'asset' && voiceAsset === null, () => { void dispatchPlan() })}
+        {primaryBtn('下一步', voice === 'asset' && voiceAsset === null, () => goNext(nextFrom('voice')))}
       </div>
       {figure === 'none' && voice === 'none' ? (
         <div className={css.wizSub} style={{ color: '#b45309' }}>
           没有人物也没有配音，这条视频只能靠字幕传达信息。建议至少选一个。
         </div>
       ) : null}
+    </>)
+  }
+
+  /* ── 第 ⑨ 步 ⭐⭐O326 新增：开拍确认（付费闸）──
+   *
+   * ## 为什么这一屏必须存在
+   * 顺序重构后「确认文案」前移了，而**扣费动作**不能跟着前移。
+   * 旧实现把「开始生成」长在文案屏上；如果只挪顺序不改按钮，
+   * 用户会在还没选形象/场景/调性/声音时就被扣费生成视频。
+   * ⇒ 扣费闸独立成一屏，**恒在末位**（不受 voice/scene 条件隐藏影响）。
+   *
+   * ## 这一屏只做三件事
+   *   ① 只读汇总：让用户在扣费前一眼看清「我到底要做什么」
+   *   ② 诚实预警：语速≠1.0 时成片时长会与目标偏离，提前说清
+   *   ③ 唯一扣费入口：「开始生成视频」
+   * ⛔ 本屏不放任何可编辑控件——要改就回上一步（避免"在这里改一半"的混乱）。 */
+  if (screen === 'ready') {
+    const durReady = resolveDuration(duration, customSeconds, speed)
+    const figReady = FIGURES.find(f => f.id === figure)?.name ?? ''
+    const vcReady = VOICES.find(v => v.id === voice)?.name ?? ''
+    const moodReady = MOODS.find(m => m.id === mood)?.name ?? ''
+    const toneReady = TONES.find(t => t.id === tone)?.name ?? ''
+    const styleReady = WRITE_STYLES.find(x => x.id === writeStyle)?.name ?? ''
+    const charsReady = copyDraft.replace(/[\s\p{P}]/gu, '').length
+    /* 语速≠1.0 时目标时长会偏移：稿子是按 1.0× 的字数写的，
+     * 实际念出来的时长 ≈ 目标时长 / 语速。必须提前说，不能等成片才发现。 */
+    const speedDrift = Math.abs(speed - 1) > 0.02
+    const targetSec = duration === CUSTOM_DURATION_ID
+      ? Number(customSeconds.trim())
+      : Number(duration)
+    const realSec = Number.isFinite(targetSec) && targetSec > 0 ? targetSec / speed : 0
+    return shell(<>
+      <div className={css.wizTitle}>确认无误，开始生成？</div>
+      <div className={css.wizSub}>这一步会真正生成视频并扣费。请先核对下面全部参数。</div>
+
+      <div className={css.wizFieldLabel}>这次要做的</div>
+      <div className={css.wizSummary}>
+        <div>脚本：{styleReady}写法{persona.trim() !== '' ? ` · 人设「${persona.trim().slice(0, 20)}」` : ''}</div>
+        <div>时长：{durReady.name} · 稿子 {String(charsReady)} 字（建议 {durReady.words} 字）</div>
+        <div>出镜：{figReady}{figure === 'asset' && characterAsset !== null ? `（${characterAsset.name}）` : ''}</div>
+        {figure !== 'none' ? (
+          <div>
+            场景：{bgMode === 'upload' ? (bgUploadName !== '' ? `上传「${bgUploadName}」` : '未上传')
+              : bgMode === 'custom' ? (bgCustom.trim() !== '' ? bgCustom.trim() : '未填')
+                : (BG_PRESETS.find(b => b.id === bgPreset)?.name ?? '')}
+            ｜服装：{clothingMode === 'upload' ? (clothingUploadName !== '' ? `上传「${clothingUploadName}」` : '未上传')
+              : clothing.trim() !== '' ? clothing : '由AI按调性配'}
+          </div>
+        ) : null}
+        <div>调性：{moodReady}</div>
+        <div>声音：{vcReady}{voice !== 'none' ? ` · 语气${toneReady} · 语速 ${speed.toFixed(2)}×` : ''}</div>
+      </div>
+
+      {speedDrift && realSec > 0 ? (
+        <div className={css.wizSub} style={{ color: '#b45309' }}>
+          语速 {speed.toFixed(2)}× 会让实际时长约 {realSec.toFixed(0)} 秒
+          （目标是 {String(targetSec)} 秒，{speed > 1 ? '会偏短' : '会偏长'}）。
+          要让长度贴合目标，可以回上一步调语速，或回去改稿子字数。
+        </div>
+      ) : null}
+      {charsReady > 0 && (() => {
+        const hi = Number(durReady.words.split(/[–-]/)[1] ?? '0')
+        return hi > 0 && charsReady > hi * 1.15
+      })() ? (
+          <div className={css.wizSub} style={{ color: '#b45309' }}>
+            稿子明显超过目标字数，念不完会被截断。建议回上一步压一压。
+          </div>
+        ) : null}
+
+      {/* 🔴O326 防误触（真机验证时发现）：这一屏是**唯一扣费入口**，
+          但"下一步/开始生成"位置与前面所有屏一致 → 用户连续点下一步会直接花钱。
+          真机实测：一路点下去真的派发了生成任务（tasks 1→2）。
+          ⇒ 必须加一道显式确认。⛔ 这不是"多一个选项"，
+            而是**付费闸的最低要求**（与「失败必须显性」同一个精神：花钱必须显性）。 */}
+      <label className={css.wizSub} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}>
+        <input
+          type="checkbox"
+          checked={readyConfirmed}
+          onChange={e => setReadyConfirmed(e.target.checked)}
+          style={{ marginTop: 3, flex: '0 0 auto' }}
+        />
+        <span>我已核对以上参数，确认开始生成（会扣费）</span>
+      </label>
+
+      <div className={css.wizActions}>
+        {ghostBtn('回去改', () => goLook(prevFrom('ready')))}
+        {primaryBtn(
+          busy ? '提交中…' : '开始生成视频',
+          busy || !readyConfirmed,
+          () => { setReadyConfirmed(false); void dispatchGenerate() },
+        )}
+      </div>
     </>)
   }
 
@@ -2095,7 +2527,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         </div>
       ) : null}
       <div className={css.wizActions}>
-        {ghostBtn('回去改参数', () => goLook(prevFrom('specs')))}
+        {/* ⭐O326：出稿由 duration 屏触发 → 回退锚点必须是 duration（不是 specs） */}
+        {ghostBtn('回去改参数', () => goLook(prevFrom('duration')))}
         {stalled !== null ? primaryBtn('重新生成', false, () => { void dispatchPlan() }) : null}
       </div>
     </>)
@@ -2135,7 +2568,13 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizActions}>
         {ghostBtn('重新生成', () => { void dispatchPlan() })}
         {ghostBtn('上一步', () => goLook(prevFrom('specs')))}
-        {primaryBtn(busy ? '提交中…' : '开始生成', !canGenerate, () => { void dispatchGenerate() })}
+        {/* 🔴O326 关键改动：本屏主按钮从「开始生成」改为「下一步」。
+         *
+         * ## 为什么必须改（否则会严重扣费错位）
+         * 顺序重构后本屏跑在「谁来讲/在哪讲/什么调性/什么声音」**之前**。
+         * 若仍在这里扣费生成视频 → 用户还没选形象/场景/调性/声音就被扣费。
+         * ⇒ 扣费动作移到末位 `ready` 屏，本屏只负责「稿子定稿」。 */}
+        {primaryBtn('下一步', !canGenerate, () => goNext(nextFrom('specs')))}
       </div>
 
       {/* ⭐⭐O321 新增（第 ⑥ 步）：AI 合规审查（罗根 S5「AI 法务审查」）。
@@ -2206,7 +2645,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         </div>
       ) : null}
       <div className={css.wizActions}>
-        {ghostBtn('回去改参数', () => goLook('specs'))}
+        {ghostBtn('回去改参数', () => goLook('ready'))}
         {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate() }) : null}
       </div>
     </>)
@@ -2219,7 +2658,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizTitle}>这一步没完成</div>
       <div className={css.wizSub}>{note}</div>
       <div className={css.wizActions}>
-        {ghostBtn('回去改参数', () => goLook('specs'))}
+        {ghostBtn('回去改参数', () => goLook('ready'))}
         {primaryBtn('重试', false, () => { void dispatchGenerate() })}
       </div>
     </>)
@@ -2304,7 +2743,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
 
     <div className={css.wizActions}>
-      {hasVideo ? ghostBtn('再做一条', () => goLook('topic')) : ghostBtn('回去改参数', () => goLook('specs'))}
+      {hasVideo ? ghostBtn('再做一条', () => goLook('topic')) : ghostBtn('回去改参数', () => goLook('ready'))}
       {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
     </div>
   </>)
