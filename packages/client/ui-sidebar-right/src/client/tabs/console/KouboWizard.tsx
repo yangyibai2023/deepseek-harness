@@ -453,6 +453,41 @@ const CLOTHING_PRESETS = [
   { id: 'sport',   name: '运动装' },
 ] as const
 
+/* ⭐⭐⭐O328（2026-12-08 用户点破）：封面风格库——**风格只是 prompt，做多少种都行**。
+ *
+ * ## 用户原话
+ * 「它那个 13 种风格库，我们其实可以直接调用我们的图像模型，给它提示图像生成嘛，
+ *  我们做多少种不行啊？因为它那个好像是不烧算力的，而我们这个是可以烧算力。」
+ *
+ * ## 与罗根的本质差异（和调性 20 种同一个逻辑）
+ * 罗根 13 种是**预做素材**（选一个套上去，不烧算力，所以停在 13）；
+ * 我们是 **gpt-image-2 真生图**（每种风格 = 一条 prompt 定义，零资产成本），
+ * ⇒ 数量没有上限，后续加风格 = 往这个数组加一条。
+ *
+ * ## ⛔ 成本纪律（不能不给用户看就一把烧 13 张）
+ * 每种风格 × 每张候选都是**真实生图扣费**。所以交互是：
+ *   用户先选 **1 个风格** → 生成该风格的 **3 张候选**（版式有差异）→
+ *   不满意再换风格重出。绝不做「一键出 6 风格 × 3 张 = 18 张」。
+ *
+ * ## 与 coverGeneration 工具的关系
+ * 口播封面的派发是**任务文本**（模型读章程后自行调工具/画图），
+ * 风格在这里写成**画面描述片段**拼进任务文本——与调性 `MOODS.prompt` 同构。 */
+const COVER_STYLES = [
+  { id: 'clean-pop', name: '热门干净', desc: '抖音最常见：浅底净色，人物居中，标题压条',
+    prompt: '浅色净背景或柔和单色渐变（米白/浅灰/淡奶油），人物抠像居中略偏下，标题用超粗黑体分上下两条压边（上小下大），整体干净利落，无杂物' },
+  { id: 'bold-impact', name: '大字冲击', desc: '高对比大字占画面三分之一，撞色色块',
+    prompt: '高对比撞色设计：标题超大黑体占画面约三分之一（可竖排），底衬实色色块（亮黄/正红/宝蓝任选一），人物抠像偏侧与文字错位叠压，视觉冲击强' },
+  { id: 'magazine', name: '杂志排版', desc: '杂志封面感：衬线细字+网格线+小编号',
+    prompt: '杂志封面排版：细衬线中文标题+英文小注，浅色底带细网格线与小编号点缀，人物抠像偏右占约二分之一，整体高级安静，留白充分' },
+  { id: 'warm-life', name: '暖调生活', desc: '暖色调生活感，亲和不做作',
+    prompt: '暖色调（奶油黄/浅橘/暖木色），背景带轻度生活氛围（虚化的居家/门店元素），人物抠像自然融入，标题手写感或圆体，亲和不做作' },
+  { id: 'dark-pro', name: '暗色高级', desc: '深色背景打光，人物突出，标题醒目',
+    prompt: '深色高级背景（炭黑/深蓝渐变），人物抠像带轮廓光突出，标题亮白或浅金色粗体，局部细线装饰，质感专业不花哨' },
+  { id: 'minimal', name: '极简留白', desc: '大留白细字，一个焦点',
+    prompt: '极简设计：大面积留白（纯色或极淡渐变），人物抠像为唯一焦点偏下方，标题细黑体置顶居中或左对齐，无任何装饰元素' },
+] as const
+type CoverStyleId = (typeof COVER_STYLES)[number]['id']
+
 /* ⭐⭐O321 第 ⑥ 步：合规审查规则表。
  *
  * ## 覆盖范围（对齐罗根 S5「AI 法务审查」的点名行业）
@@ -591,6 +626,8 @@ interface KouboSnapshot {
   deliverable: string | null
   failureNote: string
   visited: Screen[]
+  /** ⭐O328：用户选中的封面风格（可选——旧快照无此字段时回落默认档）。 */
+  coverStyle?: CoverStyleId
 }
 
 /* ════════ 二、组件 ════════ */
@@ -662,6 +699,15 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setCoverBusy(true)
     setCoverImages([])
     const titleHint = copyDraft.trim().split('\n')[0]?.slice(0, 30) ?? ''
+    /* ⭐O328：把用户选中的风格**逐字**写进任务文本——与调性 MOODS.prompt 同构
+     * （只写「用 XX 风格」模型会自由发挥，必须给画面描述片段）。 */
+    const styleObj = COVER_STYLES.find(x => x.id === coverStyle)
+    const styleBlock = styleObj === undefined
+      ? ''
+      : `⭐**封面风格：${styleObj.name}**（用户已选定，⛔ 不要换成别的风格）：\n`
+        + `　画面描述（逐字遵守）：${styleObj.prompt}\n`
+        + '　3 张候选都在这个风格内做**版式变化**（标题位置/人物朝向/底色微调），'
+        + '⛔ 不要一张一个风格。'
     const text = [
       '【模板创作任务】口播视频 · 生成封面',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
@@ -670,14 +716,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       titleHint !== '' ? `内容首句：${titleHint}` : '',
       copyDraft.trim() !== '' ? `【完整口播稿】\n${copyDraft.trim()}` : '',
       '',
+      styleBlock,
       '执行要求：',
       '1. ⛔ **不是从视频里截一帧**。要做的是：人物抠像 + 大字标题 + 排版 + 背景。',
       '2. 标题要短（6–12 字）、有信息量，能让人一眼知道这条讲什么。',
       '3. ⛔ **文字必须画进图里**（禁出无字底图）——底图会被发布端当成失败封面。',
       '4. 人物形象与视频里保持同一个人（脸型/发型/服装一致）。',
-      /* ⭐O330：罗根给 13 种风格挑一个；我们至少给 **3 组不同排版/配色** 让用户挑。 */
-      '5. ⭐**产出 3 组候选**，三组的**版式与配色必须有明显差异**（不要只换标题文字）：'
-        + '例如 ①人物居中+上下压条 ②人物偏侧+竖排大字 ③人物抠像+纯色/渐变底。',
+      /* ⭐O330：罗根给 13 种风格挑一个；我们在**用户选定的风格内**给 3 组版式候选。 */
+      '5. ⭐**产出 3 组候选**，三组在选定风格内做版式差异（不要只换标题文字）。',
       '6. 生成后调 `workflow_stage(template=口播视频, stage=交付, status=update, '
         + 'poster_sets="<JSON: [{title, cover, image}, {…}, {…}]>")` 回传'
         + '（**必须 3 条，image 是图片绝对路径**），右侧靠它渲染三选一。',
@@ -939,6 +985,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [coverScreenOpen, setCoverScreenOpen] = useState(false)
   const [coverBusy, setCoverBusy] = useState(false)
   const [coverImages, setCoverImages] = useState<string[]>([])
+  /* ⭐O328：用户选中的封面风格（默认第一档「热门干净」= 抖音最常见形态）。 */
+  const [coverStyle, setCoverStyle] = useState<CoverStyleId>('clean-pop')
   const [copyDraft, setCopyDraft] = useState('')
   const [deliverable, setDeliverable] = useState<string | null>(null)
   const [failureNote, setFailureNote] = useState('')
@@ -1277,6 +1325,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (BG_PRESETS.some(x => x.id === snap.bgPreset)) setBgPreset(snap.bgPreset as BgPresetId)
         if (typeof snap.bgCustom === 'string') setBgCustom(snap.bgCustom)
         if (typeof snap.clothing === 'string') setClothing(snap.clothing)
+        /* ⭐O328：封面风格恢复（不在 COVER_STYLES 里的值忽略，回落默认档） */
+        if (COVER_STYLES.some(x => x.id === snap.coverStyle)) setCoverStyle(snap.coverStyle as CoverStyleId)
         if (typeof snap.copyDraft === 'string') setCopyDraft(snap.copyDraft)
         if (typeof snap.deliverable === 'string') setDeliverable(snap.deliverable)
         if (typeof snap.failureNote === 'string') setFailureNote(snap.failureNote)
@@ -1320,6 +1370,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       /* ⭐O321 新增（第 ②/④/⑤/③ 步） */
       writeStyle, persona, sourceTitle, copyMode, mood, tone, speed, bgMode, bgPreset, bgCustom, clothing,
       bgUploadedPath, bgUploadName, clothingMode, clothingUploadedPath, clothingUploadName,
+      /* ⭐O328：封面风格随快照走（换会话回来不丢选择） */
+      coverStyle,
     } satisfies KouboSnapshot,
   }
   useWizardSnapshot(sessionId, snapshot,
@@ -2680,15 +2732,34 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* 封面屏（独立一屏；只有点了「做封面」才进） */
   if (coverScreenOpen) {
+    const styleCur = COVER_STYLES.find(x => x.id === coverStyle)
     return shell(<>
       <div className={css.wizTitle}>封面</div>
       <div className={css.wizSub}>
         {coverBusy
           ? '正在按你的视频内容生成封面…'
           : coverImages.length === 0
-            ? '还没生成封面。点下面按钮，会从视频里提炼标题并做一张封面（不是截帧）。'
-            : '选一张满意的，或重新生成。'}
+            ? '先选一个封面风格，再点生成——会出这个风格的 3 张候选（不是截帧）。'
+            : '选一张满意的；想换风格就先点别的风格再重新生成。'}
       </div>
+
+      {/* ⭐⭐O328：风格选择（与向导其它屏同一套 wizChoices 卡片，UI 不另起炉灶）。
+       * 换风格 = 换一条生图 prompt，再点生成即按新风格出 3 张。 */}
+      <div className={css.wizFieldLabel}>封面风格（{String(COVER_STYLES.length)} 选 1，换风格再重新生成即可）</div>
+      <div className={css.wizChoices}>
+        {COVER_STYLES.map(s => (
+          <button key={s.id} type="button"
+            className={`${css.wizChoice} ${coverStyle === s.id ? css.wizChoiceOn : ''}`}
+            onClick={() => { setCoverStyle(s.id) }}>
+            <div className={css.wizChoiceTitle}>{s.name}</div>
+            <div className={css.wizChoiceDesc}>{s.desc}</div>
+          </button>
+        ))}
+      </div>
+      {styleCur !== undefined && !coverBusy && coverImages.length === 0 ? (
+        <div className={css.wizSub}>将按「{styleCur.name}」出 3 张候选。</div>
+      ) : null}
+
       {coverImages.length > 0 ? (
         <div className={css.wizCoverGrid}>
           {coverImages.map((src, i) => (
@@ -2701,7 +2772,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizActions}>
         {ghostBtn('返回结果', () => { setCoverScreenOpen(false) })}
         {primaryBtn(
-          coverBusy ? '生成中…' : (coverImages.length > 0 ? '重新生成' : '生成封面'),
+          coverBusy ? '生成中…' : (coverImages.length > 0 ? `按「${styleCur?.name ?? ''}」重新生成` : `按「${styleCur?.name ?? ''}」生成 3 张`),
           coverBusy,
           () => { void dispatchCover() },
         )}
