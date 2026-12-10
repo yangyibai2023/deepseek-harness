@@ -489,6 +489,49 @@ interface CharacterItem {
   audio_url?: string | null
   frame_urls?: string[] | null
   photo_urls?: string[] | null
+  /* ⭐⭐⭐O360（2026-12-11 用户）：「我上传资产时，三视图在 UI 上也要有展示……
+   *   它不只是内部生成，而是用户也能看到三视图，就像 libtv 那样」
+   *
+   * 四个状态都要在 UI 上**看得见**（⛔ 不许静默）：
+   *   pending    未生成（老人物默认）→ 按钮「生成三视图」
+   *   generating 生成中 → 骨架 + 「生成中…」（禁用按钮）
+   *   ready      已生成 → **直接显示三视图缩略图** + 点击放大三格 + 「重新生成」
+   *   failed     失败 → ❌ + 人话原因 + 「重试」
+   *
+   * ## 为什么必须"直接显示"而不是藏在详情里
+   * 用户原话「就像 libtv 那样」——LibTV 的人物库里三视图是**卡片主视觉**。
+   * 藏起来等于没做（用户不会去点）。 */
+  turnaround_status?: 'pending' | 'generating' | 'ready' | 'failed' | null
+  turnaround_url?: string | null
+  turnaround_error?: string | null
+}
+
+/** 三视图的四种状态 → 一句话人话（单一实现，列表卡与放大层共用）。 */
+function turnaroundLabel(status: CharacterItem['turnaround_status']): string {
+  switch (status) {
+    case 'ready': return '三视图已就绪'
+    case 'generating': return '三视图生成中…'
+    case 'failed': return '三视图没生成出来'
+    default: return '还没有三视图'
+  }
+}
+
+/** 从接口回包合并三视图字段到列表项。
+ *  ⚠️ 必须逐字段判 undefined 再写：本项目开着 `exactOptionalPropertyTypes`，
+ *  直接 `{...it, ...data}` 会把 `undefined` 塞进可选属性 → tsc 报 TS2345。 */
+function mergeTurnaround(
+  it: CharacterItem,
+  data: {
+    turnaround_status?: CharacterItem['turnaround_status']
+    turnaround_url?: string | null
+    turnaround_error?: string | null
+  },
+): CharacterItem {
+  const next: CharacterItem = { ...it }
+  if (data.turnaround_status !== undefined) next.turnaround_status = data.turnaround_status
+  if (data.turnaround_url !== undefined) next.turnaround_url = data.turnaround_url
+  if (data.turnaround_error !== undefined) next.turnaround_error = data.turnaround_error
+  return next
 }
 
 function CharactersManager({ onBack }: { onBack: () => void }) {
@@ -561,6 +604,79 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
     return true
   }
 
+  /* ⭐⭐⭐O360：三视图生成 / 轮询 / 放大。
+   *
+   * ## 为什么生成要单独一个函数（而不是在 upload 里一把做完）
+   * 创建人物时后端**已经**自动生成了一版；这里的按钮是给两种情况用：
+   *   ① 老人物（三视图上线前创建的）—— 默认 pending，需要补一次
+   *   ② 用户不满意 —— 显式「重新生成」（force）
+   * ⇒ 「创建即生成」与「手动补/重出」共用同一个后端端点，只是 force 不同。
+   *
+   * ## 轮询（⛔ 不许无限轮）
+   * `generating` 状态下每 2.5s 拉一次，最多 40 次（≈100s，覆盖上游 20-60s）。
+   * 超时后**如实**提示"还没好，稍后刷新看看"，不假装成功。 */
+  const [turnaroundBusy, setTurnaroundBusy] = useState<string | null>(null)
+  const [zoomed, setZoomed] = useState<{ url: string; name: string } | null>(null)
+
+  const pollTurnaround = useCallback(async (reference: string): Promise<void> => {
+    for (let i = 0; i < 40; i += 1) {
+      await new Promise<void>((resolve) => { window.setTimeout(resolve, 2500) })
+      try {
+        const res = await fetch(`/hl/characters/${encodeURIComponent(reference)}/turnaround`)
+        if (!res.ok) continue
+        const data = (await res.json().catch(() => ({}))) as {
+          turnaround_status?: CharacterItem['turnaround_status']
+          turnaround_url?: string | null
+          turnaround_error?: string | null
+        }
+        setItems(prev => prev.map(it => it.character_reference === reference
+          ? mergeTurnaround(it, data)
+          : it))
+        if (data.turnaround_status !== 'generating') return
+      } catch { /* 单拍失败继续下一拍 */ }
+    }
+    setNotice('三视图还在生成，稍后刷新看看。')
+  }, [])
+
+  const makeTurnaround = useCallback(async (reference: string, force: boolean): Promise<void> => {
+    setTurnaroundBusy(reference)
+    setNotice(null)
+    /* 乐观置为生成中，让卡片立即显示状态（避免用户以为没点上）。 */
+    setItems(prev => prev.map(it => it.character_reference === reference
+      ? { ...it, turnaround_status: 'generating', turnaround_error: null }
+      : it))
+    try {
+      const res = await fetch(`/hl/characters/${encodeURIComponent(reference)}/turnaround`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(force ? { force: true } : {}),
+      })
+      /* 409 = 正在生成 / 已有三视图：都不是错误，照常去轮询即可。 */
+      if (res.status === 409) { await pollTurnaround(reference); return }
+      if (!res.ok) {
+        const msg = await errorText(res)
+        setNotice(msg)
+        setItems(prev => prev.map(it => it.character_reference === reference
+          ? { ...it, turnaround_status: 'failed', turnaround_error: msg }
+          : it))
+        return
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        turnaround_status?: CharacterItem['turnaround_status']
+        turnaround_url?: string | null
+        turnaround_error?: string | null
+      }
+      setItems(prev => prev.map(it => it.character_reference === reference
+        ? mergeTurnaround(it, data)
+        : it))
+      if (data.turnaround_status === 'generating') await pollTurnaround(reference)
+    } catch {
+      setNotice('网络异常，三视图没生成成功。')
+    } finally {
+      setTurnaroundBusy(null)
+    }
+  }, [pollTurnaround])
+
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -570,6 +686,8 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
       <p style={hintText}>
         上传一段 2~15 秒、正脸看镜头、自然说话的短视频——形象与声音会一起取到，
         做视频时可整套复用；也可以只借用它的形象，另配单独的声音资产。
+        保存时会自动生成人物三视图（正面 / 3-4 侧 / 侧面），
+        之后换角度、换场景、换服装都靠它锁住同一张脸。
       </p>
       <div style={rowStyle}>
         <input
@@ -600,25 +718,90 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
       </div>
       {notice !== null && <p style={hintText}>{notice}</p>}
       <div style={listStyle}>
-        {items.map(item => {
+        {items.map((item) => {
           const poster = (item.frame_urls ?? [])[0]
+          const ta = item.turnaround_status ?? 'pending'
+          const taUrl = typeof item.turnaround_url === 'string' && item.turnaround_url !== ''
+            ? item.turnaround_url
+            : null
+          const taWorking = ta === 'generating' || turnaroundBusy === item.character_reference
           return (
             <div key={item.character_reference} style={rowStyle}>
-              {typeof poster === 'string' && poster !== '' && (
+              {/* ⭐O360：三视图缩略图是**卡片主视觉**（用户「就像 libtv 那样」）。
+                  有图就显示图（点开看三格）；没图退回抽帧；都没图则留一个明确占位。 */}
+              {taUrl !== null ? (
+                <button
+                  type="button"
+                  title="查看三视图（正面 / 3-4 侧 / 侧面）"
+                  onClick={() => setZoomed({ url: taUrl, name: item.name ?? '未命名人物' })}
+                  style={{
+                    width: 92, height: 34, padding: 0, border: 'none', background: 'transparent',
+                    cursor: 'zoom-in', flexShrink: 0, borderRadius: 'var(--dsw-radius-md, 8px)',
+                    overflow: 'hidden', display: 'block',
+                  }}
+                >
+                  <img
+                    src={taUrl}
+                    alt={`${item.name ?? '人物'}三视图`}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  />
+                </button>
+              ) : typeof poster === 'string' && poster !== '' ? (
                 <img
                   src={poster}
                   alt=""
-                  style={{ width: 44, height: 44, borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover', flexShrink: 0 }}
+                  style={{ width: 44, height: 44, borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover', flexShrink: 0, opacity: 0.55 }}
                 />
+              ) : (
+                <div style={{
+                  width: 44, height: 44, borderRadius: 'var(--dsw-radius-md, 8px)', flexShrink: 0,
+                  background: 'rgba(127,127,127,.12)', display: 'flex', alignItems: 'center',
+                  justifyContent: 'center', fontSize: 10, opacity: 0.6,
+                }}>无图</div>
               )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
                 <span style={{ ...nameStyle, fontSize: 13 }}>{item.name ?? '未命名人物'}</span>
                 <span style={hintText}>
                   {item.audio_url != null ? '形象 + 声音 · 做视频时可整套复用' : '形象 · 未取到声音（可另配声音资产）'}
                 </span>
+                {/* 三视图四态（⛔ 不许静默）：状态行 + 对应动作按钮 */}
+                <span style={{
+                  fontSize: 11,
+                  color: ta === 'failed' ? '#c0392b' : ta === 'ready' ? '#2fbf71' : undefined,
+                  opacity: ta === 'pending' ? 0.7 : 1,
+                }}>
+                  {ta === 'ready' ? '✓ ' : ta === 'failed' ? '✕ ' : ta === 'generating' ? '⏳ ' : '· '}
+                  {turnaroundLabel(ta)}
+                  {ta === 'failed' && typeof item.turnaround_error === 'string' && item.turnaround_error !== ''
+                    ? ` — ${item.turnaround_error}`
+                    : ''}
+                  {ta === 'pending' && item.video_url == null && (item.photo_urls ?? []).length === 0
+                    ? '（这张是照片型人物，也能生成）'
+                    : ''}
+                </span>
               </div>
               {item.audio_url != null && (
                 <audio src={item.audio_url} controls style={{ height: 30 }} />
+              )}
+              {/* 三视图动作：pending/failed → 生成/重试；ready → 重新生成（会扣一次图费，需用户显式点） */}
+              {ta === 'ready' && taUrl !== null ? (
+                <Button
+                  variant="ghost" size="sm" disabled={taWorking}
+                  onClick={() => {
+                    if (window.confirm('重新生成三视图会再扣一次生图费用，确定吗？')) {
+                      void makeTurnaround(item.character_reference, true)
+                    }
+                  }}
+                >
+                  {taWorking ? '生成中…' : '重新生成'}
+                </Button>
+              ) : (
+                <Button
+                  variant="outline" size="sm" disabled={taWorking}
+                  onClick={() => { void makeTurnaround(item.character_reference, false) }}
+                >
+                  {taWorking ? '生成中…' : ta === 'failed' ? '重试三视图' : '生成三视图'}
+                </Button>
               )}
               <RenameInline currentName={item.name ?? ''} disabled={busy} onSave={name => rename(item.character_reference, name)} />
               <DeleteButton disabled={busy} onDelete={() => void remove(item.character_reference)} />
@@ -627,6 +810,33 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
         })}
         {items.length === 0 && <p style={hintText}>还没有人物。上传一段 15 秒左右说话的自己的视频就能创建。</p>}
       </div>
+
+      {/* ⭐O360：三视图放大层（点缩略图打开）。
+          为什么不做成"打开详情页"：用户要的是"随手看一眼对不对"，
+          跳页会打断资产管理流程；浮层看完即走。 */}
+      {zoomed !== null && (
+        <div
+          role="dialog"
+          aria-label="三视图预览"
+          onClick={() => setZoomed(null)}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,.72)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
+            cursor: 'zoom-out',
+          }}
+        >
+          <div style={{ maxWidth: '92vw', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <img
+              src={zoomed.url}
+              alt={`${zoomed.name}三视图`}
+              style={{ maxWidth: '92vw', maxHeight: '78vh', objectFit: 'contain', borderRadius: 10, background: '#fff' }}
+            />
+            <div style={{ color: '#fff', fontSize: 12, textAlign: 'center', opacity: 0.85 }}>
+              {zoomed.name} · 左＝正面　中＝3-4 侧　右＝侧面（点任意处关闭）
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }
@@ -798,7 +1008,7 @@ function AssetOverview({ onManage }: { onManage: (view: View) => void }) {
             <button type="button" style={{ ...smallBtn, marginLeft: 'auto' }} onClick={() => onManage('characters')}>管理</button>
           </div>
           <div style={gridStyle}>
-            {characters.map(c => {
+            {characters.map((c) => {
               const frames = Array.isArray(c.frame_urls) ? c.frame_urls : []
               const photo = typeof c.video_url === 'string' ? null : (frames[0] ?? null)
               const cover = photo ?? frames[0] ?? null
@@ -815,7 +1025,7 @@ function AssetOverview({ onManage }: { onManage: (view: View) => void }) {
                       type="button"
                       style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}
                       onClick={() => injectToComposer(
-                        `用下面这个人物生成视频（形象参考与声音参考都来自它）：\n`
+                        '用下面这个人物生成视频（形象参考与声音参考都来自它）：\n'
                         + `character_reference=${c.character_reference}\n`
                         + (typeof c.video_url === 'string' && c.video_url !== '' ? `参考视频=${c.video_url}\n` : '')
                         + (frames.length > 0 ? `参考关键帧=${frames.join('、')}\n` : '')
@@ -853,7 +1063,7 @@ function AssetOverview({ onManage }: { onManage: (view: View) => void }) {
                     type="button"
                     style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}
                     onClick={() => injectToComposer(
-                      `用下面这个形象生成视频（只有外观，声音另行指定）：\n`
+                      '用下面这个形象生成视频（只有外观，声音另行指定）：\n'
                       + `face_reference=${f.face_reference}\n`
                       + (typeof f.image_url === 'string' && f.image_url !== '' ? `参考照片=${f.image_url}\n` : '')
                       + '\n请把图片 URL 传进 heightlab_video_generate 的 image_urls。',
