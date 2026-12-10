@@ -183,6 +183,29 @@ export function useWizardSnapshot(
  * ════════════════════════════════════════════════════════════════ */
 
 /** 文件大小格式化（上传进度、产物信息都要用）。 */
+/* ⭐⭐⭐O344（2026-12-11 真机事故）：**交付就绪的单一判定**。
+ *
+ * ## 事故
+ * 模型生成完 70 秒成片，已回传 `deliverable` 路径，但有一件事等用户定
+ * → 回传 `status = 'wait_user'`。而右栏轮询只认 `status === 'done'`
+ * → **永远不推进到结果页**，用户只看到「正在生成」和两个按钮，
+ * 视频预览 / 做封面 / 去发布全部消失。
+ * 全仓 8 个模板向导 `grep wait_user` = 0 —— 这是骨架级缺陷。
+ *
+ * ## 规则
+ * 有非空 `deliverable` 且 `status ∈ {'done', 'wait_user'}` = **已有成片可看**。
+ * `blocked` / `start` 即使有旧路径也不算本次交付完成。
+ * ⛔ 各向导必须调本函数，不许再各写一份 `=== 'done'`（两份必然漂移）。
+ */
+export function isDeliverableReady(input: {
+  status?: unknown
+  deliverable?: unknown
+}): boolean {
+  const d = typeof input.deliverable === 'string' ? input.deliverable.trim() : ''
+  if (d === '') return false
+  return input.status === 'done' || input.status === 'wait_user'
+}
+
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`

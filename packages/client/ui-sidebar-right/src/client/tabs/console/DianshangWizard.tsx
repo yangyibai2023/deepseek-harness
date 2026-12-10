@@ -33,7 +33,7 @@ import type { ReactNode } from 'react'
 import css from './console.module.css'
 import {
   WizardShell, useWizardSnapshot,
-  safeNote, userFacingFailureMessage,
+  safeNote, userFacingFailureMessage, isDeliverableReady,
 } from './wizardKit.tsx'
 import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 import type { TemplateWizardProps } from '../console/ReplicationWizard.tsx'
@@ -354,7 +354,7 @@ export function DianshangWizard(props: TemplateWizardProps): ReactNode {
           goNext('specs')
           return
         }
-        if (screen === 'generating' && statusNow === 'done' && typeof d === 'string' && d.trim() !== '') {
+        if (screen === 'generating' && isDeliverableReady({ status: statusNow, deliverable: d })) {
           goNext('result')
         }
       } catch { /* ignore: 下一拍再试 */ }

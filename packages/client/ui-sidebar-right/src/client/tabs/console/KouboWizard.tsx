@@ -38,7 +38,7 @@ import type { ReactNode } from 'react'
 import css from './console.module.css'
 import {
   WizardShell, useWizardSnapshot,
-  safeNote, userFacingFailureMessage,
+  safeNote, userFacingFailureMessage, isDeliverableReady,
 } from './wizardKit.tsx'
 import type { TemplateWizardProps } from './ReplicationWizard.tsx'
 /* ⭐O321：场景/服装上传复用 ConsoleBody 的**单一实现**（不重写上传通道）。
@@ -999,6 +999,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [hydrated, setHydrated] = useState(false)
   const [wfStage, setWfStage] = useState('')
   const [wfDetail, setWfDetail] = useState('')
+  /* ⭐O344：工作流原始 status（done/wait_user/start/blocked）。
+   * `wait_user` 时结果页顶部显示「模型已交出成片，但有一件事等你定」。 */
+  const [wfStatus, setWfStatus] = useState('')
+  /* 用户在本会话里已点过「确认完成」（不持久化：重新派发时重置）。 */
+  const [ackWaitUser, setAckWaitUser] = useState(false)
 
   /** 派发时刻（轮询时间窗；重试必须刷新——O175cm）。 */
   const dispatchTimeRef = useRef(0)
@@ -1277,7 +1282,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             if (typeof d === 'string' && d !== '') setDeliverable(d)
             if (typeof wf?.detail === 'string') setWfDetail(wf.detail)
             setWfStage(stage)
-            const done = status === 'done' && stage === '交付'
+            setWfStatus(status)
+            const done = isDeliverableReady({ status, deliverable: d })
             const target: Screen = done ? 'result' : 'specs'
             setScreen(target)
             setProgressScreen(target)
@@ -1329,6 +1335,17 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (COVER_STYLES.some(x => x.id === snap.coverStyle)) setCoverStyle(snap.coverStyle as CoverStyleId)
         if (typeof snap.copyDraft === 'string') setCopyDraft(snap.copyDraft)
         if (typeof snap.deliverable === 'string') setDeliverable(snap.deliverable)
+        /* ⭐O344（A2）：**有 deliverable 则直接落结果页**。
+         * 原逻辑把 `generating` 当瞬时屏 → 回退 visited 末位 = `ready`（付费闸），
+         * 刷新后用户以为又要扣一次费，明明成片已经在磁盘上了。 */
+        if (typeof snap.deliverable === 'string' && snap.deliverable.trim() !== '') {
+          setWfStatus(prev => (prev === '' ? 'done' : prev))
+          setScreen('result')
+          setProgressScreen('result')
+          setVisited(v => (v.includes('result') ? v : [...v, 'result']))
+          setHydrated(true)
+          return
+        }
         if (typeof snap.failureNote === 'string') setFailureNote(snap.failureNote)
         if (Array.isArray(snap.visited)) {
           setVisited(snap.visited.filter((s): s is Screen => ORDER.includes(s) || TRANSIENT.includes(s)))
@@ -1353,6 +1370,20 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           : snap.screen
         /* 再校验一次适用性（例如 voice 屏在「人物自带声音」下不适用） */
         const restored = isApplicable(candidate) ? candidate : (validVisited.at(-1) ?? 'topic')
+        /* ⭐O344：工作流状态里若已有成片（含 wait_user），恢复时优先落结果页，
+         * 不落回 ready 付费闸。 */
+        if (wfIsOurs && wf !== null) {
+          const wfStatus = typeof wf.status === 'string' ? wf.status : ''
+          if (wfStatus !== '') setWfStatus(wfStatus)
+          if (typeof wf.detail === 'string') setWfDetail(wf.detail)
+          if (isDeliverableReady({ status: wfStatus, deliverable: wf.deliverable })) {
+            setDeliverable((wf.deliverable as string).trim())
+            setScreen('result')
+            setProgressScreen('result')
+            setVisited(v => (v.includes('result') ? v : [...v, 'result']))
+            return
+          }
+        }
         setScreen(restored)
         setProgressScreen(restored)
       } catch { /* ignore: 宿主未就绪/无快照 → 从第 1 步开始（预期路径） */ }
@@ -1421,6 +1452,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         const statusNow = typeof k('status') === 'string' ? String(k('status')) : ''
         const detailNow = typeof k('detail') === 'string' ? String(k('detail')) : ''
         setWfStage(stageNow)
+        if (statusNow !== '') setWfStatus(statusNow)
         if (detailNow !== '') setWfDetail(detailNow)
 
         const draft = k('copy_draft')
@@ -1461,7 +1493,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           goNext('specs')
           return
         }
-        if (screen === 'generating' && statusNow === 'done' && typeof d === 'string' && d.trim() !== '') {
+        /* ⭐O344（A1）：done 或 wait_user 有片都进结果页（不再死等 done）。 */
+        if (screen === 'generating' && isDeliverableReady({ status: statusNow, deliverable: d })) {
+          setBusy(false)
           goNext('result')
         }
       } catch { /* ignore: 宿主未就绪，下一拍再试 */ }
@@ -1570,6 +1604,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     dispatchedRef.current = 'generate'
     setDispatched('generate')
     setDeliverable(null)
+    setAckWaitUser(false)
     goNext('generating')
 
     const { name: durName } = resolveDuration(duration, customSeconds, speed)
@@ -2691,9 +2726,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       </div>
       {stalled !== null ? (
         <div className={css.wizSub} style={{ color: '#b45309' }}>
-          {stalled === 'idle'
-            ? '任务似乎已经结束，但没有收到成片。可以重试，或回去改一下参数。'
-            : '任务可能没能启动。可以重试，或回去改一下参数再提交。'}
+          {deliverable !== null && deliverable.trim() !== ''
+            ? '成片文件已就位，正在载入结果页…'
+            : stalled === 'idle'
+              ? '任务似乎已经结束，但没有收到成片。可以重试，或回去改一下参数。'
+              : '任务可能没能启动。可以重试，或回去改一下参数再提交。'}
         </div>
       ) : null}
       <div className={css.wizActions}>
@@ -2785,8 +2822,24 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     </>)
   }
 
+  const showWaitBanner = hasVideo && wfStatus === 'wait_user' && !ackWaitUser
   return shell(<>
     <div className={css.wizTitle}>{hasVideo ? '口播视频已生成' : '还没拿到成品'}</div>
+    {/* ⭐O344：wait_user 有片 → 先让你看片，同时如实提示「有一件事等你定」。
+        用户点「确认完成」只是确认知晓（本地 ack），仍可继续做封面/发布。 */}
+    {showWaitBanner ? (
+      <div
+        className={css.wizSummary}
+        style={{ fontSize: 13, borderLeft: '3px solid #d97706', paddingLeft: 10 }}
+      >
+        <div>模型已经交出成片，但有一件事等你定：</div>
+        {wfDetail !== '' ? <div style={{ marginTop: 4 }}>{wfDetail}</div> : null}
+        <div className={css.wizActions} style={{ marginTop: 8 }}>
+          {ghostBtn('回去改参数', () => goLook('ready'))}
+          {primaryBtn('确认完成', false, () => { setAckWaitUser(true); setWfStatus('done') })}
+        </div>
+      </div>
+    ) : null}
     <div className={css.wizSub}>
       {hasVideo
         ? '可以在这里直接预览、下载，也可以做封面或去发布。'

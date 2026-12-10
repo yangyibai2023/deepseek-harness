@@ -37,7 +37,7 @@ import type { ReactNode } from 'react'
 import css from './console.module.css'
 import {
   WizardShell, useWizardSnapshot,
-  safeNote, userFacingFailureMessage,
+  safeNote, userFacingFailureMessage, isDeliverableReady,
 } from './wizardKit.tsx'
 import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 import type { TemplateWizardProps } from './ReplicationWizard.tsx'
@@ -418,7 +418,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
           return
         }
         /* 成片就绪 → 结果页 */
-        if (screen === 'generating' && statusNow === 'done' && typeof d === 'string' && d.trim() !== '') {
+        if (screen === 'generating' && isDeliverableReady({ status: statusNow, deliverable: d })) {
           goNext('result')
         }
       } catch { /* ignore: 宿主未就绪，下一拍再试（预期路径） */ }
