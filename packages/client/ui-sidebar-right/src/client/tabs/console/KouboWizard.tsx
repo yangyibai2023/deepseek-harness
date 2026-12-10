@@ -1748,9 +1748,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             : '')
         : '4. 本次无人物，画面只做产品与场景。',
       '5. **少切镜**：口播忌讳频繁换机位——切镜就破口型的连续性。'
-        + '尽量用**一个机位说完**；确实需要分段时，段与段之间保持同一机位与光线。',
+        + '尽量用**一个机位说完**；确实需要分段时，段与段之间保持同一机位与光线。'
+        + '\n   　⭐⭐**每段生成前必须先调 `heightlab_koubo_prompt(action="compile")` 编译提示词**（O347）：'
+        + '传入 segment_index、duration(5/10/15)、ratio="' + ratio + '"、reference_mode、style_prompt、shots(每镜一句台词+动作)、'
+        + 'micro_expression、end_state（末状态）；**第 2 段起必须把上一段返回的 end_state 原样传给 prev_end_state**。'
+        + '⛔ 校验不过（字数密度不在 4.0–4.9 / 单镜超 40 字 / 缺上段末状态 / 参考模式写外观 / 时长浪费>1秒）→ '
+        + '按提示改稿或拆段后重调，⛔ 禁止绕过编译器自己写散文 prompt。'
+        + '分段与分镜张数先调 `heightlab_koubo_prompt(action="plan", total_seconds=..., lock_last_frame=...)` 计算（张数=段数，禁每 5 秒硬抽）。',
       '6. 每段生成完调 `workflow_stage`（template=口播视频, status=update, detail="第 N 段完成"）。',
       '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→烧字幕→自检（不要手工拼 ffmpeg）。'
+        + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。'
         /* ⭐⭐O321：字幕样式与调性**联动** —— 用户在第 ④ 步选了一次调性，
          * 画面和字幕同时按它走。这是罗根做不到的（它的剪辑模板与字幕是两套）。
          * ⛔ 必须显式给出 subtitle_style，否则 assemble 会用默认样式（与所选调性不符）。 */
