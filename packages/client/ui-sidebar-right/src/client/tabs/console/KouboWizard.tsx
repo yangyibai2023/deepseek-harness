@@ -423,6 +423,15 @@ const VOICES = [
 ] as const
 type VoiceId = (typeof VOICES)[number]['id']
 
+/* ⭐O353（1211 用户令「人物资产可以做各种事情，只要把人设脸搞定就行」）：
+ * face-only=只锁人脸（默认）：动作/服装/场景由用户定，不传人物视频；
+ * motion=连动作一起参考（旧行为）：复刻原视频姿态与音色。 */
+const CHARACTER_REF_OPTIONS = [
+  { id: 'face-only', name: '只锁人脸', desc: '脸一致，动作 / 服装 / 场景由你定' },
+  { id: 'motion', name: '连动作一起参考', desc: '复刻原视频姿态与口型节奏' },
+] as const
+type CharacterRefMode = (typeof CHARACTER_REF_OPTIONS)[number]['id']
+
 /* ⭐O321 新增（第 ③ 步）：预置背景（8 张，按行业分类）。
  * 罗根有「背景模板 1–8」；我们同样 8 个，但**按行业命名**（用户选的时候不用猜是哪张）。
  * ⛔ 当前是**文字描述**驱动（AI 生成），不是预置图片素材——
@@ -605,6 +614,10 @@ interface KouboSnapshot {
   voice: VoiceId
   /** ⭐O227：用户在「用我的形象」下选中的具体人物资产（null=还没选）。 */
   characterAsset?: CharacterPick | null
+  /** ⭐O353：人脸身份使用模式（缺省 'face-only'）。 */
+  characterRefMode?: CharacterRefMode
+  /** ⭐O353：face-only 下用户指定的人物动作/造型（如「换西装在会议室讲解」）。 */
+  characterAction?: string
   /** ⭐O227：用户在「用我的音色」下选中的具体声音资产（null=还没选）。 */
   voiceAsset?: VoicePick | null
   duration: DurationId
@@ -660,6 +673,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [voice, setVoice] = useState<VoiceId>('ai')
   /* O227：asset 档下的具体资产选择（选不到具体那一个 = 选了等于没选）。 */
   const [characterAsset, setCharacterAsset] = useState<CharacterPick | null>(null)
+  const [characterRefMode, setCharacterRefMode] = useState<CharacterRefMode>('face-only')
+  const [characterAction, setCharacterAction] = useState('')
   const [voiceAsset, setVoiceAsset] = useState<VoicePick | null>(null)
   const [characterList, setCharacterList] = useState<CharacterPick[]>([])
   const [voiceList, setVoiceList] = useState<VoicePick[]>([])
@@ -1118,7 +1133,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
      * ⭐O323 N5/N6：两个方向都要成立 ——
      *   用我的形象 + 已选人物资产 → 无声音屏（N5）
      *   不是那个声音（AI 人物 / 不要人物 / 选了档但还没选具体人物）→ 有声音屏（N6） */
-    if (s === 'voice') return !(figure === 'asset' && characterAsset !== null)
+    if (s === 'voice') return !(figure === 'asset' && characterAsset !== null && characterRefMode === 'motion')
     /* ⭐O323 N7：场景/服装**不再寄生在「谁来讲」屏**（用户原话：
      * 「那个谁来讲，那个页面只出现他自己单独一页，下面不要加场景和服装，
      *   场景和服装单独他俩在一页」）。
@@ -1313,6 +1328,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         /* O227：资产选择也要跟着快照走，否则刷新/回退一步就丢了，
          * 用户得重选，而"下一步"又会被拦住 → 看起来像卡死。 */
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset)
+        if (snap.characterRefMode === 'face-only' || snap.characterRefMode === 'motion') setCharacterRefMode(snap.characterRefMode)
+        if (typeof snap.characterAction === 'string') setCharacterAction(snap.characterAction)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset)
         /* ⭐O323 N1：duration 现在可能是 'custom'（v3 起），旧快照只有 15/30/60。 */
         if (snap.duration === CUSTOM_DURATION_ID || DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
@@ -1411,7 +1428,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     hlKouboWizard: {
       v: SNAP_VERSION, screen, topic, figure, voice, characterAsset, voiceAsset, duration, copyDraft, deliverable, failureNote, visited,
       /* ⭐O323：自定义秒数（duration==='custom' 时才有意义） */
-      customSeconds, ratio,
+      customSeconds, ratio, characterRefMode, characterAction,
       /* ⭐O321 新增（第 ②/④/⑤/③ 步） */
       writeStyle, persona, sourceTitle, copyMode, mood, tone, speed, bgMode, bgPreset, bgCustom, clothing,
       bgUploadedPath, bgUploadName, clothingMode, clothingUploadedPath, clothingUploadName,
@@ -1636,7 +1653,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
      * ⇒ 选了人物资产 → 声音来自人物本身（台词写进 prompt + 传 video_urls/audio_urls），
      *   **不走 voice_studio 单独合成**（那会让口型与声音两条链分开、极易错位）。
      *   这也是 voice 屏在那种情况下整屏不出现的原因。 */
-    const charOwnsVoice = figure === 'asset' && characterAsset !== null
+    const charOwnsVoice = figure === 'asset' && characterAsset !== null && characterRefMode === 'motion'
     const lipSyncRule = figure === 'none'
       ? '本次**没有人物**：画面只做产品展示与动作，口播全部走后期配音 + 字幕。'
         + '⛔ 不要生成任何人物面部，也不要让画面出现「有人在说话」的暗示。'
@@ -1707,7 +1724,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       `2. **口型与配音的关系（口播的核心，别搞错）**：${lipSyncRule}`,
       charOwnsVoice
         ? '3. **声音已由人物资产自带**：⛔ 不要调 `voice_studio`；把人物资产的 '
-          + '`video_urls`（形象+口型参考）与 `audio_urls`（音色锁定）传给 `heightlab_video_generate`；'
+          + '`video_urls`（动作+口型参考）与 `audio_urls`（音色锁定）传给 `heightlab_video_generate`，'
+          + '并传 `character_ref_mode="motion"`；'
           + '合成成片时 `heightlab_video_assemble` 必须传 **`voice=segment`**（保留每段自身音轨）。'
         : voice !== 'none'
           ? '3. 声音必须用 `voice_studio` 合成，**全程同一个 voice**（⛔ 一段一个声会被立刻听出来）。'
@@ -1725,7 +1743,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
          * 模型看不到图里的真实细节，编了就跟参考图打架（漂移第一元凶）。 */
         ? '4. **人物一致性**：'
           + (figure === 'asset' && characterAsset !== null
-            ? '所有段落的 prompt 必须写明「严格保留参考图中人物的面部身份、五官比例、发型发量、肤色与服装版型颜色，不得重新设计、不得美化、不得补全、不得重绘」。'
+            ? (characterRefMode === 'face-only'
+              ? '所有段落的 prompt 必须写明「严格保留参考图中人物的面部身份、五官比例与发型，不得重新设计、不得美化、不得补全、不得重绘」，并调 `heightlab_koubo_prompt` 时传 `reference_mode="face-only"`。'
+              : '所有段落的 prompt 必须写明「严格保留参考图中人物的面部身份、五官比例、发型发量、肤色与服装版型颜色，不得重新设计、不得美化、不得补全、不得重绘」，并传 `reference_mode="motion"`。')
               + '⛔ 禁止在 prompt 里编造外观描述（如肤色偏白/脸型清瘦/年龄段/发量），编了会与参考图打架。'
             : '所有段落的 prompt 必须**复用同一段人物设定**（脸型/发型/肤色/年龄段/服装），⛔ 换段不许换人。')
           /* ⭐⭐O227（1203 用户实测）：原来这里只写「优先使用资产库里的那个形象
@@ -1734,17 +1754,25 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
            * 并明确告诉模型往哪个参数塞（与爆款复刻的逐参数硬令同构）。 */
           + (figure === 'asset' && characterAsset !== null
             ? `\n\n   ⭐**用户已选定人物资产「${characterAsset.name}」**，必须原样使用，⛔ 不要自己造人：`
-              + (characterAsset.videoUrl !== ''
-                ? `\n   - 参考视频（仅迁移人物动作与口型节奏；⛔ 不复制原片背景/房间）：\`${characterAsset.videoUrl}\``
-                : '')
-              + (characterAsset.audioUrl !== ''
-                ? `\n   - 人物原声（若要沿用其音色可作参考）：\`${characterAsset.audioUrl}\``
-                : '')
-              + (characterAsset.frameUrls.length > 0
-                ? `\n   - 参考关键帧（可作 image_urls）：${characterAsset.frameUrls.map(u => `\`${u}\``).join('、')}`
+              + `\n   - 人物参考模式：\`${characterRefMode}\`（调 \`heightlab_video_generate\` 必须显式传 \`character_ref_mode="${characterRefMode}"\`）`
+              + (characterRefMode === 'face-only'
+                ? `\n   - 参考人脸帧（**必须**传 \`image_urls\`）：${characterAsset.frameUrls.map(u => `\`${u}\``).join('、') || '（⚠️ 该资产暂无关键帧）'}`
+                  + '\n   - ⛔ C1 硬约束：face-only 模式**禁止**传 `video_urls` / `video_paths`，且传 `attach_pref_assets: false`、`attach_pref_voice: false`（否则会把原姿态与原房间一起带进来，工具会拒发）。'
+                  + '\n   - 动作/服装/场景由下方用户指定项决定，⛔ 禁止写「复刻参考视频 / 延续原视频动作 / 保持原姿态」。'
+                : (characterAsset.videoUrl !== ''
+                  ? `\n   - 参考视频（仅迁移人物动作与口型节奏；⛔ 不复制原片背景/房间）：\`${characterAsset.videoUrl}\``
+                  : '')
+                  + (characterAsset.audioUrl !== ''
+                    ? `\n   - 人物原声（音色锁定 \`audio_urls\`）：\`${characterAsset.audioUrl}\``
+                    : '')
+                  + (characterAsset.frameUrls.length > 0
+                    ? `\n   - 参考关键帧（\`image_urls\`）：${characterAsset.frameUrls.map(u => `\`${u}\``).join('、')}`
+                    : ''))
+              + (characterAction.trim() !== ''
+                ? `\n   - **用户指定的人物动作 / 造型**：${characterAction.trim()}`
                 : '')
               + '\n   - 用法：把这些**公网 URL** 直接传进 `heightlab_video_generate` 的 '
-              + '`video_urls` / `image_urls` / `audio_urls`（⛔ 不要放进 `*_paths`，那是本地路径参数）。'
+              + '`image_urls` / `video_urls` / `audio_urls`（⛔ 不要放进 `*_paths`，那是本地路径参数）。'
             : '')
         : '4. 本次无人物，画面只做产品与场景。',
       '5. **少切镜**：口播忌讳频繁换机位——切镜就破口型的连续性。'
@@ -2252,13 +2280,46 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
                 )
               })}
             </div>
+            {characterAsset !== null ? (
+              <>
+                <div className={css.wizFieldLabel}>用「{characterAsset.name}」这张脸做什么？</div>
+                <div className={css.wizChoices}>
+                  {CHARACTER_REF_OPTIONS.map(opt => (
+                    <button key={opt.id} type="button"
+                      className={`${css.wizChoice} ${characterRefMode === opt.id ? css.wizChoiceOn : ''}`}
+                      onClick={() => setCharacterRefMode(opt.id)}>
+                      <div className={css.wizChoiceTitle}>{opt.name}</div>
+                      <div className={css.wizChoiceDesc}>{opt.desc}</div>
+                    </button>
+                  ))}
+                </div>
+                {characterRefMode === 'face-only' ? (
+                  <>
+                    <div className={css.wizFieldLabel}>这一段他要做什么？（可不填，默认自然说话）</div>
+                    <div style={BOX}>
+                      <input type="text" value={characterAction}
+                        placeholder="比如：站着跳舞 / 换西装在会议室讲解 / 边走路边介绍产品"
+                        onChange={e => setCharacterAction(e.target.value)} style={INP} />
+                    </div>
+                    <div className={css.wizSub}>
+                      只锁人脸会尽量保持本人长相，可先出分镜确认；说话声音走下一步配音合成，不沿用原视频口型。
+                    </div>
+                    {characterAsset.frameUrls.length === 0 ? (
+                      <div className={css.wizSub} style={{ color: '#b45309' }}>
+                        该资产还没有人物关键帧，无法只锁人脸——请改用「连动作一起参考」或重传资产。
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            ) : null}
           </>
         )
       ) : null}
       {/* ⭐O176g 既有规范：人物资产自带声音 → 明确告知，后面不再让他选声音 */}
-      {figure === 'asset' && characterAsset !== null ? (
+      {figure === 'asset' && characterAsset !== null && characterRefMode === 'motion' ? (
         <div className={css.wizSub}>
-          这个人物资产自带声音，后面不再单独配音——嘴型和声音天然一致。
+          连动作模式会沿用这个人物资产自带的声音与口型，后面不再单独选音色（语气与语速仍可控制）。
           {/* ⭐⭐⭐O325（1208 用户纠正）：「选了我的资产空间的人物，应该也是能调语速的，
              其实在提示词里去说，对吧？」——对。
               ⛔ 我上一版在这里写「本次不会对音轨做变速」，措辞让人以为**语速不可调**，
@@ -2274,7 +2335,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('figure')))}
-        {primaryBtn('下一步', figure === 'asset' && characterAsset === null, () => goNext(nextFrom('figure')))}
+        {primaryBtn('下一步', figure === 'asset' && (characterAsset === null
+          || (characterRefMode === 'face-only' && characterAsset.frameUrls.length === 0)), () => goNext(nextFrom('figure')))}
       </div>
     </>)
   }
