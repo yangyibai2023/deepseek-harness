@@ -535,6 +535,16 @@ const COMPLIANCE_RULES: { pattern: RegExp; kind: string; fix: (m: string) => str
  * ⛔ 为什么必须再升版：旧快照的 `screen` 语义已变（旧代码 specs 在第 8 步、
  *    新代码在第 4 步）。旧屏号硬套新顺序会让用户以为自己"跳过了一半步骤"。
  *    升版 → 旧快照走「workflow 二级兜底」分支，按实际进度落到 specs/result。 */
+/* ⭐⭐O346（2026-12-11 用户）：「我发现我们整个流程中，不具备选择横屏或竖屏的能力」。
+ * 口播时长屏并入画幅三档（同属「成片形态」一个决策，不新增步数）。
+ * 与 heightlab_video_generate 的 ratio 枚举对齐。 */
+type AspectRatioId = '9:16' | '16:9' | '1:1'
+const RATIOS: ReadonlyArray<{ id: AspectRatioId; name: string; desc: string }> = [
+  { id: '9:16', name: '竖屏 9:16', desc: '抖音 / 视频号 / 小红书' },
+  { id: '16:9', name: '横屏 16:9', desc: 'B站 / 西瓜 / 电脑端' },
+  { id: '1:1',  name: '方形 1:1',  desc: '朋友圈 / 通用信息流' },
+]
+
 const SNAP_VERSION = 4
 
 /* ── ⭐⭐O227（2026-12-03 用户实测）「用我的形象 / 用我的音色」原来是**悬空档位** ──
@@ -600,6 +610,8 @@ interface KouboSnapshot {
   duration: DurationId
   /** ⭐O323 N1：duration==='custom' 时用户填的秒数（字符串，保留输入中间态）。 */
   customSeconds?: string
+  /** ⭐O346：画幅（可选，旧快照缺省回落 '9:16'，不升 SNAP_VERSION 保草稿）。 */
+  ratio?: AspectRatioId
   /* ⭐O321 新增字段（第 ②/④/⑤/③ 步）——全部可选，保证旧快照能平滑恢复
    * （缺字段时各自回落到默认值，见挂载恢复分支）。 */
   writeStyle?: WriteStyleId
@@ -659,6 +671,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [duration, setDuration] = useState<DurationId>('15')
   /* ⭐O323 N1：自定义秒数的输入值（字符串，用户可能正在敲中间态）。 */
   const [customSeconds, setCustomSeconds] = useState(CUSTOM_SECONDS_DEFAULT)
+  const [ratio, setRatio] = useState<AspectRatioId>('9:16')
   /* ⭐O321 新增状态（第 ②/④/⑤/③ 步）。默认值即「最稳的那一档」：
    * 写法定「推荐型」之外更中性的是「解题型」→ 但罗根演示选的是推荐型；
    * 我们取「解题型」作默认（通用性最强，且不暗示"卖东西"）。
@@ -1304,6 +1317,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         /* ⭐O323 N1：duration 现在可能是 'custom'（v3 起），旧快照只有 15/30/60。 */
         if (snap.duration === CUSTOM_DURATION_ID || DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
         if (typeof snap.customSeconds === 'string') setCustomSeconds(snap.customSeconds)
+        if (RATIOS.some(x => x.id === snap.ratio)) setRatio(snap.ratio as AspectRatioId)
         /* ⭐O321：新增字段的恢复。全部可选 —— 旧快照缺这些字段时保持默认值。 */
         if (WRITE_STYLES.some(x => x.id === snap.writeStyle)) setWriteStyle(snap.writeStyle as WriteStyleId)
         if (typeof snap.persona === 'string') setPersona(snap.persona)
@@ -1397,7 +1411,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     hlKouboWizard: {
       v: SNAP_VERSION, screen, topic, figure, voice, characterAsset, voiceAsset, duration, copyDraft, deliverable, failureNote, visited,
       /* ⭐O323：自定义秒数（duration==='custom' 时才有意义） */
-      customSeconds,
+      customSeconds, ratio,
       /* ⭐O321 新增（第 ②/④/⑤/③ 步） */
       writeStyle, persona, sourceTitle, copyMode, mood, tone, speed, bgMode, bgPreset, bgCustom, clothing,
       bgUploadedPath, bgUploadName, clothingMode, clothingUploadedPath, clothingUploadName,
@@ -1675,7 +1689,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '【模板创作任务】口播视频 · 开始生成',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
       '',
-      `总时长：**${durName}**｜出镜：**${figName}**｜声音：**${vcName}**`,
+      `总时长：**${durName}**｜画幅：**${ratio}**｜出镜：**${figName}**｜声音：**${vcName}**`,
+      '（每段调用 `heightlab_video_generate` 时必须显式传 `ratio="' + ratio + '"`，⛔ 不许用工具默认画幅。）',
       /* ⭐O324：语速是**合成期参数**，必须在生成任务文本里，否则 assemble 拿不到。 */
       voice !== 'none'
         ? `语速：**${speed.toFixed(2)}×**（${speedLabel(speed)}）——真实变速，见下方第 8 条`
@@ -1705,8 +1720,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             : '')
           : '3. 本次不合成配音，只保留现场声/环境音。',
       figure !== 'none'
-        ? '4. **人物一致性**：所有段落的 prompt 必须**重复同一段人物描述**'
-          + '（脸型/发型/肤色/年龄段/服装），⛔ 换段不许换人。'
+        /* ⭐O350（1211 章程对齐）：**有参考资产时禁止编外观**。
+         * 原实现让所有段落「重复人物描述（脸型/发型/肤色/年龄）」——
+         * 模型看不到图里的真实细节，编了就跟参考图打架（漂移第一元凶）。 */
+        ? '4. **人物一致性**：'
+          + (figure === 'asset' && characterAsset !== null
+            ? '所有段落的 prompt 必须写明「严格保留参考图中人物的面部身份、五官比例、发型发量、肤色与服装版型颜色，不得重新设计、不得美化、不得补全、不得重绘」。'
+              + '⛔ 禁止在 prompt 里编造外观描述（如肤色偏白/脸型清瘦/年龄段/发量），编了会与参考图打架。'
+            : '所有段落的 prompt 必须**复用同一段人物设定**（脸型/发型/肤色/年龄段/服装），⛔ 换段不许换人。')
           /* ⭐⭐O227（1203 用户实测）：原来这里只写「优先使用资产库里的那个形象
            * 作为参考」——**没有任何具体资产信息**，模型只能猜，等于选了没用。
            * 现在把用户选中的那条人物资产的**公网 URL 显式写出来**，
@@ -1714,7 +1735,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           + (figure === 'asset' && characterAsset !== null
             ? `\n\n   ⭐**用户已选定人物资产「${characterAsset.name}」**，必须原样使用，⛔ 不要自己造人：`
               + (characterAsset.videoUrl !== ''
-                ? `\n   - 参考视频（人物外观+动作+口型来源）：\`${characterAsset.videoUrl}\``
+                ? `\n   - 参考视频（仅迁移人物动作与口型节奏；⛔ 不复制原片背景/房间）：\`${characterAsset.videoUrl}\``
                 : '')
               + (characterAsset.audioUrl !== ''
                 ? `\n   - 人物原声（若要沿用其音色可作参考）：\`${characterAsset.audioUrl}\``
@@ -2137,6 +2158,18 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ) : (
         <div className={css.wizSub}>选 {dur.name} → 稿子会落在 {dur.words} 字。</div>
       )}
+      {/* ⭐O346：画幅选择（与时长同属「成片形态」，并入本屏不增步数） */}
+      <div className={css.wizFieldLabel}>画幅</div>
+      <div className={css.wizChoices}>
+        {RATIOS.map(r => (
+          <button key={r.id} type="button"
+            className={`${css.wizChoice} ${ratio === r.id ? css.wizChoiceOn : ''}`}
+            onClick={() => setRatio(r.id)}>
+            <div className={css.wizChoiceTitle}>{r.name}</div>
+            <div className={css.wizChoiceDesc}>{r.desc}</div>
+          </button>
+        ))}
+      </div>
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('duration')))}
         {/* ⭐O326：时长是脚本级输入，所以「出稿」动作落在这一屏的末步上。
@@ -2541,7 +2574,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizFieldLabel}>这次要做的</div>
       <div className={css.wizSummary}>
         <div>脚本：{styleReady}写法{persona.trim() !== '' ? ` · 人设「${persona.trim().slice(0, 20)}」` : ''}</div>
-        <div>时长：{durReady.name} · 稿子 {String(charsReady)} 字（建议 {durReady.words} 字）</div>
+        <div>时长：{durReady.name} · 画幅 {ratio} · 稿子 {String(charsReady)} 字（建议 {durReady.words} 字）</div>
         <div>出镜：{figReady}{figure === 'asset' && characterAsset !== null ? `（${characterAsset.name}）` : ''}</div>
         {figure !== 'none' ? (
           <div>

@@ -230,7 +230,7 @@ export function VideoToolbar() {
       return 'video'
     }
   })
-  const [openMenu, setOpenMenu] = useState<'avatar' | 'gen' | 'pack' | 'asset' | null>(null)
+  const [openMenu, setOpenMenu] = useState<'avatar' | 'gen' | 'pack' | 'asset' | 'ratio' | null>(null)
   const [busyAvatar, setBusyAvatar] = useState(false)
   const [busyVoice, setBusyVoice] = useState(false)
   const [busyCharacter, setBusyCharacter] = useState(false)
@@ -792,6 +792,8 @@ export function VideoToolbar() {
   const genTrigger = trigger('模型参数', openMenu === 'gen', () => setOpenMenu(v => v === 'gen' ? null : 'gen'), <IconSettingsOutlineRegular />)
   const packTrigger = trigger('字幕包装', openMenu === 'pack', () => setOpenMenu(v => v === 'pack' ? null : 'pack'), <IconEditOutlineRegular />)
   const assetTrigger = trigger('人物资产', openMenu === 'asset', () => setOpenMenu(v => v === 'asset' ? null : 'asset'), <IconUserOutlineRegular />)
+  /* ⭐O346：数字人模式原来没有画幅入口（画幅藏在视频生成模式里）→ 补同款菜单 */
+  const ratioTrigger = trigger('画幅', openMenu === 'ratio', () => setOpenMenu(v => v === 'ratio' ? null : 'ratio'))
   const segmentedFull = segmentedControl(false)
   const segmentedCompact = segmentedControl(true)
 
@@ -816,6 +818,15 @@ export function VideoToolbar() {
                 onSelect(id)
               }}
               anchor={avatarTrigger}
+              portal
+            />
+            <Menu
+              open={openMenu === 'ratio'}
+              onClose={() => setOpenMenu(null)}
+              items={RATIO_OPTIONS.map(r => ({ id: `r:${r}`, label: `${r}${r === '9:16' ? '（竖屏）' : r === '16:9' ? '（横屏）' : ''}` }))}
+              selectedIds={[`r:${pref.ratio}`]}
+              onSelect={onSelect}
+              anchor={ratioTrigger}
               portal
             />
             <Menu
