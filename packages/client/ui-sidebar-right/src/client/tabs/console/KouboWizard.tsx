@@ -115,6 +115,8 @@ type Screen =
   | 'topic' | 'style' | 'duration'
   /* ⭐O326：specs（确认文案）**前移到视觉/声音选择之前** —— 见 BASE_ORDER 注释 */
   | 'specs' | 'figure' | 'scene' | 'mood' | 'voice'
+  /* ⭐O352：分镜确认（每段 1 张静帧 + 3 列分镜板，逐张确认才放行）。 */
+  | 'storyboard'
   /* ⭐O326 新增：付费闸。所有选择汇总 + 唯一扣费入口，恒在末位。 */
   | 'ready'
   | 'planning' | 'generating' | 'failed' | 'result'
@@ -128,6 +130,7 @@ const LABELS: Partial<Record<Screen, string>> = {
   scene: '在哪讲',
   mood: '什么调性',
   voice: '什么声音',
+  storyboard: '分镜确认',
   ready: '开拍确认',
   planning: '生成文案',
   generating: '生成中',
@@ -432,6 +435,42 @@ const CHARACTER_REF_OPTIONS = [
 ] as const
 type CharacterRefMode = (typeof CHARACTER_REF_OPTIONS)[number]['id']
 
+/* ⭐O356：场景入画五问（Q1 画幅在时长屏；此处 Q2~Q5，出图前必填，代码拼进【入画设计】）。 */
+const SHOT_SIZES = ['特写', '中近景', '半身', '全身'] as const
+const CAMERA_HEIGHTS = ['与眼同高', '略俯', '略仰'] as const
+interface EntryDesign {
+  shotSize: (typeof SHOT_SIZES)[number]
+  cameraHeight: (typeof CAMERA_HEIGHTS)[number]
+  personHeightPct: number
+  eyeLine: string
+  headBackdrop: string
+}
+const DEFAULT_ENTRY_DESIGN: EntryDesign = {
+  shotSize: '中近景', cameraHeight: '与眼同高', personHeightPct: 65,
+  eyeLine: '上三分之一', headBackdrop: '深色哑光净墙，无装饰、无屏幕、无灯点',
+}
+/** 与 services/mcp-tools/src/tools/kouboScene.ts 同句式（基线探针逐字核对）。 */
+function buildEntryDesignText(r: '9:16' | '16:9' | '1:1', d: EntryDesign): string {
+  return `【入画设计】本图将用于 ${d.shotSize} 口播（画幅 ${r}），机位${d.cameraHeight}，人物占画面高度约 ${String(Math.round(d.personHeightPct))}%，`
+    + `眼睛位于画面高度约 ${d.eyeLine.trim()} 处；人物位置（画面中下部）必须留出干净的空气，`
+    + '头部正后方 1.5 米内不得有高亮点、屏幕、灯具或强边缘；'
+    + `头部正后方区域：${d.headBackdrop.trim()}；`
+    + '⛔ 不得在此位置放置椅子背、桌面杂物、前景遮挡物。'
+}
+function totalSecondsOf(id: DurationId, customText: string): number {
+  if (id === CUSTOM_DURATION_ID) {
+    const n = Number(customText.trim())
+    return Number.isFinite(n) && n > 0 ? n : 15
+  }
+  return Number(id)
+}
+interface ImageSetItem {
+  kind: 'scene' | 'storyboard'
+  segment?: number
+  label: string
+  image: string
+}
+
 /* ⭐O321 新增（第 ③ 步）：预置背景（8 张，按行业分类）。
  * 罗根有「背景模板 1–8」；我们同样 8 个，但**按行业命名**（用户选的时候不用猜是哪张）。
  * ⛔ 当前是**文字描述**驱动（AI 生成），不是预置图片素材——
@@ -637,9 +676,20 @@ interface KouboSnapshot {
   tone?: ToneId
   /** ⭐O324：连续倍速 0.5–2.0（旧快照的 'slow'/'normal'/'fast' 由 v4 迁移）。 */
   speed?: number
-  bgMode?: 'preset' | 'upload' | 'custom'
+  bgMode?: 'preset' | 'upload' | 'custom' | 'reference'
   bgUploadedPath?: string
   bgUploadName?: string
+  /** ⭐O357：参考截图（原图还原 + 2 张同构变体）。 */
+  bgRefPath?: string
+  bgRefName?: string
+  /** ⭐O356：入画五问参数。 */
+  entryDesign?: EntryDesign
+  /** ⭐O352：用户确认的场景图路径（未确认前禁止进入下一步）。 */
+  sceneImagePath?: string
+  /** ⭐O352/O355：分镜静帧与分镜板 + 逐段确认态。 */
+  storyboardImages?: Array<{ segment: number; image: string }>
+  storyboardSheet?: string
+  storyboardConfirmed?: number[]
   clothingMode?: 'preset' | 'upload' | 'custom'
   clothingUploadedPath?: string
   clothingUploadName?: string
@@ -699,7 +749,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [mood, setMood] = useState<MoodId>('clean')
   const [tone, setTone] = useState<ToneId>('natural')
   const [speed, setSpeed] = useState<number>(SPEED_DEFAULT)
-  const [bgMode, setBgMode] = useState<'preset' | 'upload' | 'custom'>('preset')
+  const [bgMode, setBgMode] = useState<'preset' | 'upload' | 'custom' | 'reference'>('preset')
   const [bgPreset, setBgPreset] = useState<BgPresetId>('studio-live')
   const [bgCustom, setBgCustom] = useState('')
   /* ⭐O321：上传通道（用户要求场景/服装必须能上传自己的照片）。 */
@@ -711,6 +761,17 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [clothingUploadedPath, setClothingUploadedPath] = useState('')
   const [clothingUploadName, setClothingUploadName] = useState('')
   const [clothingUploading, setClothingUploading] = useState(false)
+  const [bgRefPath, setBgRefPath] = useState('')
+  const [bgRefName, setBgRefName] = useState('')
+  const [bgRefUploading, setBgRefUploading] = useState(false)
+  const [entryDesign, setEntryDesign] = useState<EntryDesign>(DEFAULT_ENTRY_DESIGN)
+  const [sceneImagePath, setSceneImagePath] = useState('')
+  const [sceneCandidates, setSceneCandidates] = useState<Array<{ label: string; image: string }>>([])
+  const [sceneBusy, setSceneBusy] = useState(false)
+  const [storyboardImages, setStoryboardImages] = useState<Array<{ segment: number; image: string }>>([])
+  const [storyboardSheet, setStoryboardSheet] = useState('')
+  const [storyboardConfirmed, setStoryboardConfirmed] = useState<number[]>([])
+  const [storyboardBusy, setStoryboardBusy] = useState(false)
   /* ⭐O321 第 ⑦ 步：生成封面。
    *
    * ## 复用爆款复刻的现成链路（不重写）
@@ -1016,6 +1077,119 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   /* ⭐O328：用户选中的封面风格（默认第一档「热门干净」= 抖音最常见形态）。 */
   const [coverStyle, setCoverStyle] = useState<CoverStyleId>('clean-pop')
   const [copyDraft, setCopyDraft] = useState('')
+
+  const onUploadBgRef = async (file: File | null): Promise<void> => {
+    if (file === null) return
+    setBgRefUploading(true)
+    try {
+      const p = await uploadAsset('image', file)
+      setBgRefPath(p)
+      setBgRefName(file.name)
+      setSceneImagePath('')
+    } catch {
+      setBgRefName('上传失败，请重试')
+      setBgRefPath('')
+    } finally { setBgRefUploading(false) }
+  }
+
+  /* ⭐O356/O357/O352：出场景图前强制校验入画五问；参考截图出「原图还原 + 2 同构变体」。
+   * 生成后模型回传 workflow_stage(image_sets=[...])，用户必须三选一才能下一步。 */
+  const entryValid = entryDesign.personHeightPct >= 20 && entryDesign.personHeightPct <= 95
+    && entryDesign.eyeLine.trim() !== '' && entryDesign.headBackdrop.trim() !== ''
+  const dispatchSceneCandidates = async (): Promise<void> => {
+    if (!entryValid || sceneBusy) return
+    if (bgMode === 'reference' && bgRefPath === '') return
+    if (bgMode === 'custom' && bgCustom.trim() === '') return
+    setSceneBusy(true)
+    setSceneImagePath('')
+    const entryText = buildEntryDesignText(ratio, entryDesign)
+    const desc = bgMode === 'reference' ? copyDraft.trim().slice(0, 40) || '口播主题' : bgCustom.trim()
+    const refNote = bgMode === 'reference' ? `（参考图 image_source="${bgRefPath}"）` : ''
+    const prompts = bgMode === 'reference'
+      ? [
+        `A 原图还原：以这张图（image_source="${bgRefPath}"）为基础做无损还原：构图/机位/光位/色温/材质全部保持一致；只移除人物与文字水印。${entryText}`,
+        `B 同构变体 1：继承这张图的光位与空间关系${refNote}，替换家具与道具为「${desc}」同风格物件。${entryText}`,
+        `C 同构变体 2：继承这张图的光位与空间关系${refNote}，换一套不同材质与色彩的家具道具组合（主题：${desc}）。${entryText}`,
+      ]
+      : [
+        `A 方案 1：场景：${desc}。${entryText}`,
+        `B 方案 2：场景：${desc}（同空间另一组陈设与道具搭配，光位与透视不变）。${entryText}`,
+        `C 方案 3：场景：${desc}（同空间换一种背景材质与景深层次，光位方向不变）。${entryText}`,
+      ]
+    const text = [
+      '【模板创作任务】口播视频 · 生成场景候选',
+      '（执行前先读章程 skill：`heightlab-agent-koubo`）',
+      `画幅：${ratio}。先调 \`heightlab_koubo_prompt(action="scene", ratio="${ratio}", entry_design=${JSON.stringify({ ...entryDesign, ratio })}, ${bgMode === 'reference' ? `reference_image="${bgRefPath}", topic="${desc}"` : `description="${desc}"`})\` 编译并校验入画五问，拿到 3 条标准 prompt 后**逐字原样**出图（⛔ 不许一张张试、不许省略【入画设计】）。参考草案：`,
+      ...prompts.map(x => `- ${x}`),
+      '执行要求：',
+      '1. 逐条调 `heightlab_image_generate`（带 image_source 的按图改图；ratio 传当前画幅），共 3 张。',
+      '2. 生成后调 `workflow_stage(template=口播视频, stage=声音, status=wait_user, '
+        + "image_sets='<JSON: [{kind:\"scene\", label:\"原图还原\"|\"方案 1\", image:\"绝对路径\"}, …共3条]>'` 回传。",
+      '3. ⛔ 不许自己挑一张继续，⛔ 不要生成视频；在对话里只说一句「3 张背景候选好了，请在右侧挑一张」。',
+    ].join('\n')
+    try {
+      await fetch('/hl/wizard-task', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, label: '口播视频 · 生成场景候选', prompt: text }),
+      })
+    } catch { /* 宿主不在线 */ }
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: '请按「口播视频 · 生成场景候选」继续（任务参数已由右侧创作控制台下发）。' },
+    }))
+    window.setTimeout(() => { setSceneBusy(false) }, 180_000)
+  }
+
+  /* ⭐O352/O355：分镜静帧（每段 1 张）→ 合成 storyboard/sheet.jpg → 逐段确认。
+   * 确认过的静帧在 dispatchGenerate 里逐段写进 image_paths。 */
+  const segCount = Math.max(1, Math.ceil(totalSecondsOf(duration, customSeconds) / 15))
+  const scriptLines = copyDraft.trim().split('\n').filter(l => l.trim() !== '')
+  const dispatchStoryboard = async (onlySegment?: number): Promise<void> => {
+    if (storyboardBusy) return
+    setStoryboardBusy(true)
+    if (onlySegment === undefined) { setStoryboardImages([]); setStoryboardConfirmed([]) }
+    const targets = onlySegment === undefined ? Array.from({ length: segCount }, (_, i) => i + 1) : [onlySegment]
+    const faceRef = characterAsset?.frameUrls[0] ?? ''
+    const sceneRef = sceneImagePath || bgUploadedPath || ''
+    const lines = [
+      '【模板创作任务】口播视频 · 生成分镜静帧',
+      '（执行前先读章程 skill：`heightlab-agent-koubo`）',
+      `为第 ${targets.join('、')} 段各生成 1 张首帧静帧（共 ${String(targets.length)} 张，画幅 ${ratio}）。`,
+      faceRef !== '' ? `人物人脸参考：image_source="${faceRef}"（只锁脸，动作/服装/场景按下方设定）。` : '',
+      sceneRef !== '' ? `场景参考：${sceneRef.startsWith('http') ? `image_source="${sceneRef}"` : `本地路径 ${sceneRef}`}` : '',
+      `服装设定：${clothing.trim() || '沿用参考人物服装'}；动作设定：${characterAction.trim() || '自然口播讲解'}。`,
+      '执行要求：',
+      '1. 每段调 `heightlab_image_generate` 出 1 张静帧（⛔ 不生成视频）。',
+      '2. 调 `heightlab_koubo_storyboard`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录）合成 storyboard/sheet.jpg 分镜板。',
+      "3. 调 `workflow_stage(template=口播视频, stage=声音, status=wait_user, image_sets='<JSON: [{kind:\"storyboard\", segment:N, label:\"段N\", image:\"绝对路径\"}, …]>'` 回传静帧；如有 sheet.jpg 一并附 `{kind:\"scene\", label:\"storyboard-sheet\", image:\"sheet.jpg绝对路径\"}`。",
+      '4. ⛔ 不许自己确认或开始生成视频；在对话里只说一句「分镜图好了，请在右侧逐段确认」。',
+    ].filter(Boolean)
+    try {
+      await fetch('/hl/wizard-task', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, label: '口播视频 · 生成分镜静帧', prompt: lines.join('\n') }),
+      })
+    } catch { /* 宿主不在线 */ }
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: '请按「口播视频 · 生成分镜静帧」继续（任务参数已由右侧创作控制台下发）。' },
+    }))
+    window.setTimeout(() => { setStoryboardBusy(false) }, 240_000)
+  }
+
+  /** ⭐O352 单一放行判定：凡生图必过闸，未确认/未选齐 → 「下一步」禁用。 */
+  const canAdvanceFromImages = (target: Screen): boolean => {
+    if (target === 'scene') {
+      if (bgMode === 'preset') return true
+      if (bgMode === 'upload') return bgUploadedPath !== ''
+      if (bgMode === 'custom') return bgCustom.trim().length >= 4 && sceneImagePath !== ''
+      if (bgMode === 'reference') return bgRefPath !== '' && sceneImagePath !== ''
+    }
+    if (target === 'storyboard') {
+      return segCount > 0 && storyboardConfirmed.length === segCount
+        && Array.from({ length: segCount }, (_, i) => i + 1).every(n => storyboardImages.some(x => x.segment === n))
+    }
+    return true
+  }
+
   const [deliverable, setDeliverable] = useState<string | null>(null)
   const [failureNote, setFailureNote] = useState('')
   const [visited, setVisited] = useState<Screen[]>(['topic'])
@@ -1122,7 +1296,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     'topic', 'style', 'duration',
     'specs',
     'figure', 'scene', 'mood', 'voice',
-    'ready', 'result',
+    'storyboard', 'ready', 'result',
   ]
   const isApplicable = (s: Screen): boolean => {
     /* ⛔⛔ 爆款复刻既有规范（O176g，用户本次再次强调）：
@@ -1353,7 +1527,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           const migrated = legacy[snap.speed]
           if (migrated !== undefined) setSpeed(migrated)
         }
-        if (snap.bgMode === 'preset' || snap.bgMode === 'upload' || snap.bgMode === 'custom') setBgMode(snap.bgMode)
+        if (snap.bgMode === 'preset' || snap.bgMode === 'upload' || snap.bgMode === 'custom' || snap.bgMode === 'reference') setBgMode(snap.bgMode)
+        if (typeof snap.bgRefPath === 'string') setBgRefPath(snap.bgRefPath)
+        if (typeof snap.bgRefName === 'string') setBgRefName(snap.bgRefName)
+        if (snap.entryDesign !== undefined && typeof snap.entryDesign === 'object') setEntryDesign({ ...DEFAULT_ENTRY_DESIGN, ...snap.entryDesign })
+        if (typeof snap.sceneImagePath === 'string') setSceneImagePath(snap.sceneImagePath)
+        if (Array.isArray(snap.storyboardImages)) setStoryboardImages(snap.storyboardImages)
+        if (typeof snap.storyboardSheet === 'string') setStoryboardSheet(snap.storyboardSheet)
+        if (Array.isArray(snap.storyboardConfirmed)) setStoryboardConfirmed(snap.storyboardConfirmed)
         if (typeof snap.bgUploadedPath === 'string') setBgUploadedPath(snap.bgUploadedPath)
         if (typeof snap.bgUploadName === 'string') setBgUploadName(snap.bgUploadName)
         if (snap.clothingMode === 'preset' || snap.clothingMode === 'upload' || snap.clothingMode === 'custom') setClothingMode(snap.clothingMode)
@@ -1434,6 +1615,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       bgUploadedPath, bgUploadName, clothingMode, clothingUploadedPath, clothingUploadName,
       /* ⭐O328：封面风格随快照走（换会话回来不丢选择） */
       coverStyle,
+      bgRefPath, bgRefName, entryDesign, sceneImagePath, storyboardImages, storyboardSheet, storyboardConfirmed,
     } satisfies KouboSnapshot,
   }
   useWizardSnapshot(sessionId, snapshot,
@@ -1470,7 +1652,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * （与 `ReplicationWizard.tsx:1506-1520` 同一口径，不另造一套）。 */
   useEffect(() => {
     const pollsCover = screen === 'result' || coverScreenOpen
-    if ((screen !== 'planning' && screen !== 'generating' && !pollsCover) || sessionId === '') return
+    const pollsImages = screen === 'scene' || screen === 'storyboard'
+    if ((screen !== 'planning' && screen !== 'generating' && !pollsCover && !pollsImages) || sessionId === '') return
     let alive = true
     const tick = async (): Promise<void> => {
       try {
@@ -1510,6 +1693,46 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             if (urls.length > 0) {
               setCoverImages(prev => (prev.length === urls.length && prev.every((u, i) => u === urls[i]) ? prev : urls))
               setCoverBusy(false)
+            }
+          }
+        }
+
+        /* ⭐O352：场景 3 候选 / 分镜静帧唯一回传通道（image_sets）。 */
+        if (pollsImages) {
+          const rawSets = k('image_sets')
+          if (Array.isArray(rawSets)) {
+            const parsed = rawSets
+              .filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
+              .map((x): ImageSetItem | null => {
+                const image = typeof x.image === 'string' ? x.image.trim() : ''
+                if (image === '') return null
+                return {
+                  kind: x.kind === 'storyboard' ? 'storyboard' : 'scene',
+                  ...(typeof x.segment === 'number' ? { segment: Math.floor(x.segment) } : {}),
+                  label: typeof x.label === 'string' ? x.label : '',
+                  image,
+                }
+              })
+              .filter((x): x is ImageSetItem => x !== null)
+            const scenes = parsed.filter(x => x.kind === 'scene' && x.label !== 'storyboard-sheet')
+            const sheet = parsed.find(x => x.label === 'storyboard-sheet')
+            const boards = parsed
+              .filter((x): x is ImageSetItem & { segment: number } => x.kind === 'storyboard' && typeof x.segment === 'number')
+              .map(x => ({ segment: x.segment, image: x.image }))
+              .sort((a, b) => a.segment - b.segment)
+            if (sheet !== undefined) setStoryboardSheet(prev => prev === sheet.image ? prev : sheet.image)
+            if (boards.length > 0) {
+              setStoryboardImages(prev => (JSON.stringify(prev) === JSON.stringify(boards) ? prev : boards))
+              setStoryboardBusy(false)
+            }
+            if (scenes.length > 0) {
+              setSceneCandidates(scenes.map(x => ({ label: x.label, image: x.image })))
+              setSceneImagePath((prev) => {
+                // 换一批新候选时清掉旧选择；同一批保留用户已选
+                const stillThere = scenes.some(x => x.image === prev)
+                return stillThere ? prev : ''
+              })
+              setSceneBusy(false)
             }
           }
         }
@@ -1676,18 +1899,23 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       : `画面调性：**${moodObj.name}**（${moodObj.desc}）\n`
         + '　⛔ 所有分段的画面 prompt 都必须带上这段风格描述（逐字复用，保证跨段一致）：\n'
         + `　「${moodObj.prompt}」`
+    const confirmedScenePath = sceneImagePath || (bgMode === 'upload' ? bgUploadedPath : '')
     const bgBlock = figure === 'none'
       ? ''
-      : bgMode === 'upload'
-        ? bgUploadedPath === ''
-          ? ''
-          : `场景背景：**用户上传的照片**（本地路径 \`${bgUploadedPath}\`）\n`
+      : confirmedScenePath !== '' && bgMode !== 'preset'
+        ? `场景背景：**用户已确认的场景图**（本地路径 \`${confirmedScenePath}\`）\n`
+          + '　⛔ 必须把这张图作为场景参考传入 `heightlab_video_generate` 的 **`image_paths`**；'
+          + '⛔ 人物要真实站在该场景里：光影方向、景深、遮挡关系与这张图一致，不是把人物贴在背景上。'
+        : bgMode === 'upload'
+          ? bgUploadedPath === ''
+            ? ''
+            : `场景背景：**用户上传的照片**（本地路径 \`${bgUploadedPath}\`）\n`
             + '　⛔ 必须把这张图作为场景参考传入 `heightlab_video_generate` 的 **`image_paths`**；\n'
             + '　⛔ 人物要真实站在该场景里：光影方向、景深、遮挡关系与这张图一致，'
             + '不是把人物贴在背景上。'
-        : bgMode === 'custom' && bgCustom.trim() === ''
-          ? ''
-          : `场景背景：**${bgMode === 'custom' ? bgCustom.trim() : (BG_PRESETS.find(b => b.id === bgPreset)?.name ?? '')}**\n`
+          : bgMode === 'custom' && bgCustom.trim() === ''
+            ? ''
+            : `场景背景：**${bgMode === 'custom' ? bgCustom.trim() : (BG_PRESETS.find(b => b.id === bgPreset)?.name ?? '')}**\n`
             + `　描述：${bgMode === 'custom' ? bgCustom.trim() : (BG_PRESETS.find(b => b.id === bgPreset)?.prompt ?? '')}\n`
             + '　⛔ 人物必须**真实处于该场景中**：光影方向、景深、遮挡关系都要一致，'
             + '⛔ 不是把人物贴在背景上（要有环境光打在人物身上）。'
@@ -1783,6 +2011,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         + '⛔ 校验不过（字数密度不在 4.0–4.9 / 单镜超 40 字 / 缺上段末状态 / 参考模式写外观 / 时长浪费>1秒）→ '
         + '按提示改稿或拆段后重调，⛔ 禁止绕过编译器自己写散文 prompt。'
         + '分段与分镜张数先调 `heightlab_koubo_prompt(action="plan", total_seconds=..., lock_last_frame=...)` 计算（张数=段数，禁每 5 秒硬抽）。',
+      storyboardImages.length > 0
+        ? '5.1 ⭐**逐段首帧硬约束（O352/O355）**：每段调用 `heightlab_video_generate` 时，`image_paths` 必须包含 '
+          + '已确认的场景图'
+          + (confirmedScenePath !== '' ? `（\`${confirmedScenePath}\`）` : '')
+          + '与该段已确认的分镜静帧（按 segment_index 对应）：'
+          + storyboardImages.map(x => `段${String(x.segment)}=\`${x.image}\``).join('；')
+          + '。⛔ 不许用未确认的静帧，⛔ 不许省略 image_paths。'
+        : '',
       '6. 每段生成完调 `workflow_stage`（template=口播视频, status=update, detail="第 N 段完成"）。',
       '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→烧字幕→自检（不要手工拼 ffmpeg）。'
         + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。'
@@ -2375,6 +2611,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         <button type="button" className={`${css.wizSeg} ${bgMode === 'custom' ? css.wizSegOn : ''}`}
           onClick={() => setBgMode('custom')}>自己描述</button>
       </div>
+      <button type="button" className={`${css.wizSeg} ${bgMode === 'reference' ? css.wizSegOn : ''}`}
+        onClick={() => setBgMode('reference')}>参考截图</button>
       {bgMode === 'preset' ? (
         <div className={css.wizChoices}>
           {BG_PRESETS.map(b => (
@@ -2402,12 +2640,58 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             <span className={css.wizDropHint}>你的店、工厂、外景都行 · JPG/PNG</span>
           </button>
         </div>
+      ) : bgMode === 'reference' ? (
+        <div>
+          <input
+            type="file" accept="image/*" style={{ display: 'none' }}
+            id="koubo-bgref-upload"
+            onChange={(e) => { void onUploadBgRef(e.target.files?.[0] ?? null) }}
+          />
+          <button type="button" className={css.wizDrop}
+            onClick={() => { document.getElementById('koubo-bgref-upload')?.click() }}>
+            <span className={css.wizDropIcon}>↑</span>
+            <span className={css.wizDropText}>
+              {bgRefUploading ? '正在上传…' : (bgRefName === '' ? '点击上传博主/参考背景截图' : bgRefName)}
+            </span>
+            <span className={css.wizDropHint}>第 1 张原图还原直用，另出 2 张同构变体 · JPG/PNG</span>
+          </button>
+        </div>
       ) : (
         <div style={BOX}>
           <input type="text" value={bgCustom} placeholder="例：家居定制工厂背景（至少 4 个字）"
-            onChange={e => setBgCustom(e.target.value)} style={INP} />
+            onChange={(e) => { setBgCustom(e.target.value); setSceneImagePath('') }} style={INP} />
         </div>
       )}
+
+      {bgMode === 'custom' || bgMode === 'reference' ? (
+        <>
+          <div className={css.wizFieldLabel}>人物怎么入画（先生成前定好，避免人景不合）</div>
+          <div className={css.wizSegCtrl}>
+            {SHOT_SIZES.map(sz => (
+              <button key={sz} type="button" className={`${css.wizSeg} ${entryDesign.shotSize === sz ? css.wizSegOn : ''}`}
+                onClick={() => setEntryDesign({ ...entryDesign, shotSize: sz })}>{sz}</button>
+            ))}
+          </div>
+          <div className={css.wizSegCtrl}>
+            {CAMERA_HEIGHTS.map(ch => (
+              <button key={ch} type="button" className={`${css.wizSeg} ${entryDesign.cameraHeight === ch ? css.wizSegOn : ''}`}
+                onClick={() => setEntryDesign({ ...entryDesign, cameraHeight: ch })}>{ch}</button>
+            ))}
+          </div>
+          <div style={BOX}>
+            <input type="text" value={entryDesign.eyeLine} placeholder="眼睛落点，如：上三分之一"
+              onChange={e => setEntryDesign({ ...entryDesign, eyeLine: e.target.value })} style={INP} />
+          </div>
+          <div style={BOX}>
+            <input type="text" value={entryDesign.headBackdrop} placeholder="头部正后方背景（暗、净、无亮点）"
+              onChange={e => setEntryDesign({ ...entryDesign, headBackdrop: e.target.value })} style={INP} />
+          </div>
+          {primaryBtn(sceneBusy ? '正在生成 3 张候选…' : '先生成 3 张背景给我挑',
+            !entryValid || sceneBusy || (bgMode === 'reference' ? bgRefPath === '' : bgCustom.trim() === ''),
+            () => { void dispatchSceneCandidates() })}
+          <div className={css.wizSub}>会生成 3 张图（扣生图费用），挑中 1 张后才能继续。</div>
+        </>
+      ) : null}
 
       <div className={css.wizFieldLabel}>穿什么（可选）</div>
       <div className={css.wizSegCtrl}>
@@ -2452,9 +2736,25 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         </div>
       )}
 
+      {sceneCandidates.length > 0 ? (
+        <>
+          <div className={css.wizFieldLabel}>挑一张背景（3 张候选，点一下选中）</div>
+          <div className={css.wizChoices}>
+            {sceneCandidates.map((c, idx) => (
+              <button key={`${c.label}-${c.image}`} type="button"
+                className={`${css.wizChoice} ${sceneImagePath === c.image ? css.wizChoiceOn : ''}`}
+                onClick={() => setSceneImagePath(c.image)}>
+                <img src={c.image.startsWith('http') ? c.image : `/hl/local-media?path=${encodeURIComponent(c.image)}`}
+                  alt={c.label} style={{ width: '100%', borderRadius: 10, marginBottom: 6, display: 'block' }} />
+                <div className={css.wizChoiceTitle}>{c.label || `方案 ${String.fromCharCode(65 + idx)}`}</div>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('scene')))}
-        {primaryBtn('下一步', false, () => goNext(nextFrom('scene')))}
+        {primaryBtn('下一步', !canAdvanceFromImages('scene'), () => goNext(nextFrom('scene')))}
       </div>
     </>)
   }
@@ -2621,6 +2921,64 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    *   ② 诚实预警：语速≠1.0 时成片时长会与目标偏离，提前说清
    *   ③ 唯一扣费入口：「开始生成视频」
    * ⛔ 本屏不放任何可编辑控件——要改就回上一步（避免"在这里改一半"的混乱）。 */
+
+  /* ── ⭐O352/O355 第 9 步：分镜确认（先看板 → 逐段看/重出/确认 → 全部确认才放行）── */
+  if (screen === 'storyboard') {
+    const allConfirmed = canAdvanceFromImages('storyboard')
+    return shell(<>
+      <div className={css.wizTitle}>分镜确认（{segCount} 段 · 逐张看，不满意单独重出）</div>
+      <div className={css.wizSub}>
+        先出每段首帧静帧并拼成一张分镜板（扣生图费用）。全部确认后才会进入付费开拍，且这些静帧会作为各段首帧。
+      </div>
+      {storyboardSheet !== '' ? (
+        <div>
+          <div className={css.wizFieldLabel}>分镜板（一眼看全 {segCount} 段）</div>
+          <img src={`/hl/local-media?path=${encodeURIComponent(storyboardSheet)}`} alt="分镜板"
+            style={{ width: '100%', borderRadius: 12, display: 'block', cursor: 'zoom-in' }}
+            onClick={() => { window.open(`/hl/local-media?path=${encodeURIComponent(storyboardSheet)}`, '_blank') }} />
+        </div>
+      ) : null}
+      {storyboardImages.length === 0 && !storyboardBusy ? (
+        primaryBtn(`生成分镜静帧（${segCount} 段 × 1 张）`, false, () => { void dispatchStoryboard() })
+      ) : null}
+      {storyboardBusy ? <div className={css.wizSub}>正在生成静帧并拼分镜板…</div> : null}
+      {Array.from({ length: segCount }, (_, i) => i + 1).map((seg) => {
+        const item = storyboardImages.find(x => x.segment === seg)
+        const confirmed = storyboardConfirmed.includes(seg)
+        return (
+          <div key={seg} style={BOX}>
+            <div className={css.wizFieldLabel}>段 {seg} · 台词：{(scriptLines[seg - 1] ?? '').slice(0, 24) || '（见确认文案）'}</div>
+            {item !== undefined ? (
+              <img src={item.image.startsWith('http') ? item.image : `/hl/local-media?path=${encodeURIComponent(item.image)}`}
+                alt={`段 ${seg} 静帧`} style={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 10, display: 'block' }} />
+            ) : <div className={css.wizSub}>静帧生成中…</div>}
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              {item !== undefined ? (
+                <button type="button" className={css.wizBtn}
+                  onClick={() => {
+                    setStoryboardConfirmed(prev => prev.includes(seg) ? prev.filter(n => n !== seg) : [...prev, seg])
+                  }}>
+                  {confirmed ? '✓ 已确认（点击取消）' : '确认这张'}
+                </button>
+              ) : null}
+              <button type="button" className={css.wizBtnGhost} disabled={storyboardBusy}
+                onClick={() => {
+                  setStoryboardConfirmed(prev => prev.filter(n => n !== seg))
+                  void dispatchStoryboard(seg)
+                }}>
+                重出这张
+              </button>
+            </div>
+          </div>
+        )
+      })}
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('storyboard')))}
+        {primaryBtn('全部确认，下一步', !allConfirmed, () => goNext(nextFrom('storyboard')))}
+      </div>
+    </>)
+  }
+
   if (screen === 'ready') {
     const durReady = resolveDuration(duration, customSeconds, speed)
     const figReady = FIGURES.find(f => f.id === figure)?.name ?? ''
