@@ -645,33 +645,28 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
     setItems(prev => prev.map(it => it.character_reference === reference
       ? { ...it, turnaround_status: 'generating', turnaround_error: null }
       : it))
-    try {
-      const res = await fetch(`/hl/characters/${encodeURIComponent(reference)}/turnaround`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(force ? { force: true } : {}),
-      })
-      /* 409 = 正在生成 / 已有三视图：都不是错误，照常去轮询即可。 */
-      if (res.status === 409) { await pollTurnaround(reference); return }
-      if (!res.ok) {
-        const msg = await errorText(res)
-        setNotice(msg)
-        setItems(prev => prev.map(it => it.character_reference === reference
-          ? { ...it, turnaround_status: 'failed', turnaround_error: msg }
-          : it))
-        return
-      }
-      const data = (await res.json().catch(() => ({}))) as {
-        turnaround_status?: CharacterItem['turnaround_status']
-        turnaround_url?: string | null
-        turnaround_error?: string | null
-      }
-      setItems(prev => prev.map(it => it.character_reference === reference
-        ? mergeTurnaround(it, data)
-        : it))
-      if (data.turnaround_status === 'generating') await pollTurnaround(reference)
-    } catch {
+    /* ⭐⭐O360（1211 实锤）：POST **不 await**（fire-and-forget），只靠轮询拿结果。
+     *
+     * 为什么：三视图要串行生成 3 张单视角图再拼接，总耗时 3~6 分钟。
+     * 如果 await POST，浏览器/代理任何一个先超时，用户就看到"失败"，
+     * 但服务端其实还在跑（钱已花、图可能已生成好）。
+     * ⇒ 派发出去立刻进入轮询；**真正的结论只从 GET 状态拿（单一真相源）**。
+     * ⚠️ fetch 必须 catch（否则未处理的 rejection 会进 console 噪音）。 */
+    void fetch(`/hl/characters/${encodeURIComponent(reference)}/turnaround`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(force ? { force: true } : {}),
+    }).then(async (res) => {
+      /* 409 = 正在生成 / 已有三视图：都不是错误，交给轮询。 */
+      if (res.status === 409 || res.ok) return
+      const msg = await errorText(res).catch(() => '三视图生成失败，请稍后重试。')
+      setNotice(msg)
+    }).catch(() => {
       setNotice('网络异常，三视图没生成成功。')
+    })
+
+    try {
+      await pollTurnaround(reference)
     } finally {
       setTurnaroundBusy(null)
     }
