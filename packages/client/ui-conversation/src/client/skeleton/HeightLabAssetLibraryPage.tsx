@@ -19,6 +19,7 @@
  *   - 改名用**行内编辑**（点「改名」原位变 input，回车或点保存提交）
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 /* O238：原菜单视图用的 css module 已无引用（三个 Manager 全用内联样式）。 */
 
@@ -534,6 +535,177 @@ function mergeTurnaround(
   return next
 }
 
+/* ⭐⭐⭐O360b-2（2026-12-11 用户实测截图）：「我点击查看时应该支持滑动和缩放就行了」。
+ *
+ * ## 为什么第一版会被裁掉一半（真 bug）
+ * 第一版把 `position: fixed` 直接渲染在资产列表内部。而资产页外层容器带有
+ * transform/contain，按 CSS 规范 **`fixed` 会退化成相对该祖先定位**（不再相对视口），
+ * 加上 `92vw` 相对视口算宽 → 图片比可视区大、左边被切掉。
+ *
+ * ## 修法（三条，缺一不可）
+ * ① **Portal 挂到 `document.body`**：彻底跳出任何带 transform/contain 的祖先，
+ *    `fixed` 真正相对整个视口。
+ * ② **默认「适应窗口」**：三格必须一眼看全（用户：「先让我看到 3 个视图」）。
+ * ③ **滚轮缩放 + 按住拖动平移**：放大看细节时以鼠标位置为锚点缩放，
+ *    拖动位移用 pointer capture；拖完不触发关闭（位移 >4px 不算点击）。
+ */
+const ZOOM_MIN = 0.5
+const ZOOM_MAX = 5
+
+function TurnaroundLightbox({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
+  const [scale, setScale] = useState(1)
+  const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const [dragging, setDragging] = useState(false)
+  const backdropRef = useRef<HTMLDivElement | null>(null)
+  const dragRef = useRef<{ px: number; py: number; ox: number; oy: number; moved: boolean } | null>(null)
+
+  const clamp = (v: number): number => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v))
+  const reset = useCallback((): void => { setScale(1); setOffset({ x: 0, y: 0 }) }, [])
+  const zoomAt = useCallback((nextScale: number, cx?: number, cy?: number): void => {
+    setScale((prev) => {
+      const s2 = clamp(nextScale)
+      if (cx === undefined || cy === undefined) return s2
+      /* 以指针为中心缩放：指针下的像素点在缩放前后保持在同一位置 */
+      const k = s2 / prev
+      setOffset(o => ({ x: cx - (cx - o.x) * k, y: cy - (cy - o.y) * k }))
+      return s2
+    })
+  }, [])
+
+  /* 原生 wheel 监听（passive: false）—— React 合成 onWheel 在部分版本是 passive，
+   * preventDefault 会失效导致背后页面滚动。这里必须原生挂。 */
+  useEffect(() => {
+    const el = backdropRef.current
+    if (el === null) return
+    const onWheel = (e: WheelEvent): void => {
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const cx = e.clientX - (rect.left + rect.width / 2)
+      const cy = e.clientY - (rect.top + rect.height / 2)
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
+      setScale((prev) => {
+        const s2 = clamp(prev * factor)
+        const k = s2 / prev
+        setOffset(o => ({ x: cx - (cx - o.x) * k, y: cy - (cy - o.y) * k }))
+        return s2
+      })
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => { el.removeEventListener('wheel', onWheel) }
+  }, [])
+
+  /* Esc 关闭；+/- 缩放；0 复位 */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose()
+      else if (e.key === '+' || e.key === '=') zoomAt(scale * 1.25)
+      else if (e.key === '-') zoomAt(scale / 1.25)
+      else if (e.key === '0') reset()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey) }
+  }, [onClose, scale, zoomAt, reset])
+
+  return createPortal(
+    <div
+      ref={backdropRef}
+      role="dialog"
+      aria-label="三视图预览（可缩放拖动）"
+      onClick={(e) => {
+        /* 只在点到遮罩本身、且没有发生拖动时关闭 */
+        if (e.target === backdropRef.current && dragRef.current?.moved !== true) onClose()
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        dragRef.current = { px: e.clientX, py: e.clientY, ox: offset.x, oy: offset.y, moved: false }
+        e.currentTarget.setPointerCapture(e.pointerId)
+        setDragging(true)
+      }}
+      onPointerMove={(e) => {
+        const d = dragRef.current
+        if (d === null) return
+        const dx = e.clientX - d.px
+        const dy = e.clientY - d.py
+        if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true
+        setOffset({ x: d.ox + dx, y: d.oy + dy })
+      }}
+      onPointerUp={(e) => {
+        dragRef.current = null
+        setDragging(false)
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+      }}
+      onPointerCancel={() => { dragRef.current = null; setDragging(false) }}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,.82)',
+        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        overflow: 'hidden', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none',
+        userSelect: 'none',
+      }}
+    >
+      {/* 顶部工具条：缩放控件 + 关闭（阻止冒泡，避免误触拖动/关闭） */}
+      <div
+        onPointerDown={e => e.stopPropagation()}
+        onClick={e => e.stopPropagation()}
+        style={{
+          position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)',
+          display: 'flex', alignItems: 'center', gap: 6, zIndex: 2,
+          background: 'rgba(28,28,30,.92)', borderRadius: 10, padding: '6px 10px',
+          color: '#fff', fontSize: 12, boxShadow: '0 4px 16px rgba(0,0,0,.3)',
+        }}
+      >
+        <button type="button" aria-label="缩小" onClick={() => zoomAt(scale / 1.25)}
+          style={lightboxBtn}>−</button>
+        <span style={{ minWidth: 44, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
+          {Math.round(scale * 100)}%
+        </span>
+        <button type="button" aria-label="放大" onClick={() => zoomAt(scale * 1.25)}
+          style={lightboxBtn}>＋</button>
+        <button type="button" onClick={reset} style={{ ...lightboxBtn, width: 'auto', padding: '0 10px' }}>
+          适应窗口
+        </button>
+        <span style={{ width: 1, height: 16, background: 'rgba(255,255,255,.2)', margin: '0 4px' }} />
+        <button type="button" onClick={onClose} style={{ ...lightboxBtn, width: 'auto', padding: '0 10px' }}>
+          关闭 ✕
+        </button>
+      </div>
+
+      {/* 图片本体：transform 缩放/平移（不引发布局重排，拖动丝滑） */}
+      <div
+        style={{
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+          transformOrigin: 'center center',
+          transition: dragging ? 'none' : 'transform .12s ease-out',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+        }}
+      >
+        <img
+          src={url}
+          alt={`${name}三视图`}
+          draggable={false}
+          style={{
+            maxWidth: 'calc(100vw - 64px)',
+            maxHeight: 'calc(100vh - 128px)',
+            width: 'auto', height: 'auto',
+            objectFit: 'contain', borderRadius: 8, background: '#fff',
+            display: 'block', pointerEvents: 'none',
+          }}
+        />
+      </div>
+
+      <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, textAlign: 'center', color: '#fff', fontSize: 12, opacity: 0.85, pointerEvents: 'none' }}>
+        {name} · 左＝正面　中＝3-4 侧　右＝侧面　｜　滚轮缩放 · 按住拖动 · Esc 关闭
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+const lightboxBtn: CSSProperties = {
+  height: 26, minWidth: 26, padding: 0, border: 'none', borderRadius: 6,
+  background: 'rgba(255,255,255,.1)', color: '#fff', fontSize: 13,
+  cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+}
+
 function CharactersManager({ onBack }: { onBack: () => void }) {
   const [items, setItems] = useState<CharacterItem[]>([])
   const [notice, setNotice] = useState<string | null>(null)
@@ -810,27 +982,11 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
           为什么不做成"打开详情页"：用户要的是"随手看一眼对不对"，
           跳页会打断资产管理流程；浮层看完即走。 */}
       {zoomed !== null && (
-        <div
-          role="dialog"
-          aria-label="三视图预览"
-          onClick={() => setZoomed(null)}
-          style={{
-            position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,.72)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
-            cursor: 'zoom-out',
-          }}
-        >
-          <div style={{ maxWidth: '92vw', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <img
-              src={zoomed.url}
-              alt={`${zoomed.name}三视图`}
-              style={{ maxWidth: '92vw', maxHeight: '78vh', objectFit: 'contain', borderRadius: 10, background: '#fff' }}
-            />
-            <div style={{ color: '#fff', fontSize: 12, textAlign: 'center', opacity: 0.85 }}>
-              {zoomed.name} · 左＝正面　中＝3-4 侧　右＝侧面（点任意处关闭）
-            </div>
-          </div>
-        </div>
+        <TurnaroundLightbox
+          url={zoomed.url}
+          name={zoomed.name}
+          onClose={() => setZoomed(null)}
+        />
       )}
     </>
   )
