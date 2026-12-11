@@ -1704,6 +1704,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       : clothingMode === 'upload' && clothingUploadedPath !== ''
         ? `服装参考：用户已上传服装图 \`${clothingUploadedPath}\`（必须在 prompt 中显式引用该路径并严格还原版型颜色）。`
         : `服装设定：${clothing.trim() || '沿用参考人物服装'}。`
+    const autoBroll = onlySegment === undefined && brollEnabled
+    if (autoBroll) setBrollBusy(true)
+    const brollTaskLines = autoBroll ? [
+      `1.5 ⭐**自动拆解并生成 3 张 B-roll 联动配图**（无需用户再点按钮）：从口播稿挑出最需要画面证据的 3 句（拆解步骤/产品细节/数据对比），各调一次 \`heightlab_image_generate\`（必须传 \`koubo_purpose="broll"\`、\`koubo_require_face_ref=false\`、\`ratio="${ratio}"\`；⛔ 只画产品/物件/图解/图表，禁止画人物或人脸）。`,
+      '2.5 回传时把这 3 张一并写进 `image_sets`：`{kind:"broll", label:"≤6字角标", image:"绝对路径"}`。',
+    ] : []
     const lines = [
       '【模板创作任务】口播视频 · 生成分镜静帧',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
@@ -1714,6 +1720,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       `动作设定：${characterAction.trim() || '自然口播讲解'}。`,
       '执行要求：',
       '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard" 与 koubo_require_face_ref=' + String(figure !== 'none') + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
+      ...brollTaskLines,
       activeMotionStyle !== undefined
         ? `2. 调 \`heightlab_koubo_storyboard\`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录, motion_style="${subStyleId}") 合成分镜板 storyboard/sheet.jpg（动效风格「${activeMotionStyle.name}」将在试演与成片由 heightlab_motion_package 渲染）。`
         : '2. 调 `heightlab_koubo_storyboard`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录）合成 storyboard/sheet.jpg 分镜板。',
@@ -3671,7 +3678,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       {storyboardImages.length > 0 ? (
         <div style={BOX}>
-          <div className={css.wizFieldLabel}>B-roll 联动配图（讲到拆解/产品/数据时自动弹出，与口播画面呼应）</div>
+          <div className={css.wizFieldLabel}>B-roll 联动配图（已随分镜自动生成 · 讲到拆解/产品/数据时自动弹出）</div>
           {brollAssets.length > 0 ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginBottom: 8 }}>
               {brollAssets.map((b, i) => (
@@ -3685,7 +3692,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             </div>
           ) : null}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            {ghostBtn(brollBusy ? '正在生成 B-roll…' : brollAssets.length > 0 ? '重出 B-roll 配图' : '生成 B-roll 联动配图', () => { void dispatchBroll() })}
+            {ghostBtn(brollBusy ? '正在自动生成 B-roll…' : brollAssets.length > 0 ? '重出 3 张 B-roll 配图' : '补生成 B-roll 配图', () => { void dispatchBroll() })}
             <button type="button" className={css.wizBtn} onClick={() => setBrollEnabled(v => !v)}>
               {brollEnabled ? '✓ 已启用 B-roll 联动' : '已关闭 B-roll 联动'}
             </button>
