@@ -534,6 +534,39 @@ interface MotionStyleMeta {
   provenance: string[]
 }
 
+/** ⭐O381：从全稿提炼核心实词作为关键词卡（跳过开头 8 字，避免复述第一句字幕）。 */
+function extractSalientKeyword(copy: string, explicit?: string): string {
+  if (typeof explicit === 'string' && explicit.trim() !== '') return explicit.trim().slice(0, 6)
+  const flat = copy.replace(/[，,。.!！?？；;：:\s]+/g, '')
+  const tail = flat.slice(6)
+  const freq = new Map<string, number>()
+  for (let len = 2; len <= 5; len++) {
+    for (let i = 0; i + len <= tail.length; i++) {
+      const w = tail.slice(i, i + len)
+      if (/^(我们|你们|他们|一个|什么|怎么|为什么|就是|可以|不是|这个|那个|因为|所以|如果|已经|还是|真的|我做了个)/.test(w)) continue
+      if (/^[A-Za-z0-9]+$/.test(w) && w.length < 3) continue
+      freq.set(w, (freq.get(w) ?? 0) + 1)
+    }
+  }
+  const top = [...freq.entries()]
+    .filter(([w, n]) => n >= 2 || w.length >= 4)
+    .sort((a, b) => (b[1] - a[1]) || (b[0].length - a[0].length))
+    .map(([w]) => w)
+    .find((w, idx, arr) => !arr.some((other, j) => j < idx && other.includes(w)))
+  return top ?? ''
+}
+
+/** ⭐O381：品牌角标按语义生成，⛔ 不再把「我是一名 vibe coder」截成「我是一名 vibe 」。 */
+function deriveBrandBadge(topic: string, persona: string): string {
+  const clean = topic.trim().split(/[，,。.!！?？\n]/)[0] ?? ''
+  const stripped = clean.replace(/^(我是一名|我是|一个|一名|做了)/, '').trim()
+  if (/vibe|ai|agent|编程|代码|技术/i.test(clean)) return 'AI 实战笔记'
+  if (/教培|孩子|家长|教育|老师/.test(clean)) return '教育观察'
+  if (persona.trim() !== '' && persona.trim().length <= 8) return persona.trim()
+  if (stripped.length >= 2 && stripped.length <= 8) return stripped
+  return '干货分享'
+}
+
 /** ⭐O368：把确认口播稿确定性编成 VisualScript v2（与 motionPackage zod schema 一一对应）。 */
 function buildKouboMotionScript(opts: {
   copy: string
@@ -541,6 +574,7 @@ function buildKouboMotionScript(opts: {
   styleId: string
   ratio: string
   brand?: string
+  keyword?: string
   tune?: MotionTune
 }): Record<string, unknown> {
   const total = Math.max(3, opts.durationSec)
@@ -580,14 +614,16 @@ function buildKouboMotionScript(opts: {
       return { start: pStart, end: pEnd, text: phrase, words }
     })
   })
-  const firstLine = (lines[0] ?? '干货分享').replace(/[\s\p{P}\p{S}]/gu, '')
-  const events = total >= 3
+  /* ⭐O381：关键词卡严禁照抄首句台词；优先用显式 keyword，否则从全稿提炼实词，5 秒短片只在后半段出现。 */
+  const salient = extractSalientKeyword(opts.copy, opts.keyword)
+  const cardStart = Number(Math.min(Math.max(0.4, total - 2.4), Math.max(0.2, total * 0.45)).toFixed(2))
+  const events = salient !== '' && total >= 3
     ? [{
       type: 'keyword',
-      start: 0.4,
-      end: Number(Math.min(total - 0.1, 4.8).toFixed(2)),
-      keyword: firstLine.slice(0, 8) || '核心观点',
-      sentence: (lines[1] ?? '').replace(/[，,。.!！?？]/g, '').slice(0, 16),
+      start: cardStart,
+      end: Number(Math.min(total - 0.05, cardStart + 2.3).toFixed(2)),
+      keyword: salient,
+      sentence: '',
       slot: 'top-left',
     }]
     : []
@@ -1207,7 +1243,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           durationSec: opts.durationSec,
           styleId: opts.styleId,
           ratio,
-          brand: topic.trim().slice(0, 10) || '口播分享',
+          brand: deriveBrandBadge(topic, persona),
           tune: opts.tune,
         }),
       }),
@@ -1777,8 +1813,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             durationSec: 5,
             styleId: subStyleId,
             ratio,
-            brand: topic.trim().slice(0, 10) || '口播分享',
+            brand: deriveBrandBadge(topic, persona),
           }))})\` 渲染「${activeMotionStyle.name}」动效试演片。`
+          + '   ⛔ 若你自行改写 script.captions，必须按完整语义短句切分（每句 4–12 字），⛔ 禁止从词中间切开（如「抹/平了」「Age/nt」），时间轴交给引擎离线听音对齐。'
         : '',
       '5. 把 **heightlab_motion_package 输出的动效包装试演片**调 `workflow_stage(template=口播视频, stage=生成, status=wait_user, pilot_video="<包装后试演视频绝对路径>", pilot_clean="<第4a步无字幕干净母版绝对路径>")` 回传；⛔ 不要回传 deliverable，⛔ 不要回退成裸片或手写 ASS 字幕。',
     ].filter(Boolean).join('\n')
@@ -2712,7 +2749,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             durationSec: totalSecondsOf(duration, customSeconds),
             styleId: subStyleId,
             ratio,
-            brand: topic.trim().slice(0, 10) || '口播分享',
+            brand: deriveBrandBadge(topic, persona),
             tune: motionTune,
           }))})\` 输出「${activeMotionStyle.name}」动效包装成片（BGM 已在母版中，script.audio.bgmTrack 必须保持 none）。`
         : '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→自检（不要手工拼 ffmpeg）。'
