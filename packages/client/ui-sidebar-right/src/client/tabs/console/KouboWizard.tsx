@@ -935,7 +935,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* ⭐O364：结果页拉取 12 套字幕风格（真实 ASS 渲染缩略图 + 同参数悬浮示例）。 */
   useEffect(() => {
-    if (screen !== 'result') return
+    if (screen !== 'result' && screen !== 'storyboard') return
     let alive = true
     void fetch('/hl/koubo-subtitle-styles')
       .then(r => r.json())
@@ -943,6 +943,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       .catch(() => { /* 宿主未就绪 */ })
     return () => { alive = false }
   }, [screen])
+  const activeSubStyle = subStyles.find(st => st.id === subStyleId) ?? subStyles[0]
 
   /* ⭐O364：模型只负责生成画面；字幕在结果页用确认过的 copyDraft 逐字套版（不重生成画面）。 */
   const applySubtitleStyle = async (style: KouboSubStyle): Promise<void> => {
@@ -1342,7 +1343,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       `服装设定：${clothing.trim() || '沿用参考人物服装'}；动作设定：${characterAction.trim() || '自然口播讲解'}。`,
       '执行要求：',
       '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard" 与 koubo_require_face_ref=' + String(characterAsset !== null && characterRefMode === 'face-only') + '；⛔ 不生成视频）。',
-      '2. 调 `heightlab_koubo_storyboard`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录）合成 storyboard/sheet.jpg 分镜板。',
+      activeSubStyle !== undefined
+        ? `2. 调 \`heightlab_koubo_storyboard\`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录, subtitle_style=${JSON.stringify({ position: activeSubStyle.aRoll.position, fontScale: activeSubStyle.aRoll.fontScale, color: activeSubStyle.aRoll.color, outline: activeSubStyle.aRoll.outline, bold: activeSubStyle.aRoll.bold, font: activeSubStyle.aRoll.font, box: activeSubStyle.aRoll.box, animation: activeSubStyle.aRoll.animation })}) 合成带「${activeSubStyle.name}」字幕的分镜板 storyboard/sheet.jpg。`
+        : '2. 调 `heightlab_koubo_storyboard`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录）合成 storyboard/sheet.jpg 分镜板。',
       "3. 调 `workflow_stage(template=口播视频, stage=声音, status=wait_user, image_sets='<JSON: [{kind:\"storyboard\", segment:N, label:\"段N\", image:\"绝对路径\"}, …]>'` 回传静帧；如有 sheet.jpg 一并附 `{kind:\"scene\", label:\"storyboard-sheet\", image:\"sheet.jpg绝对路径\"}`。",
       '4. ⛔ 不许自己确认或开始生成视频；在对话里只说一句「分镜图好了，请在右侧逐段确认」。',
     ].filter(Boolean)
@@ -1385,7 +1388,13 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       seg1 !== undefined ? `2. 首帧用已确认静帧 \`${seg1.image}\`（传 image_paths）。` : '',
       ...refLines,
       '3. 调 `heightlab_video_generate` 时必须传 `pilot: true`、`duration: 5`、`segment_index: 1`（工具会硬校验 1段×5秒）。',
-      '4. 完成后调 `workflow_stage(template=口播视频, stage=生成, status=wait_user, pilot_video="<试演视频绝对路径>")` 回传；⛔ 不要回传 deliverable。',
+      activeSubStyle !== undefined
+        ? '4. ⭐**试演必须带完整包装**（用户要在试演里直接看到字幕与配乐效果，⛔ 不许只回传裸画面）：'
+          + `把本段台词写成 5 秒 SRT（时间 00:00:00,000 --> 00:00:05,000），调 \`heightlab_video_assemble(segments=["<刚生成的5秒裸片>"], ${ca !== null ? 'voice="segment"' : 'voice="file", audio_path="<voice_studio合成的5秒配音>", audio_speed=' + speed.toFixed(2)}`
+          + `${bgmTrack === 'upload' && bgmUploadPath !== '' ? `, bgm_path="${bgmUploadPath}"` : bgmTrack !== 'none' ? `, bgm_track="${bgmTrack}"` : ''}`
+          + `, output_dir=原目录/pilot, output_name="pilot_packaged", subtitle_srt="<SRT路径>", subtitle_style=${JSON.stringify({ position: activeSubStyle.aRoll.position, fontScale: activeSubStyle.aRoll.fontScale, color: activeSubStyle.aRoll.color, outline: activeSubStyle.aRoll.outline, bold: activeSubStyle.aRoll.bold, font: activeSubStyle.aRoll.font, box: activeSubStyle.aRoll.box, animation: activeSubStyle.aRoll.animation, broll: activeSubStyle.bRoll })})\`。`
+        : '',
+      '5. 把**包装后的试演片**调 `workflow_stage(template=口播视频, stage=生成, status=wait_user, pilot_video="<包装后试演视频绝对路径>")` 回传；⛔ 不要回传 deliverable。',
     ].filter(Boolean).join('\n')
     try {
       await fetch('/hl/wizard-task', {
@@ -1917,7 +1926,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         const d = k('deliverable')
         if (typeof d === 'string' && d.trim() !== '') {
           setDeliverable(d.trim())
-          setCleanMasterPath(prev => (prev === '' ? d.trim() : prev))
+          const cm = k('clean_master')
+          setCleanMasterPath(prev => (prev === '' ? (typeof cm === 'string' && cm.trim() !== '' ? cm.trim() : d.trim()) : prev))
         }
 
         /* ⭐O330：封面三组（poster_sets）。这是 `coverImages` 的**唯一生产者**
@@ -2271,8 +2281,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           + '。⛔ 不许用未确认的静帧，⛔ 不许省略 image_paths。'
         : '',
       '6. 每段生成完调 `workflow_stage`（template=口播视频, status=update, detail="第 N 段完成"）。',
-      '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→烧字幕→自检（不要手工拼 ffmpeg）。'
-        + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。'
+      activeSubStyle !== undefined
+        ? `7. 全部段落完成后先调 \`heightlab_video_assemble\` 合成**无字幕干净母版**（含人声与BGM，不烧字幕），再调一次 \`heightlab_video_assemble\` 从干净母版套用「${activeSubStyle.name}」字幕风格（subtitle_style=${JSON.stringify({ position: activeSubStyle.aRoll.position, fontScale: activeSubStyle.aRoll.fontScale, color: activeSubStyle.aRoll.color, outline: activeSubStyle.aRoll.outline, bold: activeSubStyle.aRoll.bold, font: activeSubStyle.aRoll.font, box: activeSubStyle.aRoll.box, animation: activeSubStyle.aRoll.animation, broll: activeSubStyle.bRoll })}，subtitle_srt 用确认口播稿按各段时长生成）输出带包装成片。`
+        : '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→自检（不要手工拼 ffmpeg）。',
+      + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。'
         + (bgmTrack === 'upload' && bgmUploadPath !== ''
           ? `\n   　⭐**背景音乐**：传 \`bgm_path="${bgmUploadPath}"\`（用户上传，音量默认 0.18，人声闪避 duck 开启）。`
           : bgmTrack !== 'none'
@@ -2327,8 +2339,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           + '   　⛔ 漏传 `voice="file"` 或 `audio_path` → assemble 会报「voice=file 时必须提供存在的 audio_path」，'
           + '或者成片根本没有配音。'
         : '',
-      '10. ⭐**交付必须回传成片路径**：`workflow_stage(template=口播视频, stage=交付, status=done, '
-        + 'deliverable="<成片绝对路径>")` —— 不传这一项，右侧结果页永远拿不到视频。',
+      '10. ⭐**交付必须回传成片与干净母版路径**：`workflow_stage(template=口播视频, stage=交付, status=done, '
+        + 'deliverable="<带包装成片绝对路径>", clean_master="<无字幕干净母版绝对路径>")` —— 不传 deliverable 右侧永远拿不到视频。',
       '11. 生成完必须自检六项：口型同步 / 人物一致 / 声音一致 / **语速是否为 '
         + `${speed.toFixed(2)}×** / 文案每句都说出 / 音频与画面长度差 < 0.5 秒。`
         + '有 FAIL 就**只重生成失败那一段**，不要重跑全部。',
@@ -3213,7 +3225,23 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   if (screen === 'storyboard') {
     const allConfirmed = canAdvanceFromImages('storyboard')
     return shell(<>
-      <div className={css.wizTitle}>分镜确认（{segCount} 段 · 逐张看，不满意单独重出）</div>
+      <div className={css.wizTitle}>分镜确认（{segCount} 段 · 含字幕包装预览）</div>
+      {subStyles.length > 0 ? (
+        <div style={BOX}>
+          <div className={css.wizFieldLabel}>字幕包装风格（试演与成片都会带上所选包装）</div>
+          <div className={css.wizChoices}>
+            {subStyles.map(st => (
+              <button key={st.id} type="button"
+                className={`${css.wizChoice} ${subStyleId === st.id ? css.wizChoiceOn : ''}`}
+                onClick={() => setSubStyleId(st.id)} style={{ padding: 6 }}>
+                <img src={`/hl/koubo-subtitle-thumb?id=${encodeURIComponent(st.id)}`} alt={st.name}
+                  style={{ width: '100%', aspectRatio: '16/9', objectFit: 'cover', borderRadius: 6, display: 'block' }} />
+                <div className={css.wizChoiceTitle} style={{ marginTop: 4 }}>{st.name}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className={css.wizSub}>
         先出每段首帧静帧并拼成一张分镜板（扣生图费用）。全部确认后才会进入付费开拍，且这些静帧会作为各段首帧。
       </div>
@@ -3236,8 +3264,15 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           <div key={seg} style={BOX}>
             <div className={css.wizFieldLabel}>段 {seg} · 台词：{(scriptLines[seg - 1] ?? '').slice(0, 24) || '（见确认文案）'}</div>
             {item !== undefined ? (
-              <img src={item.image.startsWith('http') ? item.image : `/hl/local-media?path=${encodeURIComponent(item.image)}`}
-                alt={`段 ${seg} 静帧`} style={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 10, display: 'block' }} />
+              <div style={{ position: 'relative', width: '100%', maxHeight: 220, borderRadius: 10, overflow: 'hidden', background: '#0f172a' }}>
+                <img src={item.image.startsWith('http') ? item.image : `/hl/local-media?path=${encodeURIComponent(item.image)}`}
+                  alt={`段 ${seg} 静帧`} style={{ width: '100%', maxHeight: 220, objectFit: 'cover', display: 'block' }} />
+                {activeSubStyle !== undefined ? (
+                  <span style={renderSubtitleSample(activeSubStyle.aRoll, 360) as React.CSSProperties}>
+                    {(scriptLines[seg - 1] ?? activeSubStyle.sample).slice(0, 18)}
+                  </span>
+                ) : null}
+              </div>
             ) : <div className={css.wizSub}>静帧生成中…</div>}
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               {item !== undefined ? (
