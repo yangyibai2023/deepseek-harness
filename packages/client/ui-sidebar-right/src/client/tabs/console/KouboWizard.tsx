@@ -762,7 +762,7 @@ function ImageLightbox(props: { src: string; alt: string; onClose: () => void })
 }
 
 interface ImageSetItem {
-  kind: 'scene' | 'storyboard'
+  kind: 'scene' | 'storyboard' | 'broll'
   segment?: number
   label: string
   image: string
@@ -998,6 +998,9 @@ interface KouboSnapshot {
   motionTune?: MotionTune
   /** ⭐O372：已锁定的换装三视图 URL（锁脸+锁服，刷新后仍需传给分镜与量产）。 */
   outfitTaUrl?: string
+  /** ⭐O375：已确认的 B-roll 联动配图与开关。 */
+  brollAssets?: Array<{ label: string; image: string }>
+  brollEnabled?: boolean
   clothingMode?: 'preset' | 'upload' | 'custom'
   clothingUploadedPath?: string
   clothingUploadName?: string
@@ -1091,6 +1094,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [pilotBusy, setPilotBusy] = useState(false)
   const [pilotVideo, setPilotVideo] = useState('')
   const [pilotCleanPath, setPilotCleanPath] = useState('')
+  const [brollAssets, setBrollAssets] = useState<Array<{ label: string; image: string }>>([])
+  const [brollEnabled, setBrollEnabled] = useState(true)
+  const [brollBusy, setBrollBusy] = useState(false)
   const [motionTune, setMotionTune] = useState<MotionTune>(DEFAULT_MOTION_TUNE)
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null)
   const [pilotApproved, setPilotApproved] = useState(false)
@@ -1193,6 +1199,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         master_path: opts.master,
         quality: opts.quality,
         output_dir: `${opts.master.replace(/\/[^/]+$/, '')}/packaged`,
+        ...(brollEnabled && brollAssets.length > 0
+          ? { broll_assets: brollAssets.map(b => ({ source: b.image, label: b.label, keywords: [b.label] })) }
+          : {}),
         script: buildKouboMotionScript({
           copy: opts.copy,
           durationSec: opts.durationSec,
@@ -1636,6 +1645,40 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * 确认过的静帧在 dispatchGenerate 里逐段写进 image_paths。 */
   const segCount = Math.max(1, Math.ceil(totalSecondsOf(duration, customSeconds) / 15))
   const scriptLines = copyDraft.trim().split('\n').filter(l => l.trim() !== '')
+  /* ⭐O375：生成 2 张风格化 B-roll 联动配图（无人物图解/产品示意，讲到对应句子时自动弹出）。 */
+  const dispatchBroll = async (): Promise<void> => {
+    if (brollBusy || copyDraft.trim() === '') return
+    await flushWizardDraft()
+    setBrollBusy(true)
+    const styleHint = subStyleId === 'paper-cutout' || subStyleId === 'paper-theater' || subStyleId === 'vox-collage'
+      ? '剪纸拼贴风插画，分层纸张质感，主体居中'
+      : subStyleId === 'doodle-sketch' || subStyleId === 'whiteboard-chalk'
+        ? '白板手绘示意图，简洁线条与箭头标注'
+        : '扁平 MG 信息图解，干净色块与清晰主体，浅色背景'
+    const lines = [
+      '【模板创作任务】口播视频 · 生成 B-roll 联动配图',
+      '（执行前先读章程 skill：`heightlab-agent-koubo`）',
+      '从下面的口播稿里挑出**最需要画面证据的 2 句**（如拆解步骤/产品细节/数据对比），各生成 1 张 B-roll 配图（9:16）。',
+      `【口播稿】\n${copyDraft.trim()}`,
+      `画面风格：${styleHint}。`,
+      '执行要求：',
+      '1. 每张调 `heightlab_image_generate`（必须传 `koubo_purpose="broll"`、`koubo_require_face_ref=false`、`ratio="9:16"`）。',
+      '   ⛔ B-roll 只画产品/物件/图解/图表，**禁止画人物或人脸**（工具层会硬拦）。',
+      '2. 调 `workflow_stage(template=口播视频, stage=生成, status=update, image_sets=\'<JSON: [{kind:"broll", label:"≤6字角标", image:"绝对路径"}, …共2条]>\')` 回传。',
+      '3. 对话里只说一句「B-roll 配图好了」，⛔ 不要贴路径，不要生成视频。',
+    ].join('\n')
+    try {
+      await fetch('/hl/wizard-task', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, label: '口播视频 · 生成 B-roll 配图', prompt: lines }),
+      })
+    } catch { /* 宿主不在线 */ }
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: '请按「口播视频 · 生成 B-roll 联动配图」继续。' },
+    }))
+    window.setTimeout(() => { setBrollBusy(false) }, 180_000)
+  }
+
   const dispatchStoryboard = async (onlySegment?: number): Promise<void> => {
     if (storyboardBusy) return
     /* ⭐O372：选了人物资产但资产未恢复时，⛔ 禁止无参考出图（此前会产出陌生女性）。 */
@@ -1722,7 +1765,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           + `   a. 先调 \`heightlab_video_assemble(segments=["<刚生成的5秒裸片>"], ${ca !== null ? 'voice="segment"' : 'voice="file", audio_path="<voice_studio合成的5秒配音>", audio_speed=' + speed.toFixed(2)}`
           + `${bgmTrack === 'upload' && bgmUploadPath !== '' ? `, bgm_path="${bgmUploadPath}"` : bgmTrack !== 'none' ? `, bgm_track="${bgmTrack}"` : ''}`
           + ', output_dir=原目录/pilot_clean, output_name="pilot_clean")` 合成**无字幕干净母版**（BGM 已在母版里，VisualScript 的 bgmTrack 必须填 none，⛔ 禁止叠两次 BGM）。\n'
-          + `   b. 再调 \`heightlab_motion_package(action="render", master_path="<干净母版绝对路径>", quality="preview", output_dir=原目录/pilot_packaged, script=${JSON.stringify(buildKouboMotionScript({
+          + `   b. 再调 \`heightlab_motion_package(action="render", master_path="<干净母版绝对路径>", quality="preview", output_dir=原目录/pilot_packaged${brollEnabled && brollAssets.length > 0 ? `, broll_assets=${JSON.stringify(brollAssets.map(b => ({ source: b.image, label: b.label, keywords: [b.label] })))}` : ''}, script=${JSON.stringify(buildKouboMotionScript({
             copy: copyDraft.replace(/\s*\n\s*/g, '，').trim().slice(0, 24),
             durationSec: 5,
             styleId: subStyleId,
@@ -2112,6 +2155,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (typeof snap.subStyleId === 'string' && snap.subStyleId !== '') setSubStyleId(snap.subStyleId)
         if (typeof snap.pilotCleanPath === 'string') setPilotCleanPath(snap.pilotCleanPath)
         if (typeof snap.outfitTaUrl === 'string') setOutfitTaUrl(snap.outfitTaUrl)
+        if (Array.isArray(snap.brollAssets)) setBrollAssets(snap.brollAssets)
+        if (typeof snap.brollEnabled === 'boolean') setBrollEnabled(snap.brollEnabled)
         if (snap.motionTune !== undefined && typeof snap.motionTune === 'object') {
           setMotionTune({
             offsetY: typeof snap.motionTune.offsetY === 'number' ? snap.motionTune.offsetY : 0,
@@ -2201,7 +2246,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       /* ⭐O328：封面风格随快照走（换会话回来不丢选择） */
       coverStyle,
       bgRefPath, bgRefName, entryDesign, sceneImagePath, storyboardImages, storyboardSheet, storyboardConfirmed,
-      subStyleId, pilotCleanPath, motionTune, outfitTaUrl,
+      subStyleId, pilotCleanPath, motionTune, outfitTaUrl, brollAssets, brollEnabled,
     } satisfies KouboSnapshot,
   }
   /* ⭐O372：任何生图/生视频派发前**同步强制落盘**当前选择快照（不等防抖、不要求先跑过文案），
@@ -2328,6 +2373,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
               })
               .filter((x): x is ImageSetItem => x !== null)
             const scenes = parsed.filter(x => x.kind === 'scene' && x.label !== 'storyboard-sheet')
+            const brolls = parsed.filter(x => x.kind === 'broll')
+            if (brolls.length > 0) {
+              setBrollAssets(brolls.map(x => ({ label: x.label, image: x.image })))
+              setBrollBusy(false)
+            }
             const sheet = parsed.find(x => x.label === 'storyboard-sheet')
             const boards = parsed
               .filter((x): x is ImageSetItem & { segment: number } => x.kind === 'storyboard' && typeof x.segment === 'number')
@@ -2650,7 +2700,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             : bgmTrack !== 'none'
               ? `      背景音乐：传 \`bgm_track="${bgmTrack}"\`（内置原创曲库，零费用，音量 0.18，duck 开启）。\n`
               : '      背景音乐：本次不加。\n')
-          + `   b. 再调 \`heightlab_motion_package(action="render", master_path="<干净母版绝对路径>", quality="final", output_dir=原目录/packaged, script=${JSON.stringify(buildKouboMotionScript({
+          + `   b. 再调 \`heightlab_motion_package(action="render", master_path="<干净母版绝对路径>", quality="final", output_dir=原目录/packaged${brollEnabled && brollAssets.length > 0 ? `, broll_assets=${JSON.stringify(brollAssets.map(b => ({ source: b.image, label: b.label, keywords: [b.label] })))}` : ''}, script=${JSON.stringify(buildKouboMotionScript({
             copy: copyDraft,
             durationSec: totalSecondsOf(duration, customSeconds),
             styleId: subStyleId,
@@ -3618,6 +3668,29 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       {storyboardImages.length === 0 && !storyboardBusy ? (
         primaryBtn(`生成分镜静帧（${segCount} 段 × 1 张）`, false, () => { void dispatchStoryboard() })
+      ) : null}
+      {storyboardImages.length > 0 ? (
+        <div style={BOX}>
+          <div className={css.wizFieldLabel}>B-roll 联动配图（讲到拆解/产品/数据时自动弹出，与口播画面呼应）</div>
+          {brollAssets.length > 0 ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginBottom: 8 }}>
+              {brollAssets.map((b, i) => (
+                <div key={`${b.image}-${i}`} style={{ position: 'relative', borderRadius: 8, overflow: 'hidden', border: '1px solid rgba(148,163,184,0.25)' }}>
+                  <img src={`/hl/local-media?path=${encodeURIComponent(b.image)}`} alt={b.label}
+                    style={{ width: '100%', aspectRatio: '9/16', maxHeight: 180, objectFit: 'cover', display: 'block', cursor: 'zoom-in' }}
+                    onClick={() => setLightbox({ src: `/hl/local-media?path=${encodeURIComponent(b.image)}`, alt: b.label })} />
+                  <span style={{ position: 'absolute', left: 6, bottom: 6, padding: '1px 7px', borderRadius: 6, background: 'rgba(15,23,42,0.78)', color: '#fff', fontSize: 11 }}>{b.label}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {ghostBtn(brollBusy ? '正在生成 B-roll…' : brollAssets.length > 0 ? '重出 B-roll 配图' : '生成 B-roll 联动配图', () => { void dispatchBroll() })}
+            <button type="button" className={css.wizBtn} onClick={() => setBrollEnabled(v => !v)}>
+              {brollEnabled ? '✓ 已启用 B-roll 联动' : '已关闭 B-roll 联动'}
+            </button>
+          </div>
+        </div>
       ) : null}
       {storyboardBusy ? <div className={css.wizSub}>正在生成静帧并拼分镜板…</div> : null}
       {Array.from({ length: segCount }, (_, i) => i + 1).map((seg) => {
