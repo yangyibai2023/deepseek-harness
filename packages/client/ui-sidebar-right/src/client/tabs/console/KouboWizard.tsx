@@ -140,6 +140,7 @@ const LABELS: Partial<Record<Screen, string>> = {
 
 /** 瞬时屏：引擎正在跑，不是可停留位置。 */
 const TRANSIENT: Screen[] = ['planning', 'generating']
+function hasVideoForPackaging(d: string | null): d is string { return typeof d === 'string' && d.trim() !== '' }
 
 /**
  * 时长档位 + **对应的口播字数区间**。
@@ -464,6 +465,52 @@ function totalSecondsOf(id: DurationId, customText: string): number {
   }
   return Number(id)
 }
+interface SubARoll {
+  position: number
+  fontScale: number
+  color: string
+  outline: number
+  bold: boolean
+  font: string
+  box: boolean
+  animation: 'none' | 'pop' | 'fade'
+}
+interface KouboSubStyle {
+  id: string
+  name: string
+  thumb: string
+  sample: string
+  aRoll: SubARoll
+  bRoll: { mode: 'same' | 'label' | 'ticker' | 'hidden'; text?: string }
+  packaging: string[]
+  desc: string
+}
+/** ⭐O364：悬浮示例渲染单一函数（与 kouboSubtitles.subtitleSampleCss 同公式：fontSize = previewWidth × fontScale）。 */
+function renderSubtitleSample(a: SubARoll, previewWidthPx: number): Record<string, string> {
+  const fontSize = Math.max(12, Math.round(previewWidthPx * a.fontScale))
+  const outlinePx = Math.max(0, Math.round(fontSize * (a.outline ?? 0)))
+  const textShadow = outlinePx > 0
+    ? `${outlinePx}px 0 #000, -${outlinePx}px 0 #000, 0 ${outlinePx}px #000, 0 -${outlinePx}px #000`
+    : 'none'
+  return {
+    position: 'absolute', left: '6px', right: '6px',
+    top: `${Math.round((a.position ?? 0.85) * 100)}%`, transform: 'translateY(-50%)',
+    textAlign: 'center', fontFamily: a.font || 'PingFang SC', fontSize: `${fontSize}px`,
+    fontWeight: a.bold ? '700' : '400', color: a.color || '#ffffff',
+    background: a.box ? 'rgba(0,0,0,0.62)' : 'transparent',
+    borderRadius: a.box ? '6px' : '0', padding: a.box ? '3px 6px' : '0',
+    textShadow, lineHeight: '1.25', pointerEvents: 'none',
+    animation: a.animation === 'pop' ? 'kouboSubPop 0.9s ease-out infinite alternate'
+      : a.animation === 'fade' ? 'kouboSubFade 1.4s ease-in-out infinite alternate' : 'none',
+  }
+}
+function describeSubParams(a: SubARoll): string {
+  const pos = a.position >= 0.8 ? '贴底' : a.position <= 0.35 ? '居中偏上' : '居中'
+  const stroke = a.box ? '带底块' : a.outline === 0 ? '无描边' : a.outline >= 0.05 ? '黑边加粗' : '轻描边'
+  const anim = a.animation === 'pop' ? '逐词弹出' : a.animation === 'fade' ? '淡入' : '直出'
+  return `${a.bold ? '粗体' : '细体'} · ${pos} · ${stroke} · ${anim}`
+}
+
 interface ImageSetItem {
   kind: 'scene' | 'storyboard'
   segment?: number
@@ -772,6 +819,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [storyboardSheet, setStoryboardSheet] = useState('')
   const [storyboardConfirmed, setStoryboardConfirmed] = useState<number[]>([])
   const [storyboardBusy, setStoryboardBusy] = useState(false)
+  const [subStyles, setSubStyles] = useState<KouboSubStyle[]>([])
+  const [subStyleId, setSubStyleId] = useState('clean')
+  const [hoverSubId, setHoverSubId] = useState<string | null>(null)
+  const [subBusy, setSubBusy] = useState(false)
   /* ⭐O321 第 ⑦ 步：生成封面。
    *
    * ## 复用爆款复刻的现成链路（不重写）
@@ -830,6 +881,50 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     }))
     /* 120s 兜底：到点还没图就解除 busy，让用户能重试（不留死等） */
     window.setTimeout(() => { setCoverBusy(false) }, 120_000)
+  }
+
+  /* ⭐O364：结果页拉取 12 套字幕风格（真实 ASS 渲染缩略图 + 同参数悬浮示例）。 */
+  useEffect(() => {
+    if (screen !== 'result') return
+    let alive = true
+    void fetch('/hl/koubo-subtitle-styles')
+      .then(r => r.json())
+      .then((d: { styles?: KouboSubStyle[] }) => { if (alive && Array.isArray(d.styles)) setSubStyles(d.styles) })
+      .catch(() => { /* 宿主未就绪 */ })
+    return () => { alive = false }
+  }, [screen])
+
+  /* ⭐O364：模型只负责生成画面；字幕在结果页用确认过的 copyDraft 逐字套版（不重生成画面）。 */
+  const applySubtitleStyle = async (style: KouboSubStyle): Promise<void> => {
+    if (!hasVideoForPackaging(deliverable) || subBusy) return
+    setSubBusy(true)
+    const fmt = (sec: number): string => {
+      const mm = Math.floor(sec / 60)
+      const ss = Math.floor(sec % 60)
+      const ms = Math.round((sec % 1) * 1000)
+      return `00:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')},${String(ms).padStart(3, '0')}`
+    }
+    const lines = copyDraft.trim().split('\n').filter(l => l.trim() !== '')
+    const srt = lines.map((line, i) => `${String(i + 1)}\n${fmt(i * 3)} --> ${fmt((i + 1) * 3)}\n${line.trim()}\n`).join('\n')
+    const a = style.aRoll
+    const task = [
+      '【模板创作任务】口播视频 · 套用字幕包装',
+      '（执行前先读章程 skill：`heightlab-agent-koubo`）',
+      `对已有成片 \`${deliverable}\` 套用字幕风格「${style.name}」（⛔ 不要重新生成视频，只调一次 assemble 包装）：`,
+      `1. 把下面逐字文案写成 SRT 文件（⛔ 不许用转录、不许改字；时间轴按各段实际时长均分）：\n${srt}`,
+      `2. 调 \`heightlab_video_assemble(segments=["${deliverable}"], voice="original", output_dir=原目录/packaged, output_name="${style.id}.mp4", subtitle_srt="<SRT路径>", subtitle_style=${JSON.stringify({ position: a.position, fontScale: a.fontScale, color: a.color, outline: a.outline, bold: a.bold, font: a.font, box: a.box, animation: a.animation, broll: style.bRoll })})\``,
+      '3. 把包装后的成片路径回传 `workflow_stage(template=口播视频, stage=交付, status=done, deliverable="<新成片绝对路径>")`。',
+    ].join('\n')
+    try {
+      await fetch('/hl/wizard-task', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, label: `口播视频 · 字幕包装（${style.name}）`, prompt: task }),
+      })
+    } catch { /* 宿主不在线 */ }
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: `请按「口播视频 · 套用字幕包装」继续，使用「${style.name}」风格。` },
+    }))
+    window.setTimeout(() => { setSubBusy(false) }, 120_000)
   }
 
   /* ⭐O321 第 ⑦ 步：发布交接。
@@ -1307,7 +1402,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
      * ⭐O323 N5/N6：两个方向都要成立 ——
      *   用我的形象 + 已选人物资产 → 无声音屏（N5）
      *   不是那个声音（AI 人物 / 不要人物 / 选了档但还没选具体人物）→ 有声音屏（N6） */
-    if (s === 'voice') return !(figure === 'asset' && characterAsset !== null && characterRefMode === 'motion')
+    /* ⭐O365（1211 用户纠正「不要选音色，但依然要能控制声音」）：屏永远在，只隐藏音色组。 */
+    if (s === 'voice') return true
     /* ⭐O323 N7：场景/服装**不再寄生在「谁来讲」屏**（用户原话：
      * 「那个谁来讲，那个页面只出现他自己单独一页，下面不要加场景和服装，
      *   场景和服装单独他俩在一页」）。
@@ -2022,16 +2118,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '6. 每段生成完调 `workflow_stage`（template=口播视频, status=update, detail="第 N 段完成"）。',
       '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→烧字幕→自检（不要手工拼 ffmpeg）。'
         + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。'
-        /* ⭐⭐O321：字幕样式与调性**联动** —— 用户在第 ④ 步选了一次调性，
-         * 画面和字幕同时按它走。这是罗根做不到的（它的剪辑模板与字幕是两套）。
-         * ⛔ 必须显式给出 subtitle_style，否则 assemble 会用默认样式（与所选调性不符）。 */
-        + (moodObj !== undefined
-          ? `\n   　⭐**字幕样式必须用这套参数**（与所选调性「${moodObj.name}」配套，不要自己另选）：\n`
-            + `   　\`heightlab_video_assemble(subtitle_style={position: ${String(moodObj.subtitle.position)}, `
-            + `fontScale: ${String(moodObj.subtitle.fontScale)}, color: "${moodObj.subtitle.color}", `
-            + `outline: ${String(moodObj.subtitle.outline)}})\`\n`
-            + '   　⛔ 如果嘴上说"加了字幕"但没传这组参数，用户看到的样式就和选的调性不一致。'
-          : ''),
+        /* ⭐O364：字幕归结果页包装层，生成阶段不烧字幕（模型只负责生成画面）。 */,
       '8. ⭐⭐**语速必须落实**（O324 / O325）：'
         + (voice === 'none'
           ? '本次不合成配音，语速不适用。'
@@ -2555,7 +2642,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       {/* ⭐O176g 既有规范：人物资产自带声音 → 明确告知，后面不再让他选声音 */}
       {figure === 'asset' && characterAsset !== null && characterRefMode === 'motion' ? (
         <div className={css.wizSub}>
-          连动作模式会沿用这个人物资产自带的声音与口型，后面不再单独选音色（语气与语速仍可控制）。
+          连动作模式会沿用这个人物资产自带的声音与口型，下一步不用再选音色，但仍可调语气与语速。
           {/* ⭐⭐⭐O325（1208 用户纠正）：「选了我的资产空间的人物，应该也是能调语速的，
              其实在提示词里去说，对吧？」——对。
               ⛔ 我上一版在这里写「本次不会对音轨做变速」，措辞让人以为**语速不可调**，
@@ -2804,20 +2891,27 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    *    → 按用户拍板走文案层：语气词/标点/断句 + prompt 表演描述。 */
   if (screen === 'voice') {
     const toneCur = TONES.find(t => t.id === tone)
+    /* ⭐O365 三档逻辑：仅「人物视频资产 + 连动作模式」由模型现场说出（隐藏音色组）；
+     * face-only / 纯照片 / AI 人物均需单独配音，显示音色组。 */
+    const showVoiceSource = !(figure === 'asset' && characterAsset?.videoUrl && characterRefMode === 'motion')
     return shell(<>
       <div className={css.wizTitle}>用什么声音？</div>
       <div className={css.wizSub}>全程同一个音色。换声比换人更容易被听出来。</div>
-      <div className={css.wizChoices}>
-        {VOICES.filter(v => v.id !== 'none' || figure === 'none').map(v => (
-          <button key={v.id} type="button"
-            className={`${css.wizChoice} ${voice === v.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setVoice(v.id)}>
-            <div className={css.wizChoiceTitle}>{v.name}</div>
-            <div className={css.wizChoiceDesc}>{v.desc}</div>
-          </button>
-        ))}
-      </div>
-      {voice === 'asset' ? (
+      {!showVoiceSource ? (
+        <div className={css.wizSub} style={{ color: '#15803d' }}>✅ 这个人自带声音，不用再选音色</div>
+      ) : (
+        <div className={css.wizChoices}>
+          {VOICES.filter(v => v.id !== 'none' || figure === 'none').map(v => (
+            <button key={v.id} type="button"
+              className={`${css.wizChoice} ${voice === v.id ? css.wizChoiceOn : ''}`}
+              onClick={() => setVoice(v.id)}>
+              <div className={css.wizChoiceTitle}>{v.name}</div>
+              <div className={css.wizChoiceDesc}>{v.desc}</div>
+            </button>
+          ))}
+        </div>
+      )}
+      {showVoiceSource && voice === 'asset' ? (
         !voiceLoaded ? (
           <div className={css.wizSub}>正在读取音色资产…</div>
         ) : voiceList.length === 0 ? (
@@ -2846,8 +2940,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         )
       ) : null}
 
-      {voice !== 'none' ? (
+      {(voice !== 'none' || !showVoiceSource) ? (
         <>
+          {!showVoiceSource ? (
+            <div className={css.wizSub}>语气与语速通过「表演指令」控制（写进每段画面要求），不是对已合成音轨做物理变速。</div>
+          ) : null}
           <div className={css.wizFieldLabel}>语气</div>
           <div className={css.wizChoices}>
             {TONES.map(t => (
@@ -2898,7 +2995,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('voice')))}
-        {primaryBtn('下一步', voice === 'asset' && voiceAsset === null, () => goNext(nextFrom('voice')))}
+        {primaryBtn('下一步', showVoiceSource && voice === 'asset' && voiceAsset === null, () => goNext(nextFrom('voice')))}
       </div>
       {figure === 'none' && voice === 'none' ? (
         <div className={css.wizSub} style={{ color: '#b45309' }}>
@@ -3316,6 +3413,48 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
     {!hasVideo && copyDraft.trim() !== '' ? (
       <div className={css.wizSummary} style={{ fontSize: 13 }}>口播稿已保留，重试不用重写。</div>
+    ) : null}
+
+    {hasVideo ? (
+      <style>{'@keyframes kouboSubPop{from{transform:translateY(-50%) scale(.86);opacity:.4}to{transform:translateY(-50%) scale(1.04);opacity:1}}@keyframes kouboSubFade{from{opacity:.25}to{opacity:1}}'}</style>
+    ) : null}
+    {hasVideo ? (
+      <div style={{ marginTop: 14 }}>
+        <div className={css.wizFieldLabel}>字幕包装风格（12 套 · 悬浮看示例，选中只套字幕不重生成画面）</div>
+        <div className={css.wizChoices}>
+          {subStyles.map((st) => {
+            const active = subStyleId === st.id
+            const hovered = hoverSubId === st.id
+            return (
+              <button key={st.id} type="button"
+                className={`${css.wizChoice} ${active ? css.wizChoiceOn : ''}`}
+                onMouseEnter={() => setHoverSubId(st.id)}
+                onMouseLeave={() => setHoverSubId(cur => (cur === st.id ? null : cur))}
+                onClick={() => { setSubStyleId(st.id); void applySubtitleStyle(st) }}
+                style={{ padding: 8 }}>
+                <div style={{ position: 'relative', width: '100%', aspectRatio: '16/9', borderRadius: 8, overflow: 'hidden', background: '#0f172a' }}>
+                  <img src={`/hl/koubo-subtitle-thumb?id=${encodeURIComponent(st.id)}`} alt={`${st.name}缩略图`}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                  {hovered ? (
+                    <div data-subtitle-sample={st.id} style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,42,.88)', zIndex: 2 }}>
+                      <span style={renderSubtitleSample(st.aRoll, 220) as React.CSSProperties}>{st.sample}</span>
+                    </div>
+                  ) : null}
+                </div>
+                <div className={css.wizChoiceTitle} style={{ marginTop: 6 }}>{st.name}{active ? ' ✓' : ''}</div>
+                {hovered ? (
+                  <div className={css.wizChoiceDesc}>
+                    {describeSubParams(st.aRoll)}<br />
+                    A-roll ✓ · B-roll {st.bRoll.mode === 'hidden' ? '不显示字幕' : st.bRoll.mode === 'label' ? '角标' : st.bRoll.mode === 'ticker' ? '跑马灯' : '同风格'}
+                  </div>
+                ) : (
+                  <div className={css.wizChoiceDesc}>{subBusy && active ? '套版中…' : st.desc}</div>
+                )}
+              </button>
+            )
+          })}
+        </div>
+      </div>
     ) : null}
 
     {/* ⭐O321：两个新增出口（只在有片时出现 —— 没片时点封面/发布没有意义） */}
