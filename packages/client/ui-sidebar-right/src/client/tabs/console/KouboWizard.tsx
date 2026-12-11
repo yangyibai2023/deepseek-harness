@@ -141,6 +141,18 @@ const LABELS: Partial<Record<Screen, string>> = {
 /** 瞬时屏：引擎正在跑，不是可停留位置。 */
 const TRANSIENT: Screen[] = ['planning', 'generating']
 function hasVideoForPackaging(d: string | null): d is string { return typeof d === 'string' && d.trim() !== '' }
+/** ⭐O333：从确认过的逐字口播稿确定性生成 SRT（零模型调用、不改字）。 */
+function buildKouboSrt(copy: string): string {
+  const fmt = (sec: number): string => {
+    const mm = Math.floor(sec / 60)
+    const ss = Math.floor(sec % 60)
+    const ms = Math.round((sec % 1) * 1000)
+    return `00:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')},${String(ms).padStart(3, '0')}`
+  }
+  return copy.trim().split('\n').filter(l => l.trim() !== '')
+    .map((line, i) => `${String(i + 1)}\n${fmt(i * 3)} --> ${fmt((i + 1) * 3)}\n${line.trim()}\n`).join('\n')
+}
+function faceRefForPilot(u?: string): string { return u !== undefined && u !== '' ? `人脸参考传 image_urls=["${u}"]（只锁脸）。` : '' }
 
 /**
  * 时长档位 + **对应的口播字数区间**。
@@ -387,6 +399,14 @@ type ToneId = (typeof TONES)[number]['id']
  *   ③ 交付前：assemble 自检里比对音轨与画面时长，差太多会如实报出来
  * ⛔ **不碰 fork 的 TTS 参数**：fork 侧 `DisallowUnknownFields` 严格校验，
  *   没部署就不许传（O310 同族教训：传了等于把整条 TTS 打挂）。 */
+const BGM_OPTIONS = [
+  { id: 'none', name: '不加背景音乐', desc: '只保留人声' },
+  { id: 'calm', name: '温和氛围', desc: '轻柔垫底，适合知识/观点' },
+  { id: 'upbeat', name: '轻快氛围', desc: '节奏明快，适合种草/活力' },
+  { id: 'focus', name: '专业沉稳', desc: '低饱和垫底，适合商业/数据' },
+  { id: 'warm', name: '暖调氛围', desc: '温暖柔和，适合故事/生活' },
+] as const
+
 const SPEED_MIN = 0.5
 const SPEED_MAX = 2.0
 const SPEED_STEP = 0.05
@@ -451,6 +471,9 @@ const DEFAULT_ENTRY_DESIGN: EntryDesign = {
   eyeLine: '上三分之一', headBackdrop: '深色哑光净墙，无装饰、无屏幕、无灯点',
 }
 /** 与 services/mcp-tools/src/tools/kouboScene.ts 同句式（基线探针逐字核对）。 */
+function buildClothingCacheKey(characterRef: string, clothingId: string): string {
+  return `${characterRef.trim()}:${clothingId.trim().toLowerCase().replace(/\s+/g, '-')}`
+}
 function buildEntryDesignText(r: '9:16' | '16:9' | '1:1', d: EntryDesign): string {
   return `【入画设计】本图将用于 ${d.shotSize} 口播（画幅 ${r}），机位${d.cameraHeight}，人物占画面高度约 ${String(Math.round(d.personHeightPct))}%，`
     + `眼睛位于画面高度约 ${d.eyeLine.trim()} 处；人物位置（画面中下部）必须留出干净的空气，`
@@ -721,6 +744,10 @@ interface KouboSnapshot {
   copyMode?: 'remix' | 'original'
   mood?: MoodId
   tone?: ToneId
+  /** ⭐O362：BGM 选择（none / calm / upbeat / focus / warm / upload）。 */
+  bgmTrack?: string
+  bgmUploadPath?: string
+  bgmUploadName?: string
   /** ⭐O324：连续倍速 0.5–2.0（旧快照的 'slow'/'normal'/'fast' 由 v4 迁移）。 */
   speed?: number
   bgMode?: 'preset' | 'upload' | 'custom' | 'reference'
@@ -823,6 +850,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [subStyleId, setSubStyleId] = useState('clean')
   const [hoverSubId, setHoverSubId] = useState<string | null>(null)
   const [subBusy, setSubBusy] = useState(false)
+  const [pilotBusy, setPilotBusy] = useState(false)
+  const [pilotVideo, setPilotVideo] = useState('')
+  const [pilotApproved, setPilotApproved] = useState(false)
+  const [bgmTrack, setBgmTrack] = useState('none')
+  const [bgmUploadPath, setBgmUploadPath] = useState('')
+  const [bgmUploadName, setBgmUploadName] = useState('')
+  const [bgmUploading, setBgmUploading] = useState(false)
+  const [outfitTaUrl, setOutfitTaUrl] = useState('')
+  const [outfitTaBusy, setOutfitTaBusy] = useState(false)
+  const [outfitTaCached, setOutfitTaCached] = useState(false)
   /* ⭐O321 第 ⑦ 步：生成封面。
    *
    * ## 复用爆款复刻的现成链路（不重写）
@@ -898,14 +935,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const applySubtitleStyle = async (style: KouboSubStyle): Promise<void> => {
     if (!hasVideoForPackaging(deliverable) || subBusy) return
     setSubBusy(true)
-    const fmt = (sec: number): string => {
-      const mm = Math.floor(sec / 60)
-      const ss = Math.floor(sec % 60)
-      const ms = Math.round((sec % 1) * 1000)
-      return `00:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')},${String(ms).padStart(3, '0')}`
-    }
-    const lines = copyDraft.trim().split('\n').filter(l => l.trim() !== '')
-    const srt = lines.map((line, i) => `${String(i + 1)}\n${fmt(i * 3)} --> ${fmt((i + 1) * 3)}\n${line.trim()}\n`).join('\n')
+    const srt = buildKouboSrt(copyDraft)
     const a = style.aRoll
     const task = [
       '【模板创作任务】口播视频 · 套用字幕包装',
@@ -1173,6 +1203,48 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [coverStyle, setCoverStyle] = useState<CoverStyleId>('clean-pop')
   const [copyDraft, setCopyDraft] = useState('')
 
+  /* ⭐O361：同一人物×同一服装只生成一次换装三视图（clothingTurnaroundCache 复用，不重复扣费）。 */
+  const clothingIdForCache = clothingMode === 'upload'
+    ? `upload:${clothingUploadedPath.split('/').pop() ?? 'custom'}`
+    : clothing.trim()
+  const requestOutfitTurnaround = async (force = false): Promise<void> => {
+    if (characterAsset === null || clothingIdForCache === '' || outfitTaBusy) return
+    const cacheKey = buildClothingCacheKey(characterAsset.ref, clothingIdForCache)
+    setOutfitTaBusy(true)
+    try {
+      if (!force) {
+        const q = await fetch(`/hl/characters/${encodeURIComponent(characterAsset.ref)}/clothing-turnaround?clothing_id=${encodeURIComponent(cacheKey)}`).then(r => r.json()) as { ok?: boolean; status?: string; turnaround_url?: string }
+        if (q.ok === true && q.status === 'ready' && typeof q.turnaround_url === 'string') {
+          setOutfitTaUrl(q.turnaround_url)
+          setOutfitTaCached(true)
+          setOutfitTaBusy(false)
+          return
+        }
+      }
+      const res = await fetch(`/hl/characters/${encodeURIComponent(characterAsset.ref)}/clothing-turnaround`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clothing_id: cacheKey, outfit: clothingIdForCache }),
+      }).then(r => r.json()) as { ok?: boolean; turnaround_url?: string; cached?: boolean; message?: string }
+      if (res.ok === true && typeof res.turnaround_url === 'string') {
+        setOutfitTaUrl(res.turnaround_url)
+        setOutfitTaCached(res.cached === true)
+      }
+    } catch { /* 宿主不在线 */ } finally { setOutfitTaBusy(false) }
+  }
+
+  const onUploadBgm = async (file: File | null): Promise<void> => {
+    if (file === null) return
+    setBgmUploading(true)
+    try {
+      const p = await uploadAsset('audio', file)
+      setBgmUploadPath(p)
+      setBgmUploadName(file.name)
+      setBgmTrack('upload')
+    } catch {
+      setBgmUploadName('上传失败，请重试')
+    } finally { setBgmUploading(false) }
+  }
+
   const onUploadBgRef = async (file: File | null): Promise<void> => {
     if (file === null) return
     setBgRefUploading(true)
@@ -1214,14 +1286,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     const text = [
       '【模板创作任务】口播视频 · 生成场景候选',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
+      bgMode === 'reference' ? '先拆解参考截图的 6 项：画幅 / 景别 / 机位 / 光位 / 虚化 / 冷暖比；B/C 同构变体必须逐项继承光位、虚化、冷暖比、机位、景别，只换家具道具。' : '',
       `画幅：${ratio}。先调 \`heightlab_koubo_prompt(action="scene", ratio="${ratio}", entry_design=${JSON.stringify({ ...entryDesign, ratio })}, ${bgMode === 'reference' ? `reference_image="${bgRefPath}", topic="${desc}"` : `description="${desc}"`})\` 编译并校验入画五问，拿到 3 条标准 prompt 后**逐字原样**出图（⛔ 不许一张张试、不许省略【入画设计】）。参考草案：`,
       ...prompts.map(x => `- ${x}`),
+    ].filter(Boolean).concat([
       '执行要求：',
       '1. 逐条调 `heightlab_image_generate`（带 image_source 的按图改图；ratio 传当前画幅），共 3 张。',
       '2. 生成后调 `workflow_stage(template=口播视频, stage=声音, status=wait_user, '
         + "image_sets='<JSON: [{kind:\"scene\", label:\"原图还原\"|\"方案 1\", image:\"绝对路径\"}, …共3条]>'` 回传。",
       '3. ⛔ 不许自己挑一张继续，⛔ 不要生成视频；在对话里只说一句「3 张背景候选好了，请在右侧挑一张」。',
-    ].join('\n')
+    ]).join('\n')
     try {
       await fetch('/hl/wizard-task', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1268,6 +1342,36 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       detail: { text: '请按「口播视频 · 生成分镜静帧」继续（任务参数已由右侧创作控制台下发）。' },
     }))
     window.setTimeout(() => { setStoryboardBusy(false) }, 240_000)
+  }
+
+  /* ⭐O349 5 秒试演（mode: 'pilot' | 'full'）：只烧第 1 段 5 秒，用户点「通过，量产」才进全片。 */
+  const dispatchPilot = async (): Promise<void> => {
+    if (pilotBusy || !storyboardConfirmed.includes(1)) return
+    setPilotBusy(true)
+    setPilotVideo('')
+    setPilotApproved(false)
+    const seg1 = storyboardImages.find(x => x.segment === 1)
+    const mode: 'pilot' | 'full' = 'pilot'
+    const task = [
+      '【模板创作任务】口播视频 · 5秒试演',
+      '（执行前先读章程 skill：`heightlab-agent-koubo`）',
+      `mode: '${mode}' —— ⛔ 只生成第 1 段 5 秒试演（duration=5, segment_index=1, pilot=true），⛔ 禁止量产其余段落。`,
+      `1. 调 \`heightlab_koubo_prompt(action="compile", segment_index=1, duration=5, ratio="${ratio}", ...\` 编译第 1 段前 5 秒台词。`,
+      seg1 !== undefined ? `2. 首帧用已确认静帧 \`${seg1.image}\`（传 image_paths）。` : '',
+      faceRefForPilot(characterAsset?.frameUrls[0]),
+      '3. 调 `heightlab_video_generate` 时必须传 `pilot: true`、`duration: 5`、`segment_index: 1`、`retry: false`（工具会硬校验 1段×5秒）。',
+      '4. 完成后调 `workflow_stage(template=口播视频, stage=生成, status=wait_user, pilot_video="<试演视频绝对路径>")` 回传；⛔ 不要回传 deliverable。',
+    ].filter(Boolean).join('\n')
+    try {
+      await fetch('/hl/wizard-task', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, label: '口播视频 · 5秒试演', prompt: task }),
+      })
+    } catch { /* 宿主不在线 */ }
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: '请按「口播视频 · 5秒试演」继续，只生成第 1 段 5 秒。' },
+    }))
+    window.setTimeout(() => { setPilotBusy(false) }, 300_000)
   }
 
   /** ⭐O352 单一放行判定：凡生图必过闸，未确认/未选齐 → 「下一步」禁用。 */
@@ -1612,6 +1716,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (snap.copyMode === 'remix' || snap.copyMode === 'original') setCopyMode(snap.copyMode)
         if (MOODS.some(x => x.id === snap.mood)) setMood(snap.mood as MoodId)
         if (TONES.some(x => x.id === snap.tone)) setTone(snap.tone as ToneId)
+        if (typeof snap.bgmTrack === 'string') setBgmTrack(snap.bgmTrack)
+        if (typeof snap.bgmUploadPath === 'string') setBgmUploadPath(snap.bgmUploadPath)
+        if (typeof snap.bgmUploadName === 'string') setBgmUploadName(snap.bgmUploadName)
         /* ⭐O324：旧快照 speed 是 'slow'/'normal'/'fast' 字符串，新代码是数字。
          * 必须做一次迁移，否则老用户的历史快照一恢复就把 speed 变成 NaN
          * （滑杆 value=NaN = React 警告 + 数字显示不出来）。 */
@@ -1708,6 +1815,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       customSeconds, ratio, characterRefMode, characterAction,
       /* ⭐O321 新增（第 ②/④/⑤/③ 步） */
       writeStyle, persona, sourceTitle, copyMode, mood, tone, speed, bgMode, bgPreset, bgCustom, clothing,
+      bgmTrack, bgmUploadPath, bgmUploadName,
       bgUploadedPath, bgUploadName, clothingMode, clothingUploadedPath, clothingUploadName,
       /* ⭐O328：封面风格随快照走（换会话回来不丢选择） */
       coverStyle,
@@ -1768,6 +1876,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         const draft = k('copy_draft')
         if (typeof draft === 'string' && draft.trim() !== '') {
           setCopyDraft(prev => (prev === draft.trim() ? prev : draft.trim()))
+        }
+        const pv = k('pilot_video')
+        if (typeof pv === 'string' && pv.trim() !== '') {
+          setPilotVideo(pv.trim())
+          setPilotBusy(false)
         }
         /* 成片路径——**必须读**，否则结果页永远空（O175ci 教训） */
         const d = k('deliverable')
@@ -2092,6 +2205,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
                   + (characterAsset.frameUrls.length > 0
                     ? `\n   - 参考关键帧（\`image_urls\`）：${characterAsset.frameUrls.map(u => `\`${u}\``).join('、')}`
                     : ''))
+              + (outfitTaUrl !== ''
+                ? `\n   - **换装三视图（已锁定脸+服装）**：\`${outfitTaUrl}\`（作为 \`image_urls\` 首图，⛔ 不要再用文字描述服装）。`
+                : '')
               + (characterAction.trim() !== ''
                 ? `\n   - **用户指定的人物动作 / 造型**：${characterAction.trim()}`
                 : '')
@@ -2118,6 +2234,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '6. 每段生成完调 `workflow_stage`（template=口播视频, status=update, detail="第 N 段完成"）。',
       '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→烧字幕→自检（不要手工拼 ffmpeg）。'
         + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。'
+        + (bgmTrack === 'upload' && bgmUploadPath !== ''
+          ? `\n   　⭐**背景音乐**：传 \`bgm_path="${bgmUploadPath}"\`（用户上传，音量默认 0.18，人声闪避 duck 开启）。`
+          : bgmTrack !== 'none'
+            ? `\n   　⭐**背景音乐**：传 \`bgm_track="${bgmTrack}"\`（内置原创曲库，零费用；音量默认 0.18，人声闪避 duck 开启）。`
+            : '\n   　背景音乐：本次不加（不要自行添加）。')
         /* ⭐O364：字幕归结果页包装层，生成阶段不烧字幕（模型只负责生成画面）。 */,
       '8. ⭐⭐**语速必须落实**（O324 / O325）：'
         + (voice === 'none'
@@ -2839,6 +2960,21 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </div>
         </>
       ) : null}
+      {figure === 'asset' && characterAsset !== null && clothingIdForCache !== '' && (clothingMode !== 'upload' || clothingUploadedPath !== '') ? (
+        <div style={BOX}>
+          <div className={css.wizFieldLabel}>换装三视图（锁定脸 + 这套衣服，同一组合只生成一次）</div>
+          {outfitTaUrl !== '' ? (
+            <>
+              <img src={outfitTaUrl.startsWith('http') ? outfitTaUrl : `/hl/local-media?path=${encodeURIComponent(outfitTaUrl)}`}
+                alt="换装三视图" style={{ width: '100%', borderRadius: 10, display: 'block' }} />
+              <div className={css.wizSub}>{outfitTaCached ? '✓ 已命中缓存，本次未重复扣费' : '✓ 已生成并缓存，可复用'}</div>
+            </>
+          ) : null}
+          {ghostBtn(outfitTaBusy ? '正在生成换装三视图…' : (outfitTaUrl === '' ? '生成换装三视图（锁脸+衣服）' : '重新生成这套换装三视图'),
+            () => { void requestOutfitTurnaround(outfitTaUrl !== '') })}
+        </div>
+      ) : null}
+
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('scene')))}
         {primaryBtn('下一步', !canAdvanceFromImages('scene'), () => goNext(nextFrom('scene')))}
@@ -2992,6 +3128,21 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </div>
         </>
       ) : null}
+      <div className={css.wizFieldLabel}>背景音乐（可选 · 合成时自动压低不抢人声）</div>
+      <div className={css.wizChoices}>
+        {BGM_OPTIONS.map(b => (
+          <button key={b.id} type="button"
+            className={`${css.wizChoice} ${bgmTrack === b.id ? css.wizChoiceOn : ''}`}
+            onClick={() => setBgmTrack(b.id)}>
+            <div className={css.wizChoiceTitle}>{b.name}</div>
+            <div className={css.wizChoiceDesc}>{b.desc}</div>
+          </button>
+        ))}
+      </div>
+      <input type="file" accept="audio/*" style={{ display: 'none' }} id="koubo-bgm-upload"
+        onChange={(e) => { void onUploadBgm(e.target.files?.[0] ?? null) }} />
+      {ghostBtn(bgmUploading ? '正在上传…' : (bgmUploadName === '' ? '上传自己的音乐（可选）' : `已上传：${bgmUploadName}${bgmTrack === 'upload' ? ' ✓' : ''}`),
+        () => { document.getElementById('koubo-bgm-upload')?.click() })}
 
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('voice')))}
@@ -3069,6 +3220,24 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </div>
         )
       })}
+      <div style={BOX}>
+        <div className={css.wizFieldLabel}>5 秒试演（可选 · 只烧第 1 段 5 秒，先看人物/场景/声音对不对）</div>
+        {pilotVideo === '' ? (
+          primaryBtn(pilotBusy ? '正在生成 5 秒试演…' : '先跑 5 秒试演（仅第 1 段）',
+            !storyboardConfirmed.includes(1) || pilotBusy, () => { void dispatchPilot() })
+        ) : (
+          <>
+            <video src={`/hl/local-media?path=${encodeURIComponent(pilotVideo)}`} controls preload="metadata"
+              style={{ width: '100%', borderRadius: 10, marginTop: 6 }} />
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              {primaryBtn(pilotApproved ? '✓ 试演已通过' : '通过，量产',
+                pilotApproved, () => { setPilotApproved(true); goNext(nextFrom('storyboard')) })}
+              {ghostBtn('不通过，重出试演', () => { void dispatchPilot() })}
+            </div>
+          </>
+        )}
+      </div>
+
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('storyboard')))}
         {primaryBtn('全部确认，下一步', !allConfirmed, () => goNext(nextFrom('storyboard')))}
@@ -3461,6 +3630,19 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     {hasVideo ? (
       <div className={css.wizActions} style={{ marginTop: 4 }}>
         {ghostBtn('做封面', () => { setCoverScreenOpen(true) })}
+        {ghostBtn('导出 SRT 字幕', () => {
+          const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft)], { type: 'text/plain;charset=utf-8' }))
+          const a = document.createElement('a')
+          a.href = url
+          a.download = `koubo-${Date.now()}.srt`
+          a.click()
+          URL.revokeObjectURL(url)
+        })}
+        {ghostBtn('复制标题与话题', () => {
+          const first = copyDraft.trim().split('\n')[0]?.replace(/[。？！!?]/g, '').slice(0, 22) ?? '口播视频'
+          const tags = ['#口播', '#干货分享', '#涨知识', '#AI工具', '#效率提升'].join(' ')
+          void navigator.clipboard?.writeText(`${first}\n${tags}`)
+        })}
         {ghostBtn('去发布', () => { handoffToPublish() })}
       </div>
     ) : null}

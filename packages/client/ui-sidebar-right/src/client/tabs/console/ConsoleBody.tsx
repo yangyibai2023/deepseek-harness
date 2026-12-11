@@ -153,8 +153,8 @@ const SLOT_KIND: Record<string, string> = {
 }
 
 /* O172（2026-11-29）：导出给 ReplicationWizard 复用（单一实现，避免双份漂移）。 */
-export async function uploadAsset(kind: 'video' | 'image', file: File): Promise<string> {
-  const endpoint = kind === 'video' ? '/hl/upload-video' : '/hl/upload-image'
+export async function uploadAsset(kind: 'video' | 'image' | 'audio', file: File): Promise<string> {
+  const endpoint = kind === 'video' ? '/hl/upload-video' : kind === 'audio' ? '/hl/upload-audio' : '/hl/upload-image'
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
