@@ -996,6 +996,8 @@ interface KouboSnapshot {
   /** ⭐O368b：5 秒试演无字幕干净母版与位置/字号/主色微调参数。 */
   pilotCleanPath?: string
   motionTune?: MotionTune
+  /** ⭐O372：已锁定的换装三视图 URL（锁脸+锁服，刷新后仍需传给分镜与量产）。 */
+  outfitTaUrl?: string
   clothingMode?: 'preset' | 'upload' | 'custom'
   clothingUploadedPath?: string
   clothingUploadName?: string
@@ -1636,20 +1638,39 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const scriptLines = copyDraft.trim().split('\n').filter(l => l.trim() !== '')
   const dispatchStoryboard = async (onlySegment?: number): Promise<void> => {
     if (storyboardBusy) return
+    /* ⭐O372：选了人物资产但资产未恢复时，⛔ 禁止无参考出图（此前会产出陌生女性）。 */
+    if (figure === 'asset' && characterAsset === null) {
+      setSubError('人物资产尚未恢复，请回第⑤步重新点选人物资产后再生成分镜')
+      return
+    }
+    await flushWizardDraft()
     setStoryboardBusy(true)
+    setSubError('')
     if (onlySegment === undefined) { setStoryboardImages([]); setStoryboardConfirmed([]) }
     const targets = onlySegment === undefined ? Array.from({ length: segCount }, (_, i) => i + 1) : [onlySegment]
-    const faceRef = characterAsset?.frameUrls[0] ?? ''
-    const sceneRef = sceneImagePath || bgUploadedPath || ''
+    const faceRef = outfitTaUrl || characterAsset?.frameUrls[0] || ''
+    const sceneRef = sceneImagePath || bgUploadedPath || bgRefPath || ''
+    const presetObj = BG_PRESETS.find(b => b.id === bgPreset)
+    const sceneLine = sceneRef !== ''
+      ? `场景参考：${sceneRef.startsWith('http') ? `image_source="${sceneRef}"` : `本地路径 \`${sceneRef}\`（必须作为场景参考）`}。`
+      : bgMode === 'preset' && presetObj !== undefined
+        ? `场景背景（用户已选预置，⛔ 不得更换）：**${presetObj.name}**——${presetObj.prompt}。`
+        : bgCustom.trim() !== '' ? `场景背景（用户自定义）：${bgCustom.trim()}。` : ''
+    const outfitLine = outfitTaUrl !== ''
+      ? `服装与身份已锁定：换装三视图 \`${outfitTaUrl}\`（作为 image_source 首图，⛔ 不要再用文字描述服装）。`
+      : clothingMode === 'upload' && clothingUploadedPath !== ''
+        ? `服装参考：用户已上传服装图 \`${clothingUploadedPath}\`（必须在 prompt 中显式引用该路径并严格还原版型颜色）。`
+        : `服装设定：${clothing.trim() || '沿用参考人物服装'}。`
     const lines = [
       '【模板创作任务】口播视频 · 生成分镜静帧',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
       `为第 ${targets.join('、')} 段各生成 1 张首帧静帧（共 ${String(targets.length)} 张，画幅 ${ratio}）。`,
-      faceRef !== '' ? `人物人脸参考：image_source="${faceRef}"（只锁脸，动作/服装/场景按下方设定）。` : '',
-      sceneRef !== '' ? `场景参考：${sceneRef.startsWith('http') ? `image_source="${sceneRef}"` : `本地路径 ${sceneRef}`}` : '',
-      `服装设定：${clothing.trim() || '沿用参考人物服装'}；动作设定：${characterAction.trim() || '自然口播讲解'}。`,
+      faceRef !== '' ? `人物人脸/三视图参考：image_source="${faceRef}"（严格锁脸${outfitTaUrl !== '' ? '锁服' : ''}，动作按下方设定）。` : '',
+      sceneLine,
+      outfitLine,
+      `动作设定：${characterAction.trim() || '自然口播讲解'}。`,
       '执行要求：',
-      '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard" 与 koubo_require_face_ref=' + String(characterAsset !== null && characterRefMode === 'face-only') + '；⛔ 不生成视频）。',
+      '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard" 与 koubo_require_face_ref=' + String(figure !== 'none') + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
       activeMotionStyle !== undefined
         ? `2. 调 \`heightlab_koubo_storyboard\`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录, motion_style="${subStyleId}") 合成分镜板 storyboard/sheet.jpg（动效风格「${activeMotionStyle.name}」将在试演与成片由 heightlab_motion_package 渲染）。`
         : '2. 调 `heightlab_koubo_storyboard`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录）合成 storyboard/sheet.jpg 分镜板。',
@@ -1712,6 +1733,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '5. 把 **heightlab_motion_package 输出的动效包装试演片**调 `workflow_stage(template=口播视频, stage=生成, status=wait_user, pilot_video="<包装后试演视频绝对路径>", pilot_clean="<第4a步无字幕干净母版绝对路径>")` 回传；⛔ 不要回传 deliverable，⛔ 不要回退成裸片或手写 ASS 字幕。',
     ].filter(Boolean).join('\n')
     try {
+      await flushWizardDraft()
       await fetch('/hl/wizard-task', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session: sessionId, label: '口播视频 · 5秒试演', prompt: task }),
@@ -2089,6 +2111,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (Array.isArray(snap.storyboardConfirmed)) setStoryboardConfirmed(snap.storyboardConfirmed)
         if (typeof snap.subStyleId === 'string' && snap.subStyleId !== '') setSubStyleId(snap.subStyleId)
         if (typeof snap.pilotCleanPath === 'string') setPilotCleanPath(snap.pilotCleanPath)
+        if (typeof snap.outfitTaUrl === 'string') setOutfitTaUrl(snap.outfitTaUrl)
         if (snap.motionTune !== undefined && typeof snap.motionTune === 'object') {
           setMotionTune({
             offsetY: typeof snap.motionTune.offsetY === 'number' ? snap.motionTune.offsetY : 0,
@@ -2178,8 +2201,18 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       /* ⭐O328：封面风格随快照走（换会话回来不丢选择） */
       coverStyle,
       bgRefPath, bgRefName, entryDesign, sceneImagePath, storyboardImages, storyboardSheet, storyboardConfirmed,
-      subStyleId, pilotCleanPath, motionTune,
+      subStyleId, pilotCleanPath, motionTune, outfitTaUrl,
     } satisfies KouboSnapshot,
+  }
+  /* ⭐O372：任何生图/生视频派发前**同步强制落盘**当前选择快照（不等防抖、不要求先跑过文案），
+   * 确保工具层 readKouboWizardSelection 永远能读到用户此刻真正选中的形象/场景/服装。 */
+  const flushWizardDraft = async (): Promise<void> => {
+    try {
+      await fetch('/hl/console-draft', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, draft: snapshot }),
+      })
+    } catch { /* 宿主不在线时工具层仍有 video-pref 兜底 */ }
   }
   useWizardSnapshot(sessionId, snapshot,
     /* O266：派发过（对话真实运行过）才落盘 —— 只点开向导不启动对话不记录，
@@ -2685,6 +2718,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     ].filter(Boolean).join('\n')
 
     try {
+      await flushWizardDraft()
       await fetch('/hl/wizard-task', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3557,6 +3591,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     const allConfirmed = canAdvanceFromImages('storyboard')
     return shell(<>
       <div className={css.wizTitle}>分镜确认（{segCount} 段 · 含动效包装预览）</div>
+      {subError !== '' ? <div className={css.wizSub} style={{ color: '#b91c1c' }}>⚠️ {subError}</div> : null}
       {subStyles.length > 0 ? (
         <div style={BOX}>
           <div className={css.wizFieldLabel}>动效包装风格（左右滑动查看 · 悬浮播样片 · 试演与成片同款）</div>
