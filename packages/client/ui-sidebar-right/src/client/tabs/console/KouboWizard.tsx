@@ -142,15 +142,25 @@ const LABELS: Partial<Record<Screen, string>> = {
 const TRANSIENT: Screen[] = ['planning', 'generating']
 function hasVideoForPackaging(d: string | null): d is string { return typeof d === 'string' && d.trim() !== '' }
 /** ⭐O333：从确认过的逐字口播稿确定性生成 SRT（零模型调用、不改字）。 */
-function buildKouboSrt(copy: string): string {
+function buildKouboSrt(copy: string, totalSec = 30): string {
   const fmt = (sec: number): string => {
-    const mm = Math.floor(sec / 60)
-    const ss = Math.floor(sec % 60)
-    const ms = Math.round((sec % 1) * 1000)
+    const safe = Math.max(0, sec)
+    const mm = Math.floor(safe / 60)
+    const ss = Math.floor(safe % 60)
+    const ms = Math.round((safe % 1) * 1000)
     return `00:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')},${String(ms).padStart(3, '0')}`
   }
-  return copy.trim().split('\n').filter(l => l.trim() !== '')
-    .map((line, i) => `${String(i + 1)}\n${fmt(i * 3)} --> ${fmt((i + 1) * 3)}\n${line.trim()}\n`).join('\n')
+  const lines = copy.trim().split('\n').filter(l => l.trim() !== '')
+  const weights = lines.map(l => Math.max(1, l.replace(/[\s\p{P}\p{S}]/gu, '').length))
+  const sum = weights.reduce((a, b) => a + b, 0) || 1
+  const total = Math.max(totalSec, lines.length * 1.0)
+  let cursor = 0
+  return lines.map((line, i) => {
+    const dur = i === lines.length - 1 ? total - cursor : (total * (weights[i] ?? 1)) / sum
+    const start = cursor
+    cursor += dur
+    return `${String(i + 1)}\n${fmt(start)} --> ${fmt(cursor)}\n${line.trim()}\n`
+  }).join('\n')
 }
 function faceRefForPilot(u?: string): string { return u !== undefined && u !== '' ? `人脸参考传 image_urls=["${u}"]（只锁脸）。` : '' }
 
@@ -191,8 +201,9 @@ type DurationId = (typeof DURATIONS)[number]['id'] | typeof CUSTOM_DURATION_ID
  *  否则用户选了「快」却拿到同样字数的稿子，只能靠拖长尾音凑时间（听起来更假）。
  *  ⛔ 这是「选项之间必须联动」的实例：语速与时长共同决定字数，不能各算各的。 */
 function wordsForSeconds(sec: number, speed: number): string {
-  const lo = Math.round(((sec * 14) / 3) * speed)
-  const hi = Math.round(((sec * 20) / 3) * speed)
+  /* ⭐与编译器 SPEED_BAND(4.0–4.9) 对齐：15s=60–72字，避免旧表(70–100字)写出必被零浪费拒的稿子。 */
+  const lo = Math.round(sec * 4.0 * speed)
+  const hi = Math.round(sec * 4.8 * speed)
   return `${String(lo)}–${String(hi)}`
 }
 
@@ -850,6 +861,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [subStyleId, setSubStyleId] = useState('clean')
   const [hoverSubId, setHoverSubId] = useState<string | null>(null)
   const [subBusy, setSubBusy] = useState(false)
+  const [cleanMasterPath, setCleanMasterPath] = useState('')
+  const [copyVersions, setCopyVersions] = useState<Array<{ label: string; text: string }>>([])
   const [pilotBusy, setPilotBusy] = useState(false)
   const [pilotVideo, setPilotVideo] = useState('')
   const [pilotApproved, setPilotApproved] = useState(false)
@@ -933,16 +946,17 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* ⭐O364：模型只负责生成画面；字幕在结果页用确认过的 copyDraft 逐字套版（不重生成画面）。 */
   const applySubtitleStyle = async (style: KouboSubStyle): Promise<void> => {
-    if (!hasVideoForPackaging(deliverable) || subBusy) return
+    const master = cleanMasterPath || deliverable
+    if (!hasVideoForPackaging(master) || subBusy) return
     setSubBusy(true)
-    const srt = buildKouboSrt(copyDraft)
+    const srt = buildKouboSrt(copyDraft, totalSecondsOf(duration, customSeconds))
     const a = style.aRoll
     const task = [
       '【模板创作任务】口播视频 · 套用字幕包装',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
-      `对已有成片 \`${deliverable}\` 套用字幕风格「${style.name}」（⛔ 不要重新生成视频，只调一次 assemble 包装）：`,
+      `对无字幕干净母版 \`${master}\` 套用字幕风格「${style.name}」（⛔ 不要重新生成视频，只调一次 assemble 包装）：`,
       `1. 把下面逐字文案写成 SRT 文件（⛔ 不许用转录、不许改字；时间轴按各段实际时长均分）：\n${srt}`,
-      `2. 调 \`heightlab_video_assemble(segments=["${deliverable}"], voice="original", output_dir=原目录/packaged, output_name="${style.id}.mp4", subtitle_srt="<SRT路径>", subtitle_style=${JSON.stringify({ position: a.position, fontScale: a.fontScale, color: a.color, outline: a.outline, bold: a.bold, font: a.font, box: a.box, animation: a.animation, broll: style.bRoll })})\``,
+      `2. 调 \`heightlab_video_assemble(segments=["${master}"], voice="original", output_dir=原目录/packaged, output_name="${style.id}.mp4", subtitle_srt="<SRT路径>", subtitle_style=${JSON.stringify({ position: a.position, fontScale: a.fontScale, color: a.color, outline: a.outline, bold: a.bold, font: a.font, box: a.box, animation: a.animation, broll: style.bRoll })})\``,
       '3. 把包装后的成片路径回传 `workflow_stage(template=口播视频, stage=交付, status=done, deliverable="<新成片绝对路径>")`。',
     ].join('\n')
     try {
@@ -1291,7 +1305,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ...prompts.map(x => `- ${x}`),
     ].filter(Boolean).concat([
       '执行要求：',
-      '1. 逐条调 `heightlab_image_generate`（带 image_source 的按图改图；ratio 传当前画幅），共 3 张。',
+      '1. 逐条调 `heightlab_image_generate`（带 image_source 的按图改图；ratio 传当前画幅；**必须传 `koubo_purpose: "scene"`**），共 3 张。',
       '2. 生成后调 `workflow_stage(template=口播视频, stage=声音, status=wait_user, '
         + "image_sets='<JSON: [{kind:\"scene\", label:\"原图还原\"|\"方案 1\", image:\"绝对路径\"}, …共3条]>'` 回传。",
       '3. ⛔ 不许自己挑一张继续，⛔ 不要生成视频；在对话里只说一句「3 张背景候选好了，请在右侧挑一张」。',
@@ -1327,7 +1341,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       sceneRef !== '' ? `场景参考：${sceneRef.startsWith('http') ? `image_source="${sceneRef}"` : `本地路径 ${sceneRef}`}` : '',
       `服装设定：${clothing.trim() || '沿用参考人物服装'}；动作设定：${characterAction.trim() || '自然口播讲解'}。`,
       '执行要求：',
-      '1. 每段调 `heightlab_image_generate` 出 1 张静帧（⛔ 不生成视频）。',
+      '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard" 与 koubo_require_face_ref=' + String(characterAsset !== null && characterRefMode === 'face-only') + '；⛔ 不生成视频）。',
       '2. 调 `heightlab_koubo_storyboard`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录）合成 storyboard/sheet.jpg 分镜板。',
       "3. 调 `workflow_stage(template=口播视频, stage=声音, status=wait_user, image_sets='<JSON: [{kind:\"storyboard\", segment:N, label:\"段N\", image:\"绝对路径\"}, …]>'` 回传静帧；如有 sheet.jpg 一并附 `{kind:\"scene\", label:\"storyboard-sheet\", image:\"sheet.jpg绝对路径\"}`。",
       '4. ⛔ 不许自己确认或开始生成视频；在对话里只说一句「分镜图好了，请在右侧逐段确认」。',
@@ -1352,14 +1366,25 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setPilotApproved(false)
     const seg1 = storyboardImages.find(x => x.segment === 1)
     const mode: 'pilot' | 'full' = 'pilot'
+    const ca = characterRefMode === 'motion' && characterAsset !== null && characterAsset.videoUrl !== '' ? characterAsset : null
+    const refLines = ca !== null
+      ? [
+        `人物参考模式：motion（连动作一起参考，沿用人物原声）。调 video_generate 必须传 character_ref_mode="motion"、video_urls=["${ca.videoUrl}"]`
+            + `${ca.audioUrl !== '' ? `、audio_urls=["${ca.audioUrl}"]` : ''}、attach_pref_assets: true、attach_pref_voice: true。`,
+      ]
+      : [
+        faceRefForPilot(characterAsset?.frameUrls[0]),
+        '人物参考模式：face-only（只锁脸，声音走后期配音）。调 video_generate 传 character_ref_mode="face-only"、attach_pref_assets: false、attach_pref_voice: false。',
+      ]
     const task = [
       '【模板创作任务】口播视频 · 5秒试演',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
       `mode: '${mode}' —— ⛔ 只生成第 1 段 5 秒试演（duration=5, segment_index=1, pilot=true），⛔ 禁止量产其余段落。`,
-      `1. 调 \`heightlab_koubo_prompt(action="compile", segment_index=1, duration=5, ratio="${ratio}", ...\` 编译第 1 段前 5 秒台词。`,
+      '0. 先调 `workflow_stage(template=口播视频, stage=生成, status=start, confirmed=true)` 解锁生成。',
+      `1. 调 \`heightlab_koubo_prompt(action="compile", segment_index=1, duration=5, ratio="${ratio}", reference_mode="${ca !== null ? 'motion' : 'face-only'}", ...\` 编译第 1 段前 5 秒台词（20–24 字）。`,
       seg1 !== undefined ? `2. 首帧用已确认静帧 \`${seg1.image}\`（传 image_paths）。` : '',
-      faceRefForPilot(characterAsset?.frameUrls[0]),
-      '3. 调 `heightlab_video_generate` 时必须传 `pilot: true`、`duration: 5`、`segment_index: 1`、`retry: false`（工具会硬校验 1段×5秒）。',
+      ...refLines,
+      '3. 调 `heightlab_video_generate` 时必须传 `pilot: true`、`duration: 5`、`segment_index: 1`（工具会硬校验 1段×5秒）。',
       '4. 完成后调 `workflow_stage(template=口播视频, stage=生成, status=wait_user, pilot_video="<试演视频绝对路径>")` 回传；⛔ 不要回传 deliverable。',
     ].filter(Boolean).join('\n')
     try {
@@ -1379,8 +1404,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     if (target === 'scene') {
       if (bgMode === 'preset') return true
       if (bgMode === 'upload') return bgUploadedPath !== ''
-      if (bgMode === 'custom') return bgCustom.trim().length >= 4 && sceneImagePath !== ''
-      if (bgMode === 'reference') return bgRefPath !== '' && sceneImagePath !== ''
+      if (bgMode === 'custom') return bgCustom.trim().length >= 4 && sceneImagePath !== '' && sceneCandidates.length >= 3
+      if (bgMode === 'reference') return bgRefPath !== '' && sceneImagePath !== '' && sceneCandidates.length >= 3
     }
     if (target === 'storyboard') {
       return segCount > 0 && storyboardConfirmed.length === segCount
@@ -1882,9 +1907,18 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           setPilotVideo(pv.trim())
           setPilotBusy(false)
         }
-        /* 成片路径——**必须读**，否则结果页永远空（O175ci 教训） */
+        const cv = k('copy_versions')
+        if (Array.isArray(cv) && cv.length > 0) {
+          const list = cv.filter((x): x is { label: string; text: string } => typeof x === 'object' && x !== null
+            && typeof (x as Record<string, unknown>).label === 'string' && typeof (x as Record<string, unknown>).text === 'string')
+          if (list.length > 0) setCopyVersions(list)
+        }
+        /* 成片路径——**必须读**，否则结果页永远空（O175ci 教训）；首次拿到时记为无字幕干净母版（O364） */
         const d = k('deliverable')
-        if (typeof d === 'string' && d.trim() !== '') setDeliverable(d.trim())
+        if (typeof d === 'string' && d.trim() !== '') {
+          setDeliverable(d.trim())
+          setCleanMasterPath(prev => (prev === '' ? d.trim() : prev))
+        }
 
         /* ⭐O330：封面三组（poster_sets）。这是 `coverImages` 的**唯一生产者**
          * —— 原实现缺这一段，导致封面屏永远空白（真缺陷）。
@@ -2041,7 +2075,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '4. 每句控制在 **15 字以内**——长句口型对不准（这是实测边界，不是风格偏好）。',
       '5. ⭐**必须调 `workflow_stage` 把口播稿回传**（这是右侧读取的唯一通道）：'
         + '`workflow_stage(action=update, template=口播视频, stage=文案, status=done, '
-        + 'copy_draft="<推荐版本的口播稿，逐行>", detail="<三个版本各多少字>")`'
+        + 'copy_draft="<完整版口播稿，逐行>", copy_versions=[{label:"短版",text:"..."},{label:"完整版",text:"..."},{label:"素人口语版",text:"..."}], detail="<三个版本各多少字>")`'
         + '——不调这一步，右侧确认页永远是空的，用户点不了「开始生成」。',
       '6. 对话里只给一句人话摘要（多少字、大概讲什么），⛔ 不要把三版全文都贴进对话。',
     ].filter(Boolean).join('\n')
@@ -2067,12 +2101,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     dispatchedRef.current = 'generate'
     setDispatched('generate')
     setDeliverable(null)
+    setCleanMasterPath('')
     setAckWaitUser(false)
     goNext('generating')
 
     const { name: durName } = resolveDuration(duration, customSeconds, speed)
     const figName = FIGURES.find(f => f.id === figure)?.name ?? figure
     const vcName = VOICES.find(v => v.id === voice)?.name ?? voice
+    const toneObj = TONES.find(t => t.id === tone)
 
     /* 口型与配音只能选一条路（口播专有硬约束 B）：
      * 不要人物 / 不要配音 → 画面只做动作与字幕；
@@ -2155,10 +2191,13 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       copyDraft.trim() !== '' ? `【确认的口播稿（逐行，必须逐句说出，不改字）】\n${copyDraft.trim()}` : '',
       '',
       '执行要求（严格按顺序）：',
-      '1. ⭐**第一个动作**先调 `workflow_stage`（template=口播视频, action=update, stage=生成, status=start）'
+      '1. ⭐**第一个动作**先调 `workflow_stage`（template=口播视频, action=update, stage=生成, status=start, confirmed=true）'
         + '——右侧靠它判断任务真的启动了；漏调=界面只能等 45 秒兜底。',
       /* 口播专有硬约束 B：口型与配音的关系必须一次说清 */
       `2. **口型与配音的关系（口播的核心，别搞错）**：${lipSyncRule}`,
+      toneObj !== undefined
+        ? `2.1 ⭐**语气硬约束（用户已选「${toneObj.name}」）**：${toneObj.desc}——每段编译器的 micro_expression 与动作设计必须体现这个语气，后期配音/现场表演都要带这个情绪，⛔ 不许一律平铺直叙。`
+        : '',
       charOwnsVoice
         ? '3. **声音已由人物资产自带**：⛔ 不要调 `voice_studio`；把人物资产的 '
           + '`video_urls`（动作+口型参考）与 `audio_urls`（音色锁定）传给 `heightlab_video_generate`，'
@@ -2946,7 +2985,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
       {sceneCandidates.length > 0 ? (
         <>
-          <div className={css.wizFieldLabel}>挑一张背景（3 张候选，点一下选中）</div>
+          <div className={css.wizFieldLabel}>挑一张背景（{sceneCandidates.length}/3 张候选，点一下选中；不足 3 张请点上方按钮补齐）</div>
           <div className={css.wizChoices}>
             {sceneCandidates.map((c, idx) => (
               <button key={`${c.label}-${c.image}`} type="button"
@@ -3268,18 +3307,21 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSummary}>
         <div>脚本：{styleReady}写法{persona.trim() !== '' ? ` · 人设「${persona.trim().slice(0, 20)}」` : ''}</div>
         <div>时长：{durReady.name} · 画幅 {ratio} · 稿子 {String(charsReady)} 字（建议 {durReady.words} 字）</div>
-        <div>出镜：{figReady}{figure === 'asset' && characterAsset !== null ? `（${characterAsset.name}）` : ''}</div>
+        <div>出镜：{figReady}{figure === 'asset' && characterAsset !== null ? `（${characterAsset.name} · ${characterRefMode === 'face-only' ? '只锁人脸' : '连动作参考'}）` : ''}</div>
+        {characterAction.trim() !== '' ? <div>指定动作：{characterAction.trim()}</div> : null}
+        <div>背景音乐：{bgmTrack === 'none' ? '不加' : bgmTrack === 'upload' ? `上传「${bgmUploadName}」` : (BGM_OPTIONS.find(b => b.id === bgmTrack)?.name ?? bgmTrack)}</div>
         {figure !== 'none' ? (
           <div>
             场景：{bgMode === 'upload' ? (bgUploadName !== '' ? `上传「${bgUploadName}」` : '未上传')
-              : bgMode === 'custom' ? (bgCustom.trim() !== '' ? bgCustom.trim() : '未填')
-                : (BG_PRESETS.find(b => b.id === bgPreset)?.name ?? '')}
+              : bgMode === 'reference' ? (bgRefName !== '' ? `参考截图「${bgRefName}」` : '未上传参考截图')
+                : bgMode === 'custom' ? (bgCustom.trim() !== '' ? bgCustom.trim() : '未填')
+                  : (BG_PRESETS.find(b => b.id === bgPreset)?.name ?? '')}
             ｜服装：{clothingMode === 'upload' ? (clothingUploadName !== '' ? `上传「${clothingUploadName}」` : '未上传')
               : clothing.trim() !== '' ? clothing : '由AI按调性配'}
           </div>
         ) : null}
         <div>调性：{moodReady}</div>
-        <div>声音：{vcReady}{voice !== 'none' ? ` · 语气${toneReady} · 语速 ${speed.toFixed(2)}×` : ''}</div>
+        <div>声音：{figure === 'asset' && characterRefMode === 'motion' ? '人物自带声音' : vcReady} · 语气{toneReady} · 语速 {speed.toFixed(2)}×</div>
       </div>
 
       {speedDrift && realSec > 0 ? (
@@ -3317,7 +3359,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         {ghostBtn('回去改', () => goLook(prevFrom('ready')))}
         {primaryBtn(
           busy ? '提交中…' : '开始生成视频',
-          busy || !readyConfirmed,
+          busy || !readyConfirmed || !canAdvanceFromImages('scene') || !canAdvanceFromImages('storyboard'),
           () => { setReadyConfirmed(false); void dispatchGenerate() },
         )}
       </div>
@@ -3362,6 +3404,15 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       <div className={css.wizFieldLabel}>口播稿（可以直接改，改完按这个念）</div>
       <div style={BOX}>
+        {copyVersions.length > 1 ? (
+          <div className={css.wizSegCtrl} style={{ marginBottom: 8 }}>
+            {copyVersions.map(v => (
+              <button key={v.label} type="button"
+                className={`${css.wizSeg} ${copyDraft.trim() === v.text.trim() ? css.wizSegOn : ''}`}
+                onClick={() => setCopyDraft(v.text)}>{v.label}</button>
+            ))}
+          </div>
+        ) : null}
         <textarea
           rows={9}
           value={copyDraft}
@@ -3631,7 +3682,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizActions} style={{ marginTop: 4 }}>
         {ghostBtn('做封面', () => { setCoverScreenOpen(true) })}
         {ghostBtn('导出 SRT 字幕', () => {
-          const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft)], { type: 'text/plain;charset=utf-8' }))
+          const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft, totalSecondsOf(duration, customSeconds))], { type: 'text/plain;charset=utf-8' }))
           const a = document.createElement('a')
           a.href = url
           a.download = `koubo-${Date.now()}.srt`
@@ -3648,7 +3699,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
 
     <div className={css.wizActions}>
-      {hasVideo ? ghostBtn('再做一条', () => goLook('topic')) : ghostBtn('回去改参数', () => goLook('ready'))}
+      {hasVideo ? ghostBtn('再做一条', () => { setPilotVideo(''); setPilotApproved(false); setStoryboardImages([]); setStoryboardConfirmed([]); setStoryboardSheet(''); setCleanMasterPath(''); goLook('topic') }) : ghostBtn('回去改参数', () => goLook('ready'))}
       {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
     </div>
   </>)
