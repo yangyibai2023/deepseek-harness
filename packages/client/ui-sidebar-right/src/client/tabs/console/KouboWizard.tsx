@@ -548,25 +548,37 @@ function buildKouboMotionScript(opts: {
   const weights = lines.map(l => Math.max(1, l.replace(/[\s\p{P}\p{S}]/gu, '').length))
   const sum = weights.reduce((a, b) => a + b, 0) || 1
   let cursor = 0
-  const captions = lines.map((line, i) => {
+  /* ⭐O371：一行一个短句（≤12 有效字），说不完拆成先后多条单行字幕，绝不折成两行。 */
+  const captions = lines.flatMap((line, i) => {
     const dur = i === lines.length - 1 ? total - cursor : (total * (weights[i] ?? 1)) / sum
     const start = Number(cursor.toFixed(2))
     cursor += dur
     const end = Number(Math.min(total, cursor).toFixed(2))
     const clean = line.replace(/[，,。.!！?？；;：:\s]+/g, '')
-    const chunkSize = Math.max(2, Math.ceil(clean.length / 4))
-    const chunks: string[] = []
-    for (let p = 0; p < clean.length; p += chunkSize) chunks.push(clean.slice(p, p + chunkSize))
-    const wDur = (end - start) / Math.max(1, chunks.length)
-    let longestIdx = 0
-    chunks.forEach((c, idx) => { if (c.length > (chunks[longestIdx] ?? '').length) longestIdx = idx })
-    const words = chunks.map((text, idx) => ({
-      text,
-      start: Number((start + idx * wDur).toFixed(2)),
-      end: Number((start + (idx + 1) * wDur).toFixed(2)),
-      highlight: idx === longestIdx && chunks.length > 1,
-    }))
-    return { start, end, text: line, words }
+    if (clean === '') return []
+    const phraseCount = Math.max(1, Math.ceil(clean.length / 12))
+    const phraseSize = Math.ceil(clean.length / phraseCount)
+    const phrases: string[] = []
+    for (let p = 0; p < clean.length; p += phraseSize) phrases.push(clean.slice(p, p + phraseSize))
+    return phrases.map((phrase, pi) => {
+      const pStart = Number((start + ((end - start) * pi) / phrases.length).toFixed(2))
+      const pEnd = pi === phrases.length - 1
+        ? end
+        : Number((start + ((end - start) * (pi + 1)) / phrases.length).toFixed(2))
+      const chunkSize = Math.max(2, Math.ceil(phrase.length / 3))
+      const chunks: string[] = []
+      for (let p = 0; p < phrase.length; p += chunkSize) chunks.push(phrase.slice(p, p + chunkSize))
+      const wDur = (pEnd - pStart) / Math.max(1, chunks.length)
+      let longestIdx = 0
+      chunks.forEach((c, idx) => { if (c.length > (chunks[longestIdx] ?? '').length) longestIdx = idx })
+      const words = chunks.map((text, idx) => ({
+        text,
+        start: Number((pStart + idx * wDur).toFixed(2)),
+        end: Number((pStart + (idx + 1) * wDur).toFixed(2)),
+        highlight: idx === longestIdx && chunks.length > 1,
+      }))
+      return { start: pStart, end: pEnd, text: phrase, words }
+    })
   })
   const firstLine = (lines[0] ?? '干货分享').replace(/[\s\p{P}\p{S}]/gu, '')
   const events = total >= 3
@@ -1240,7 +1252,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     try {
       await runMotionRepackage({
         master: pilotCleanPath, styleId, quality: 'preview',
-        copy: (scriptLines[0] ?? copyDraft).slice(0, 60), durationSec: 5, tune, req,
+        copy: copyDraft.replace(/\s*\n\s*/g, '，').trim().slice(0, 24), durationSec: 5, tune, req,
         onVideo: (v) => { setPilotVideo(v); setPilotApproved(false) },
       })
     } catch (e) {
@@ -1690,7 +1702,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           + `${bgmTrack === 'upload' && bgmUploadPath !== '' ? `, bgm_path="${bgmUploadPath}"` : bgmTrack !== 'none' ? `, bgm_track="${bgmTrack}"` : ''}`
           + ', output_dir=原目录/pilot_clean, output_name="pilot_clean")` 合成**无字幕干净母版**（BGM 已在母版里，VisualScript 的 bgmTrack 必须填 none，⛔ 禁止叠两次 BGM）。\n'
           + `   b. 再调 \`heightlab_motion_package(action="render", master_path="<干净母版绝对路径>", quality="preview", output_dir=原目录/pilot_packaged, script=${JSON.stringify(buildKouboMotionScript({
-            copy: (scriptLines[0] ?? copyDraft).slice(0, 40),
+            copy: copyDraft.replace(/\s*\n\s*/g, '，').trim().slice(0, 24),
             durationSec: 5,
             styleId: subStyleId,
             ratio,
