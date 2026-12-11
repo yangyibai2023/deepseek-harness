@@ -499,6 +499,29 @@ function totalSecondsOf(id: DurationId, customText: string): number {
   }
   return Number(id)
 }
+/** ⭐O333 修复：按确认稿内容提取标题与话题标签（⛔ 不再写死 #AI工具 等无关标签）。 */
+function derivePublishMeta(copy: string): { title: string; tags: string } {
+  const first = copy.trim().split('\n')[0]?.replace(/[。？！!?，,]/g, '').slice(0, 20) || '口播分享'
+  const freq = new Map<string, number>()
+  for (const seg of copy.split(/[^\u4e00-\u9fa5A-Za-z0-9]+/)) {
+    for (let len = 2; len <= 4; len++) {
+      for (let i = 0; i + len <= seg.length; i++) {
+        const w = seg.slice(i, i + len)
+        if (/^(我们|你们|他们|一个|什么|怎么|为什么|就是|可以|不是|这个|那个|因为|所以|如果|已经|还是|真的)$/.test(w)) continue
+        freq.set(w, (freq.get(w) ?? 0) + 1)
+      }
+    }
+  }
+  const top = [...freq.entries()]
+    .filter(([, n]) => n >= 2)
+    .sort((a, b) => (b[0].length - a[0].length) || (b[1] - a[1]))
+    .map(([w]) => w)
+    .filter((w, idx, arr) => !arr.some((other, j) => j < idx && other.includes(w)))
+    .slice(0, 5)
+  const tags = ['#口播', '#干货分享', ...top.map(w => `#${w}`)].join(' ')
+  return { title: first, tags }
+}
+
 interface SubARoll {
   position: number
   fontScale: number
@@ -944,6 +967,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     return () => { alive = false }
   }, [screen])
   const activeSubStyle = subStyles.find(st => st.id === subStyleId) ?? subStyles[0]
+  const brollForTopic = activeSubStyle === undefined ? undefined
+    : (activeSubStyle.bRoll.mode === 'label' || activeSubStyle.bRoll.mode === 'ticker')
+      ? { ...activeSubStyle.bRoll, text: (topic.trim() || '知识分享').replace(/[\s，,。？！!?]/g, '').slice(0, 8) }
+      : activeSubStyle.bRoll
 
   /* ⭐O364：模型只负责生成画面；字幕在结果页用确认过的 copyDraft 逐字套版（不重生成画面）。 */
   const applySubtitleStyle = async (style: KouboSubStyle): Promise<void> => {
@@ -981,7 +1008,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       sessionStorage.setItem('hl-publish-handoff', JSON.stringify({
         from: 'koubo',
         deliverable,
-        title: copyDraft.trim().split('\n')[0]?.slice(0, 40) ?? '',
+        title: derivePublishMeta(copyDraft).title,
+        tags: derivePublishMeta(copyDraft).tags,
         at: Date.now(),
       }))
     } catch { /* 非致命 */ }
@@ -1344,7 +1372,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '执行要求：',
       '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard" 与 koubo_require_face_ref=' + String(characterAsset !== null && characterRefMode === 'face-only') + '；⛔ 不生成视频）。',
       activeSubStyle !== undefined
-        ? `2. 调 \`heightlab_koubo_storyboard\`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录, subtitle_style=${JSON.stringify({ position: activeSubStyle.aRoll.position, fontScale: activeSubStyle.aRoll.fontScale, color: activeSubStyle.aRoll.color, outline: activeSubStyle.aRoll.outline, bold: activeSubStyle.aRoll.bold, font: activeSubStyle.aRoll.font, box: activeSubStyle.aRoll.box, animation: activeSubStyle.aRoll.animation })}) 合成带「${activeSubStyle.name}」字幕的分镜板 storyboard/sheet.jpg。`
+        ? `2. 调 \`heightlab_koubo_storyboard\`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录, subtitle_style=${JSON.stringify({ position: activeSubStyle.aRoll.position, fontScale: activeSubStyle.aRoll.fontScale, color: activeSubStyle.aRoll.color, outline: activeSubStyle.aRoll.outline, bold: activeSubStyle.aRoll.bold, font: activeSubStyle.aRoll.font, box: activeSubStyle.aRoll.box, animation: activeSubStyle.aRoll.animation, broll: brollForTopic })}) 合成带「${activeSubStyle.name}」字幕的分镜板 storyboard/sheet.jpg。`
         : '2. 调 `heightlab_koubo_storyboard`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录）合成 storyboard/sheet.jpg 分镜板。',
       "3. 调 `workflow_stage(template=口播视频, stage=声音, status=wait_user, image_sets='<JSON: [{kind:\"storyboard\", segment:N, label:\"段N\", image:\"绝对路径\"}, …]>'` 回传静帧；如有 sheet.jpg 一并附 `{kind:\"scene\", label:\"storyboard-sheet\", image:\"sheet.jpg绝对路径\"}`。",
       '4. ⛔ 不许自己确认或开始生成视频；在对话里只说一句「分镜图好了，请在右侧逐段确认」。',
@@ -1392,7 +1420,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         ? '4. ⭐**试演必须带完整包装**（用户要在试演里直接看到字幕与配乐效果，⛔ 不许只回传裸画面）：'
           + `把本段台词写成 5 秒 SRT（时间 00:00:00,000 --> 00:00:05,000），调 \`heightlab_video_assemble(segments=["<刚生成的5秒裸片>"], ${ca !== null ? 'voice="segment"' : 'voice="file", audio_path="<voice_studio合成的5秒配音>", audio_speed=' + speed.toFixed(2)}`
           + `${bgmTrack === 'upload' && bgmUploadPath !== '' ? `, bgm_path="${bgmUploadPath}"` : bgmTrack !== 'none' ? `, bgm_track="${bgmTrack}"` : ''}`
-          + `, output_dir=原目录/pilot, output_name="pilot_packaged", subtitle_srt="<SRT路径>", subtitle_style=${JSON.stringify({ position: activeSubStyle.aRoll.position, fontScale: activeSubStyle.aRoll.fontScale, color: activeSubStyle.aRoll.color, outline: activeSubStyle.aRoll.outline, bold: activeSubStyle.aRoll.bold, font: activeSubStyle.aRoll.font, box: activeSubStyle.aRoll.box, animation: activeSubStyle.aRoll.animation, broll: activeSubStyle.bRoll })})\`。`
+          + `, output_dir=原目录/pilot, output_name="pilot_packaged", subtitle_srt="<SRT路径>", subtitle_style=${JSON.stringify({ position: activeSubStyle.aRoll.position, fontScale: activeSubStyle.aRoll.fontScale, color: activeSubStyle.aRoll.color, outline: activeSubStyle.aRoll.outline, bold: activeSubStyle.aRoll.bold, font: activeSubStyle.aRoll.font, box: activeSubStyle.aRoll.box, animation: activeSubStyle.aRoll.animation, broll: brollForTopic })})\`。`
         : '',
       '5. 把**包装后的试演片**调 `workflow_stage(template=口播视频, stage=生成, status=wait_user, pilot_video="<包装后试演视频绝对路径>")` 回传；⛔ 不要回传 deliverable。',
     ].filter(Boolean).join('\n')
@@ -2264,6 +2292,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
               + '`image_urls` / `video_urls` / `audio_urls`（⛔ 不要放进 `*_paths`，那是本地路径参数）。'
             : '')
         : '4. 本次无人物，画面只做产品与场景。',
+      '4.9 ⭐**分段硬约束**：按 5/10/15 秒切段（合法字数窗口：5s=20–24字、10s=40–49字、15s=60–73字）；非整档总时长（如 20s/45s）必须拆成 15s+5s、15s×3 等组合，⛔ 单段不许超 73 字。',
       '5. **少切镜**：口播忌讳频繁换机位——切镜就破口型的连续性。'
         + '尽量用**一个机位说完**；确实需要分段时，段与段之间保持同一机位与光线。'
         + '\n   　⭐⭐**每段生成前必须先调 `heightlab_koubo_prompt(action="compile")` 编译提示词**（O347）：'
@@ -2282,7 +2311,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         : '',
       '6. 每段生成完调 `workflow_stage`（template=口播视频, status=update, detail="第 N 段完成"）。',
       activeSubStyle !== undefined
-        ? `7. 全部段落完成后先调 \`heightlab_video_assemble\` 合成**无字幕干净母版**（含人声与BGM，不烧字幕），再调一次 \`heightlab_video_assemble\` 从干净母版套用「${activeSubStyle.name}」字幕风格（subtitle_style=${JSON.stringify({ position: activeSubStyle.aRoll.position, fontScale: activeSubStyle.aRoll.fontScale, color: activeSubStyle.aRoll.color, outline: activeSubStyle.aRoll.outline, bold: activeSubStyle.aRoll.bold, font: activeSubStyle.aRoll.font, box: activeSubStyle.aRoll.box, animation: activeSubStyle.aRoll.animation, broll: activeSubStyle.bRoll })}，subtitle_srt 用确认口播稿按各段时长生成）输出带包装成片。`
+        ? `7. 全部段落完成后先调 \`heightlab_video_assemble\` 合成**无字幕干净母版**（含人声与BGM，不烧字幕），再调一次 \`heightlab_video_assemble\` 从干净母版套用「${activeSubStyle.name}」字幕风格（subtitle_style=${JSON.stringify({ position: activeSubStyle.aRoll.position, fontScale: activeSubStyle.aRoll.fontScale, color: activeSubStyle.aRoll.color, outline: activeSubStyle.aRoll.outline, bold: activeSubStyle.aRoll.bold, font: activeSubStyle.aRoll.font, box: activeSubStyle.aRoll.box, animation: activeSubStyle.aRoll.animation, broll: brollForTopic })}，subtitle_srt 用确认口播稿按各段时长生成）输出带包装成片。`
         : '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→自检（不要手工拼 ffmpeg）。',
       + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。'
         + (bgmTrack === 'upload' && bgmUploadPath !== ''
@@ -3055,12 +3084,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         ))}
       </div>
       {cur !== undefined ? (
-        <div className={css.wizSub}>
-          字幕：{cur.subtitle.color === '#ffffff' || cur.subtitle.color.startsWith('#f') ? '白字' : '深色字'}
-          {' · '}
-          {cur.subtitle.position <= 0.35 ? '居中偏上' : cur.subtitle.position >= 0.75 ? '贴底' : '居中偏下'}
-          {cur.subtitle.outline > 0 ? ' · 带描边' : ' · 无描边'}
-        </div>
+        <div className={css.wizSub}>这里只定画面风格；字幕包装在第⑨步「分镜确认」里单独选。</div>
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('mood')))}
@@ -3725,9 +3749,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           URL.revokeObjectURL(url)
         })}
         {ghostBtn('复制标题与话题', () => {
-          const first = copyDraft.trim().split('\n')[0]?.replace(/[。？！!?]/g, '').slice(0, 22) ?? '口播视频'
-          const tags = ['#口播', '#干货分享', '#涨知识', '#AI工具', '#效率提升'].join(' ')
-          void navigator.clipboard?.writeText(`${first}\n${tags}`)
+          const meta = derivePublishMeta(copyDraft)
+          void navigator.clipboard?.writeText(`${meta.title}\n${meta.tags}`)
         })}
         {ghostBtn('去发布', () => { handoffToPublish() })}
       </div>
