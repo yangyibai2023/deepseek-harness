@@ -34,6 +34,7 @@
  * `AGENT_WIZARDS.koubo` 未登记时不渲染；未登记 `AGENT_BY_TEMPLATE` 时该会话走复刻。
  */
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
 import {
@@ -540,6 +541,7 @@ function buildKouboMotionScript(opts: {
   styleId: string
   ratio: string
   brand?: string
+  tune?: MotionTune
 }): Record<string, unknown> {
   const total = Math.max(3, opts.durationSec)
   const lines = opts.copy.trim().split('\n').map(l => l.trim()).filter(l => l !== '')
@@ -577,6 +579,7 @@ function buildKouboMotionScript(opts: {
       slot: 'top-left',
     }]
     : []
+  const tune = opts.tune
   return {
     version: 2,
     duration: total,
@@ -585,14 +588,26 @@ function buildKouboMotionScript(opts: {
     brand: opts.brand ?? '口播分享',
     captions,
     events,
+    ...(tune !== undefined && tune.offsetY !== 0 ? { captionOffsetY: tune.offsetY } : {}),
+    ...(tune !== undefined && tune.scale !== 1 ? { captionScale: tune.scale } : {}),
+    ...(tune !== undefined && tune.accent !== '' ? { theme: { accent: tune.accent } } : {}),
     progressBar: { enabled: true, position: 'top' },
     brandBadge: { text: (opts.brand ?? '口播分享').slice(0, 10), position: 'top-left' },
     audio: { bgmTrack: 'none', loudnessTargetLufs: -14 },
   }
 }
 
-/** ⭐O368：8 套动效风格选择器（真实渲染 PNG 缩略图 + 悬浮播放真实 5 秒 MP4 样片）。 */
-function MotionStyleGrid(props: {
+interface MotionTune {
+  offsetY: number
+  scale: number
+  accent: string
+}
+
+const DEFAULT_MOTION_TUNE: MotionTune = { offsetY: 0, scale: 1, accent: '' }
+const MOTION_ACCENTS = ['#FACC15', '#EA580C', '#3B82F6', '#D6BEFF', '#B91C1C', '#10B981']
+
+/** ⭐O368b：横向滑动风格选择器（真实渲染 PNG + 悬浮播 5s MP4 + 左右箭头按钮，风格再多也不挤）。 */
+function MotionStyleCarousel(props: {
   styles: MotionStyleMeta[]
   activeId: string
   hoverId: string | null
@@ -600,37 +615,137 @@ function MotionStyleGrid(props: {
   onSelect: (st: MotionStyleMeta) => void
   onHover: (id: string | null) => void
 }): JSX.Element {
+  const trackRef = useRef<HTMLDivElement | null>(null)
+  const scrollBy = (dx: number): void => {
+    trackRef.current?.scrollBy({ left: dx, behavior: 'smooth' })
+  }
+  const arrowBtn: React.CSSProperties = {
+    flex: '0 0 auto', width: 26, alignSelf: 'stretch', border: '1px solid rgba(148,163,184,0.25)',
+    borderRadius: 8, background: 'rgba(15,23,42,0.55)', color: '#fff', fontSize: 18, cursor: 'pointer',
+  }
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
-      {props.styles.map((st) => {
-        const active = props.activeId === st.id
-        const hovered = props.hoverId === st.id
-        return (
-          <button key={st.id} type="button"
-            className={`${css.wizChoice} ${active ? css.wizChoiceOn : ''}`}
-            onMouseEnter={() => props.onHover(st.id)}
-            onMouseLeave={() => props.onHover(props.hoverId === st.id ? null : props.hoverId)}
-            onClick={() => props.onSelect(st)}
-            style={{ padding: 6, textAlign: 'left' }}>
-            <div style={{ position: 'relative', width: '100%', aspectRatio: '9/16', borderRadius: 8, overflow: 'hidden', background: '#0f172a' }}>
-              <img src={`/hl/motion-style-thumb?id=${encodeURIComponent(st.id)}`} alt={`${st.name}真实渲染缩略图`}
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-              {hovered ? (
-                <video src={`/hl/motion-style-clip?id=${encodeURIComponent(st.id)}`} autoPlay loop muted playsInline
-                  data-motion-clip={st.id}
-                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
-              ) : null}
-            </div>
-            <div className={css.wizChoiceTitle} style={{ marginTop: 5, fontSize: 12 }}>
-              {st.name}{active ? ' ✓' : ''}
-            </div>
-            <div className={css.wizChoiceDesc} style={{ fontSize: 11, lineHeight: 1.35 }}>
-              {props.busyId === st.id ? '动效渲染中…' : st.desc}
-            </div>
-          </button>
-        )
-      })}
+    <div>
+      <div style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
+        <button type="button" aria-label="上一组风格" style={arrowBtn} onClick={() => scrollBy(-280)}>‹</button>
+        <div ref={trackRef} data-motion-carousel="1"
+          style={{ display: 'flex', gap: 8, overflowX: 'auto', scrollSnapType: 'x proximity', flex: 1, paddingBottom: 6 }}>
+          {props.styles.map((st) => {
+            const active = props.activeId === st.id
+            const hovered = props.hoverId === st.id
+            return (
+              <button key={st.id} type="button"
+                className={`${css.wizChoice} ${active ? css.wizChoiceOn : ''}`}
+                onMouseEnter={() => props.onHover(st.id)}
+                onMouseLeave={() => props.onHover(props.hoverId === st.id ? null : props.hoverId)}
+                onClick={() => props.onSelect(st)}
+                style={{ flex: '0 0 118px', scrollSnapAlign: 'start', padding: 5, textAlign: 'left' }}>
+                <div style={{ position: 'relative', width: '100%', aspectRatio: '9/16', borderRadius: 7, overflow: 'hidden', background: '#0f172a' }}>
+                  <img src={`/hl/motion-style-thumb?id=${encodeURIComponent(st.id)}`} alt={`${st.name}真实渲染缩略图`}
+                    draggable={false}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }} />
+                  {hovered ? (
+                    <video src={`/hl/motion-style-clip?id=${encodeURIComponent(st.id)}`} autoPlay loop muted playsInline
+                      data-motion-clip={st.id}
+                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }} />
+                  ) : null}
+                </div>
+                <div className={css.wizChoiceTitle} style={{ marginTop: 4, fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {st.name}{active ? ' ✓' : ''}
+                </div>
+                <div className={css.wizChoiceDesc} style={{ fontSize: 11, lineHeight: 1.3, height: 29, overflow: 'hidden' }}>
+                  {props.busyId === st.id ? '动效渲染中…' : st.desc}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+        <button type="button" aria-label="下一组风格" style={arrowBtn} onClick={() => scrollBy(280)}>›</button>
+      </div>
+      <div className={css.wizSub} style={{ fontSize: 11, marginTop: 2 }}>
+        共 {props.styles.length} 套真实动效风格 · 点 ‹ › 或左右滑动查看，悬浮卡片可播样片
+      </div>
     </div>
+  )
+}
+
+/** ⭐O368b：字幕位置 / 字号 / 主色微调（真实写入 VisualScript v2 的 captionOffsetY / captionScale / theme.accent）。 */
+function MotionTuneBar(props: { tune: MotionTune; disabled?: boolean; onChange: (t: MotionTune) => void }): JSX.Element {
+  const t = props.tune
+  const chip = (active: boolean): React.CSSProperties => ({
+    padding: '2px 8px', fontSize: 11, borderRadius: 6, cursor: props.disabled ? 'default' : 'pointer',
+    border: `1px solid ${active ? '#3b82f6' : 'rgba(148,163,184,0.3)'}`,
+    background: active ? 'rgba(59,130,246,0.18)' : 'transparent', color: 'inherit',
+  })
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 12px', alignItems: 'center', fontSize: 11, marginTop: 8, opacity: props.disabled ? 0.6 : 1 }}>
+      <span>位置：
+        {[{ l: '偏上', v: -0.08 }, { l: '标准', v: 0 }, { l: '偏下', v: 0.06 }].map(o => (
+          <button key={o.l} type="button" style={chip(t.offsetY === o.v)} disabled={props.disabled}
+            onClick={() => props.onChange({ ...t, offsetY: o.v })}>{o.l}</button>
+        ))}
+      </span>
+      <span>字号：
+        {[{ l: '紧凑', v: 0.88 }, { l: '标准', v: 1 }, { l: '加大', v: 1.18 }].map(o => (
+          <button key={o.l} type="button" style={chip(t.scale === o.v)} disabled={props.disabled}
+            onClick={() => props.onChange({ ...t, scale: o.v })}>{o.l}</button>
+        ))}
+      </span>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>主色：
+        <button type="button" title="跟随风格默认色" style={{ ...chip(t.accent === ''), padding: '2px 6px' }} disabled={props.disabled}
+          onClick={() => props.onChange({ ...t, accent: '' })}>默认</button>
+        {MOTION_ACCENTS.map(c => (
+          <button key={c} type="button" title={c} aria-label={`主色 ${c}`} disabled={props.disabled}
+            onClick={() => props.onChange({ ...t, accent: c })}
+            style={{ width: 16, height: 16, borderRadius: '50%', background: c, cursor: 'pointer',
+              border: t.accent === c ? '2px solid #fff' : '1px solid rgba(148,163,184,0.5)',
+              boxShadow: t.accent === c ? '0 0 0 2px #3b82f6' : 'none' }} />
+        ))}
+      </span>
+    </div>
+  )
+}
+
+/** ⭐O368b：分镜放大灯箱（createPortal 到 body，支持滚轮缩放、按钮缩放、拖动平移、Esc/点背景关闭）。 */
+function ImageLightbox(props: { src: string; alt: string; onClose: () => void }): JSX.Element {
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') props.onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [props])
+  const btnStyle: React.CSSProperties = {
+    padding: '5px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.3)',
+    background: 'rgba(15,23,42,0.8)', color: '#fff', fontSize: 13, cursor: 'pointer',
+  }
+  return createPortal(
+    <div data-image-lightbox="1" role="dialog" aria-label={props.alt}
+      onClick={props.onClose}
+      style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(2,6,23,0.88)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }} onClick={e => e.stopPropagation()}>
+        <button type="button" style={btnStyle} onClick={() => setZoom(z => Math.min(4, Number((z + 0.25).toFixed(2))))}>放大 ＋</button>
+        <button type="button" style={btnStyle} onClick={() => setZoom(z => Math.max(0.5, Number((z - 0.25).toFixed(2))))}>缩小 －</button>
+        <button type="button" style={btnStyle} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}>重置 ({Math.round(zoom * 100)}%)</button>
+        <button type="button" style={btnStyle} onClick={props.onClose}>关闭 ✕</button>
+      </div>
+      <div style={{ flex: 1, width: '100%', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: zoom > 1 ? 'grab' : 'zoom-in' }}
+        onClick={e => e.stopPropagation()}
+        onWheel={e => setZoom(z => Math.min(4, Math.max(0.5, Number((z - Math.sign(e.deltaY) * 0.12).toFixed(2)))))}
+        onMouseDown={(e) => { dragRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y } }}
+        onMouseMove={(e) => {
+          const d = dragRef.current
+          if (d !== null) setPan({ x: d.px + (e.clientX - d.x), y: d.py + (e.clientY - d.y) })
+        }}
+        onMouseUp={() => { dragRef.current = null }}
+        onMouseLeave={() => { dragRef.current = null }}>
+        <img src={props.src} alt={props.alt} draggable={false}
+          style={{ maxWidth: '92vw', maxHeight: '78vh', objectFit: 'contain', borderRadius: 10, userSelect: 'none',
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transition: dragRef.current ? 'none' : 'transform 0.12s ease-out' }} />
+      </div>
+      <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 12, marginTop: 8 }}>滚轮缩放 · 放大后拖动平移 · Esc 关闭</div>
+    </div>,
+    document.body,
   )
 }
 
@@ -866,6 +981,9 @@ interface KouboSnapshot {
   storyboardConfirmed?: number[]
   /** ⭐O368：选中的动效包装风格 ID（默认 word-pop-knowledge）。 */
   subStyleId?: string
+  /** ⭐O368b：5 秒试演无字幕干净母版与位置/字号/主色微调参数。 */
+  pilotCleanPath?: string
+  motionTune?: MotionTune
   clothingMode?: 'preset' | 'upload' | 'custom'
   clothingUploadedPath?: string
   clothingUploadName?: string
@@ -958,6 +1076,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [copyVersions, setCopyVersions] = useState<Array<{ label: string; text: string }>>([])
   const [pilotBusy, setPilotBusy] = useState(false)
   const [pilotVideo, setPilotVideo] = useState('')
+  const [pilotCleanPath, setPilotCleanPath] = useState('')
+  const [motionTune, setMotionTune] = useState<MotionTune>(DEFAULT_MOTION_TUNE)
+  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null)
   const [pilotApproved, setPilotApproved] = useState(false)
   const [bgmTrack, setBgmTrack] = useState('none')
   const [bgmUploadPath, setBgmUploadPath] = useState('')
@@ -1037,10 +1158,59 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     return () => { alive = false }
   }, [screen])
   const activeMotionStyle = subStyles.find(st => st.id === subStyleId) ?? subStyles[0]
+  const tuneTimerRef = useRef<number | null>(null)
 
-  /* ⭐O368：结果页换风格 = 宿主直连 heightlab_motion_package 重渲染干净母版。
-   * ⛔ 不经过大模型、不重新生成画面（零视频生成费），只换 VisualScript styleId。 */
-  const applySubtitleStyle = async (style: MotionStyleMeta): Promise<void> => {
+  /* ⭐O368b：统一的本地动效重套（试演 preview 档 / 结果页 final 档共用）。
+   * 直接调宿主 /hl/motion-package 重渲染干净母版，⛔ 不经过大模型、零视频生成费。 */
+  const runMotionRepackage = async (opts: {
+    master: string
+    styleId: string
+    quality: 'preview' | 'final'
+    copy: string
+    durationSec: number
+    tune: MotionTune
+    req: number
+    onVideo: (v: string) => void
+  }): Promise<void> => {
+    const res = await fetch('/hl/motion-package', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        master_path: opts.master,
+        quality: opts.quality,
+        output_dir: `${opts.master.replace(/\/[^/]+$/, '')}/packaged`,
+        script: buildKouboMotionScript({
+          copy: opts.copy,
+          durationSec: opts.durationSec,
+          styleId: opts.styleId,
+          ratio,
+          brand: topic.trim().slice(0, 10) || '口播分享',
+          tune: opts.tune,
+        }),
+      }),
+    })
+    const started = await res.json() as { jobId?: string; error?: string }
+    if (!res.ok || typeof started.jobId !== 'string') throw new Error(started.error ?? '动效任务启动失败')
+    const jobId = started.jobId
+    for (let i = 0; i < 200; i++) {
+      await new Promise<void>((r) => { window.setTimeout(r, 1500) })
+      if (opts.req !== subReqRef.current) return
+      const st = await fetch(`/hl/motion-package?job=${encodeURIComponent(jobId)}`).then(r => r.json()) as {
+        status?: string
+        video?: string
+        error?: string
+      }
+      if (st.status === 'done' && typeof st.video === 'string' && st.video !== '') {
+        if (opts.req === subReqRef.current) opts.onVideo(st.video)
+        return
+      }
+      if (st.status === 'error') throw new Error(st.error || '动效包装渲染失败')
+    }
+    if (opts.req === subReqRef.current) setSubError('动效渲染超时，可稍后重试')
+  }
+
+  /* ⭐O368：结果页换风格/微调 = 从干净母版重套包装（不重生成画面）。 */
+  const applySubtitleStyle = async (style: MotionStyleMeta, tune: MotionTune = motionTune): Promise<void> => {
     const master = cleanMasterPath || deliverable
     if (!hasVideoForPackaging(master) || subBusy) return
     const req = ++subReqRef.current
@@ -1048,45 +1218,52 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setSubError('')
     if (cleanMasterPath === '') setCleanMasterPath(master)
     try {
-      const res = await fetch('/hl/motion-package', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          master_path: master,
-          quality: 'final',
-          output_dir: `${master.replace(/\/[^/]+$/, '')}/packaged`,
-          script: buildKouboMotionScript({
-            copy: copyDraft,
-            durationSec: totalSecondsOf(duration, customSeconds),
-            styleId: style.id,
-            ratio,
-            brand: topic.trim().slice(0, 10) || '口播分享',
-          }),
-        }),
+      await runMotionRepackage({
+        master, styleId: style.id, quality: 'final', copy: copyDraft,
+        durationSec: totalSecondsOf(duration, customSeconds), tune, req,
+        onVideo: setDeliverable,
       })
-      const started = await res.json() as { jobId?: string; error?: string }
-      if (!res.ok || typeof started.jobId !== 'string') throw new Error(started.error ?? '动效任务启动失败')
-      const jobId = started.jobId
-      for (let i = 0; i < 200; i++) {
-        await new Promise<void>((r) => { window.setTimeout(r, 1500) })
-        if (req !== subReqRef.current) return
-        const st = await fetch(`/hl/motion-package?job=${encodeURIComponent(jobId)}`).then(r => r.json()) as {
-          status?: string
-          video?: string
-          error?: string
-        }
-        if (st.status === 'done' && typeof st.video === 'string' && st.video !== '') {
-          if (req === subReqRef.current) setDeliverable(st.video)
-          return
-        }
-        if (st.status === 'error') throw new Error(st.error || '动效包装渲染失败')
-      }
-      if (req === subReqRef.current) setSubError('动效渲染超时，可稍后重试')
     } catch (e) {
       if (req === subReqRef.current) setSubError(e instanceof Error ? e.message : '动效包装失败')
     } finally {
       if (req === subReqRef.current) setSubBusy(false)
     }
+  }
+
+  /* ⭐O368b（用户令「把成片放到生成 5 秒之后的位置进行替换」）：
+   * 5 秒试演一出来，下方立刻可换风格/微调，直接重套 pilot_clean 干净母版，⛔ 不重烧视频生成费。 */
+  const applyPilotStyle = async (styleId: string, tune: MotionTune = motionTune): Promise<void> => {
+    if (!hasVideoForPackaging(pilotCleanPath) || subBusy) return
+    const req = ++subReqRef.current
+    setSubBusy(true)
+    setSubError('')
+    try {
+      await runMotionRepackage({
+        master: pilotCleanPath, styleId, quality: 'preview',
+        copy: (scriptLines[0] ?? copyDraft).slice(0, 60), durationSec: 5, tune, req,
+        onVideo: (v) => { setPilotVideo(v); setPilotApproved(false) },
+      })
+    } catch (e) {
+      if (req === subReqRef.current) setSubError(e instanceof Error ? e.message : '试演换风格失败')
+    } finally {
+      if (req === subReqRef.current) setSubBusy(false)
+    }
+  }
+
+  const selectStoryboardStyle = (st: MotionStyleMeta): void => {
+    if (subBusy) return
+    setSubStyleId(st.id)
+    if (pilotVideo !== '' && hasVideoForPackaging(pilotCleanPath)) void applyPilotStyle(st.id, motionTune)
+  }
+
+  const updateMotionTune = (next: MotionTune): void => {
+    setMotionTune(next)
+    if (tuneTimerRef.current !== null) window.clearTimeout(tuneTimerRef.current)
+    tuneTimerRef.current = window.setTimeout(() => {
+      tuneTimerRef.current = null
+      if (screen === 'storyboard' && pilotVideo !== '' && hasVideoForPackaging(pilotCleanPath)) void applyPilotStyle(subStyleId, next)
+      else if (screen === 'result' && hasVideoForPackaging(cleanMasterPath || deliverable)) void applySubtitleStyle(activeMotionStyle ?? { id: subStyleId } as MotionStyleMeta, next)
+    }, 500)
   }
 
   /* ⭐O321 第 ⑦ 步：发布交接。
@@ -1484,6 +1661,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     if (pilotBusy || !storyboardConfirmed.includes(1)) return
     setPilotBusy(true)
     setPilotVideo('')
+    setPilotCleanPath('')
     setPilotApproved(false)
     const seg1 = storyboardImages.find(x => x.segment === 1)
     const mode: 'pilot' | 'full' = 'pilot'
@@ -1519,7 +1697,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             brand: topic.trim().slice(0, 10) || '口播分享',
           }))})\` 渲染「${activeMotionStyle.name}」动效试演片。`
         : '',
-      '5. 把 **heightlab_motion_package 输出的动效包装试演片**调 `workflow_stage(template=口播视频, stage=生成, status=wait_user, pilot_video="<包装后试演视频绝对路径>")` 回传；⛔ 不要回传 deliverable，⛔ 不要回退成裸片或手写 ASS 字幕。',
+      '5. 把 **heightlab_motion_package 输出的动效包装试演片**调 `workflow_stage(template=口播视频, stage=生成, status=wait_user, pilot_video="<包装后试演视频绝对路径>", pilot_clean="<第4a步无字幕干净母版绝对路径>")` 回传；⛔ 不要回传 deliverable，⛔ 不要回退成裸片或手写 ASS 字幕。',
     ].filter(Boolean).join('\n')
     try {
       await fetch('/hl/wizard-task', {
@@ -1898,6 +2076,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (typeof snap.storyboardSheet === 'string') setStoryboardSheet(snap.storyboardSheet)
         if (Array.isArray(snap.storyboardConfirmed)) setStoryboardConfirmed(snap.storyboardConfirmed)
         if (typeof snap.subStyleId === 'string' && snap.subStyleId !== '') setSubStyleId(snap.subStyleId)
+        if (typeof snap.pilotCleanPath === 'string') setPilotCleanPath(snap.pilotCleanPath)
+        if (snap.motionTune !== undefined && typeof snap.motionTune === 'object') {
+          setMotionTune({
+            offsetY: typeof snap.motionTune.offsetY === 'number' ? snap.motionTune.offsetY : 0,
+            scale: typeof snap.motionTune.scale === 'number' ? snap.motionTune.scale : 1,
+            accent: typeof snap.motionTune.accent === 'string' ? snap.motionTune.accent : '',
+          })
+        }
         if (typeof snap.bgUploadedPath === 'string') setBgUploadedPath(snap.bgUploadedPath)
         if (typeof snap.bgUploadName === 'string') setBgUploadName(snap.bgUploadName)
         if (snap.clothingMode === 'preset' || snap.clothingMode === 'upload' || snap.clothingMode === 'custom') setClothingMode(snap.clothingMode)
@@ -1980,7 +2166,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       /* ⭐O328：封面风格随快照走（换会话回来不丢选择） */
       coverStyle,
       bgRefPath, bgRefName, entryDesign, sceneImagePath, storyboardImages, storyboardSheet, storyboardConfirmed,
-      subStyleId,
+      subStyleId, pilotCleanPath, motionTune,
     } satisfies KouboSnapshot,
   }
   useWizardSnapshot(sessionId, snapshot,
@@ -2043,6 +2229,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           setPilotVideo(pv.trim())
           setPilotBusy(false)
         }
+        const pc = k('pilot_clean')
+        if (typeof pc === 'string' && pc.trim() !== '') setPilotCleanPath(pc.trim())
         const cv = k('copy_versions')
         if (Array.isArray(cv) && cv.length > 0) {
           const list = cv.filter((x): x is { label: string; text: string } => typeof x === 'object' && x !== null
@@ -2423,6 +2611,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             styleId: subStyleId,
             ratio,
             brand: topic.trim().slice(0, 10) || '口播分享',
+            tune: motionTune,
           }))})\` 输出「${activeMotionStyle.name}」动效包装成片（BGM 已在母版中，script.audio.bgmTrack 必须保持 none）。`
         : '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→自检（不要手工拼 ffmpeg）。'
           + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。',
@@ -3358,10 +3547,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizTitle}>分镜确认（{segCount} 段 · 含动效包装预览）</div>
       {subStyles.length > 0 ? (
         <div style={BOX}>
-          <div className={css.wizFieldLabel}>动效包装风格（真实渲染缩略图 · 悬浮看 5 秒动效样片 · 试演与成片同款）</div>
-          <MotionStyleGrid styles={subStyles} activeId={subStyleId} hoverId={hoverSubId}
-            onSelect={(st) => { setSubStyleId(st.id) }}
+          <div className={css.wizFieldLabel}>动效包装风格（左右滑动查看 · 悬浮播样片 · 试演与成片同款）</div>
+          <MotionStyleCarousel styles={subStyles} activeId={subStyleId} hoverId={hoverSubId}
+            busyId={subBusy ? subStyleId : null}
+            onSelect={selectStoryboardStyle}
             onHover={setHoverSubId} />
+          <MotionTuneBar tune={motionTune} disabled={subBusy} onChange={updateMotionTune} />
+          {subBusy ? <div className={css.wizSub} style={{ marginTop: 6 }}>正在重套动效包装（不重新生成画面）…</div> : null}
+          {subError !== '' ? <div className={css.wizSub} style={{ marginTop: 4, color: '#b91c1c' }}>⚠️ {subError}</div> : null}
         </div>
       ) : null}
       <div className={css.wizSub}>
@@ -3369,10 +3562,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       </div>
       {storyboardSheet !== '' ? (
         <div>
-          <div className={css.wizFieldLabel}>分镜板（一眼看全 {segCount} 段）</div>
+          <div className={css.wizFieldLabel}>分镜板（一眼看全 {segCount} 段 · 🔍 点击放大查看）</div>
           <img src={`/hl/local-media?path=${encodeURIComponent(storyboardSheet)}`} alt="分镜板"
+            data-zoomable="storyboard-sheet"
             style={{ width: '100%', borderRadius: 12, display: 'block', cursor: 'zoom-in' }}
-            onClick={() => { window.open(`/hl/local-media?path=${encodeURIComponent(storyboardSheet)}`, '_blank') }} />
+            onClick={() => setLightbox({ src: `/hl/local-media?path=${encodeURIComponent(storyboardSheet)}`, alt: `分镜板（${segCount} 段）` })} />
         </div>
       ) : null}
       {storyboardImages.length === 0 && !storyboardBusy ? (
@@ -3388,7 +3582,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             {item !== undefined ? (
               <div style={{ position: 'relative', width: '100%', maxHeight: 220, borderRadius: 10, overflow: 'hidden', background: '#0f172a' }}>
                 <img src={item.image.startsWith('http') ? item.image : `/hl/local-media?path=${encodeURIComponent(item.image)}`}
-                  alt={`段 ${seg} 静帧`} style={{ width: '100%', maxHeight: 220, objectFit: 'cover', display: 'block' }} />
+                  alt={`段 ${seg} 静帧`} data-zoomable={`storyboard-seg-${seg}`}
+                  style={{ width: '100%', maxHeight: 220, objectFit: 'cover', display: 'block', cursor: 'zoom-in' }}
+                  onClick={() => setLightbox({
+                    src: item.image.startsWith('http') ? item.image : `/hl/local-media?path=${encodeURIComponent(item.image)}`,
+                    alt: `段 ${seg} 静帧`,
+                  })} />
                 {activeMotionStyle !== undefined ? (
                   <span style={{
                     position: 'absolute', right: 8, top: 8, padding: '2px 8px', borderRadius: 999,
@@ -3426,11 +3625,24 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             !storyboardConfirmed.includes(1) || pilotBusy, () => { void dispatchPilot() })
         ) : (
           <>
-            <video src={`/hl/local-media?path=${encodeURIComponent(pilotVideo)}`} controls preload="metadata"
+            <video key={pilotVideo} src={`/hl/local-media?path=${encodeURIComponent(pilotVideo)}`} controls preload="metadata"
               style={{ width: '100%', borderRadius: 10, marginTop: 6 }} />
+            {subStyles.length > 0 ? (
+              <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid rgba(148,163,184,0.18)' }}>
+                <div className={css.wizFieldLabel}>试演包装即时替换（点风格/微调直接重套 5 秒母版，⛔ 不重新生成视频）</div>
+                <MotionStyleCarousel styles={subStyles} activeId={subStyleId} hoverId={hoverSubId}
+                  busyId={subBusy ? subStyleId : null}
+                  onSelect={selectStoryboardStyle}
+                  onHover={setHoverSubId} />
+                <MotionTuneBar tune={motionTune} disabled={subBusy} onChange={updateMotionTune} />
+                {hasVideoForPackaging(pilotCleanPath)
+                  ? <div className={css.wizSub} style={{ fontSize: 11, marginTop: 4 }}>满意后点下方「通过，量产」，量产成片将沿用当前风格与微调。</div>
+                  : <div className={css.wizSub} style={{ fontSize: 11, marginTop: 4, color: '#b45309' }}>本次试演未回传干净母版，换风格需点「重出试演」后生效。</div>}
+              </div>
+            ) : null}
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               {primaryBtn(pilotApproved ? '✓ 试演已通过' : '通过，量产',
-                pilotApproved, () => { setPilotApproved(true); goNext(nextFrom('storyboard')) })}
+                pilotApproved || subBusy, () => { setPilotApproved(true); goNext(nextFrom('storyboard')) })}
               {ghostBtn('不通过，重出试演', () => { void dispatchPilot() })}
             </div>
           </>
@@ -3441,6 +3653,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         {ghostBtn('上一步', () => goLook(prevFrom('storyboard')))}
         {primaryBtn('全部确认，下一步', !allConfirmed, () => goNext(nextFrom('storyboard')))}
       </div>
+      {lightbox !== null ? (
+        <ImageLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />
+      ) : null}
     </>)
   }
 
@@ -3797,11 +4012,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
     {hasVideo ? (
       <div style={{ marginTop: 14 }}>
-        <div className={css.wizFieldLabel}>动效包装风格（8 套真实 Remotion 动效 · 悬浮播样片 · 换风格只重渲染包装，零视频生成费）</div>
-        <MotionStyleGrid styles={subStyles} activeId={subStyleId} hoverId={hoverSubId}
+        <div className={css.wizFieldLabel}>动效包装风格（真实 Remotion 动效 · 左右滑动 · 悬浮播样片 · 换风格/微调零视频生成费）</div>
+        <MotionStyleCarousel styles={subStyles} activeId={subStyleId} hoverId={hoverSubId}
           busyId={subBusy ? subStyleId : null}
           onSelect={(st) => { if (!subBusy) { setSubStyleId(st.id); void applySubtitleStyle(st) } }}
           onHover={setHoverSubId} />
+        <MotionTuneBar tune={motionTune} disabled={subBusy} onChange={updateMotionTune} />
         {subBusy ? <div className={css.wizSub} style={{ marginTop: 6 }}>正在用「{activeMotionStyle?.name}」重新渲染包装（干净母版不变）…</div> : null}
         {subError !== '' ? <div className={css.wizSub} style={{ marginTop: 6, color: '#b91c1c' }}>⚠️ {subError}</div> : null}
       </div>
@@ -3828,7 +4044,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
 
     <div className={css.wizActions}>
-      {hasVideo ? ghostBtn('再做一条', () => { setPilotVideo(''); setPilotApproved(false); setStoryboardImages([]); setStoryboardConfirmed([]); setStoryboardSheet(''); setCleanMasterPath(''); goLook('topic') }) : ghostBtn('回去改参数', () => goLook('ready'))}
+      {hasVideo ? ghostBtn('再做一条', () => { setPilotVideo(''); setPilotCleanPath(''); setPilotApproved(false); setStoryboardImages([]); setStoryboardConfirmed([]); setStoryboardSheet(''); setCleanMasterPath(''); goLook('topic') }) : ghostBtn('回去改参数', () => goLook('ready'))}
       {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
     </div>
   </>)
