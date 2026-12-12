@@ -616,7 +616,8 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
       `拍摄风格：**${styleName}**｜背景音乐：**${bgm.label}**｜动效包装风格：**${motionStyleId}**`,
       '执行要求（严格按顺序）：',
       '1. ⭐**第一个动作**先调 `workflow_stage`（template=带货视频, action=update, stage=生成, status=start, confirmed=true）'
-        + '——右侧靠它判断任务真的启动了；漏调=界面只能等 45 秒兜底。',
+        + '——右侧靠它判断任务真的启动了；漏调=界面只能等 45 秒兜底。'
+        + '随后调 `heightlab_task_contract(action="init", template="带货视频", aspect="9:16", ...)` 与 `set_shots` 写入契约并 `confirm_plan`（每镜秒数以契约按台词计算为准）。',
       '2. ⭐**每段必须先调 `heightlab_prompt_compile(target="video", productName=..., physics=[方案中的产品物理机制卡], ...)` 编译 H3 原生提示词**（含参考职责绑定 + De-slop 去塑料感 + 4–15s 实际台词所需整数时长 + 同场景连续镜头 FL2VA 尾帧→首帧接力 + one-take 声明），再原样调 `heightlab_video_generate`。⛔ 禁止自由写散文 prompt，⛔ 禁止 `ceil()` 硬拉 5 秒导致说完干站。产品参考图必须把 `heightlab_product_normalize` 产出的**正面+侧面+背面白底图全部传入 `image_paths`**（⛔ 禁止只传正面单图导致侧背面结构漂移成无孔灰盘）。',
       (cast === 'asset' && characterAsset !== null
         ? `\n   ⭐**用户已选定人物资产「${characterAsset.name}」**：人物与声音统一走该资产单链路（传 \`character_ref_mode="motion"\`、\`video_urls\`/\`image_urls\`/\`audio_urls\`），⛔ 禁止再调 voice_studio 另配 TTS 导致口型脱节。`
