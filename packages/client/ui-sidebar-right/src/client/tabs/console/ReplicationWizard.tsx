@@ -23,6 +23,16 @@ import css from './console.module.css'
 import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell } from './wizardKit.tsx'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 
+/** ⭐O405：剥离开头/行内的「替换清单」备注块，防混入文案框并被当台词念出/烧字幕。 */
+function stripCopyReplacementNotes(raw: string): string {
+  return raw
+    .replace(/\r?\n\s*[【\[]?\s*替换清单\s*[】\]]?\s*[:：]?[\s\S]*$/, '')
+    .split(/\r?\n/)
+    .filter(line => !/^\s*[【\[]?\s*替换清单\s*[】\]]?/.test(line))
+    .join('\n')
+    .trim()
+}
+
 /* 与 ConsoleBody 同源的小工具（导出自 ConsoleBody，避免双份漂移）。 */
 import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 
@@ -935,7 +945,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
      * 高于上面的文案模式行，模型必须逐字使用。 */
     if (copyDraft.trim() !== '') {
       req.push('- ⭐文案定稿（用户在向导确认，逐字使用，禁止改写）：')
-      for (const line of copyDraft.trim().split('\n')) req.push(`  ${line}`)
+      for (const line of stripCopyReplacementNotes(copyDraft).split('\n')) req.push(`  ${line}`)
     }
     /* O175 v16：声音三档（用户实测「每一步都该有选项」）。语义互斥，模型严格照做；
      * 并加**禁系统 TTS 硬令**——1130 真机实测中 TTS 失败后模型擅自用 macOS
@@ -1301,10 +1311,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
               + '（例如「红富士苹果」，⛔ 不许只写泛称，更⛔ 禁止沿用原片的「沃柑」等旧品类名）；'
               + '若已跑过归一化，可直接读 product/product_refs.json 的规格与白底图。',
           '- ⛔ 若图上确实看不出具体品种/品牌：**禁止保留原片品类名交差**，'
-              + '品类词改用中性表述（如「这款苹果/这款水果」），并在 `[替换清单]` 首行注明「未识别到具体品种名，请在右侧补充产品名后重写」。',
+              + '品类词改用中性表述（如「这款苹果/这款水果」），并在对话回复里提醒用户补充产品名。',
         ]
         : swappingProduct
-          ? ['⛔ 本次未检测到已上传成功的新产品图：禁止沿用原片品类名交差，请在 `[替换清单]` 注明需用户补充产品名或重新上传产品图。']
+          ? ['⛔ 本次未检测到已上传成功的新产品图：禁止沿用原片品类名交差，请在对话回复里说明需用户补充产品名或重新上传产品图。']
           : []
       /* 换产品时的硬令：这是本次区别于「照抄」的关键，必须写透。 */
       const swapRules = swappingProduct
@@ -1321,9 +1331,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '   ⛔严禁保留新产不具备的成分/参数（实测事故：把「VC 凝胶/椰子油/荷荷巴油」照搬给一支纯过滤花洒）。',
           '3. **只保留叙事结构**：钩子位置、痛点→卖点→收尾的节奏、句数、每句时长、口播语气。',
           '   结构照旧，**内容按新产品重写**。',
-          '4. 输出最后追加一行 `[替换清单] 原品牌名 → 新品牌名；删除的卖点：…；改写的卖点：…`，',
-          '   让用户在预览屏能一眼核对（这一行不会进成片字幕）。',
-          '5. 若原片里确实看不出品牌名，在替换清单里写「未识别到原品牌名」。',
+          '4. ⛔ copy_draft 只能写逐行口播台词，**禁止附加 `[替换清单]`、备注或解释**；'
+            + '改了哪些品牌/卖点，在对话回复里用一句话告诉用户即可。',
+          '5. 若原片里确实看不出品牌名，直接省略品牌词，不要保留原品牌。',
         ]
         : [
           '',
@@ -1409,9 +1419,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           /* ⭐O279：用户手动编辑过 → AI 草案只是建议，绝不覆盖（原 bug：2.5s 轮询
            * 把用户编辑冲掉，「不管怎么编辑还是会恢复」）。加载态仍要清，否则
            * 「正在起草…」转圈不停。 */
-          if (!userEditedCopyRef.current) {
-            setCopyDraft(draft.trim())
-            if (initialCopyDraftRef.current === null) initialCopyDraftRef.current = draft.trim()
+          const cleanDraft = stripCopyReplacementNotes(draft)
+          if (cleanDraft !== '' && !userEditedCopyRef.current) {
+            setCopyDraft(cleanDraft)
+            if (initialCopyDraftRef.current === null) initialCopyDraftRef.current = cleanDraft
           }
           setCopyDraftLoading(false)
         }
