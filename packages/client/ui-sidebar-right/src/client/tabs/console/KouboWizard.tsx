@@ -411,7 +411,7 @@ type ToneId = (typeof TONES)[number]['id']
  *   ③ 交付前：assemble 自检里比对音轨与画面时长，差太多会如实报出来
  * ⛔ **不碰 fork 的 TTS 参数**：fork 侧 `DisallowUnknownFields` 严格校验，
  *   没部署就不许传（O310 同族教训：传了等于把整条 TTS 打挂）。 */
-const BGM_OPTIONS = [
+export const BGM_OPTIONS = [
   { id: 'none', name: '不加背景音乐', desc: '只保留人声' },
   { id: 'calm', name: '温和氛围', desc: '轻柔垫底，适合知识/观点' },
   { id: 'upbeat', name: '轻快氛围', desc: '节奏明快，适合种草/活力' },

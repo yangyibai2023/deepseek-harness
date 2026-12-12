@@ -40,6 +40,20 @@ import {
   safeNote, userFacingFailureMessage, isDeliverableReady,
 } from './wizardKit.tsx'
 import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
+import { BGM_OPTIONS } from './KouboWizard.tsx'
+
+/** ⭐O385：带货 BGM 选项（复用口播曲库，新增「智能匹配」默认档）。 */
+const DAOHUO_BGM_OPTIONS = [
+  { id: 'smart', name: '智能匹配', desc: '按拍摄风格自动选曲（推荐）' },
+  ...BGM_OPTIONS,
+] as const
+
+/** ⭐O385：按拍摄风格映射默认 BGM（用户未手动指定时由代码确定，不让模型私自选曲）。 */
+function resolveDaohuoBgm(bgmTrack: string, style: string): { track: string; label: string } {
+  if (bgmTrack !== 'smart') return { track: bgmTrack, label: DAOHUO_BGM_OPTIONS.find(b => b.id === bgmTrack)?.name ?? bgmTrack }
+  const mapped = style === 'desktop' ? 'focus' : style === 'outdoor' ? 'upbeat' : style === 'fixed' ? 'calm' : 'warm'
+  return { track: mapped, label: `智能匹配 · ${BGM_OPTIONS.find(b => b.id === mapped)?.name ?? mapped}` }
+}
 import type { TemplateWizardProps } from './ReplicationWizard.tsx'
 
 /* ════════ 一、业务配置（新模板只需改这一段 + 各屏 JSX）════════ */
@@ -159,6 +173,11 @@ interface DaohuoSnapshot {
   storyboardNote: string
   /** 成片路径（来自 workflow deliverable——**必须真的去读**）。 */
   deliverable: string | null
+  /** ⭐O385：BGM 选择与动效包装风格（复用口播 motion_package）。 */
+  bgmTrack?: string
+  bgmUploadPath?: string
+  bgmUploadName?: string
+  motionStyleId?: string
   failureNote: string
   visited: Screen[]
 }
@@ -181,6 +200,11 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
   const [audience, setAudience] = useState('')
   const [duration, setDuration] = useState<DurationId>('15')
   const [style, setStyle] = useState<StyleId>('handheld')
+  const [bgmTrack, setBgmTrack] = useState('smart')
+  const [bgmUploadPath, setBgmUploadPath] = useState('')
+  const [bgmUploadName, setBgmUploadName] = useState('')
+  const [bgmUploading, setBgmUploading] = useState(false)
+  const [motionStyleId, setMotionStyleId] = useState('word-pop-knowledge')
   const [cast, setCast] = useState<CastId>('ai')
   /* O227：asset 档下的具体人物资产 */
   const [characterAsset, setCharacterAsset] = useState<CharacterPick | null>(null)
@@ -318,6 +342,10 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
         if (typeof snap.audience === 'string') setAudience(snap.audience)
         if (DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
         if (STYLES.some(x => x.id === snap.style)) setStyle(snap.style)
+        if (typeof snap.bgmTrack === 'string') setBgmTrack(snap.bgmTrack)
+        if (typeof snap.bgmUploadPath === 'string') setBgmUploadPath(snap.bgmUploadPath)
+        if (typeof snap.bgmUploadName === 'string') setBgmUploadName(snap.bgmUploadName)
+        if (typeof snap.motionStyleId === 'string' && snap.motionStyleId !== '') setMotionStyleId(snap.motionStyleId)
         if (CASTS.some(x => x.id === snap.cast)) setCast(snap.cast)
         if (typeof snap.copyDraft === 'string') setCopyDraft(snap.copyDraft)
         if (typeof snap.storyboardNote === 'string') setStoryboardNote(snap.storyboardNote)
@@ -343,6 +371,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
     hlDaohuoWizard: {
       v: SNAP_VERSION, screen, useProduct, productName, productImgs, sellingPoints, audience,
       duration, style, cast, copyDraft, storyboardNote, deliverable, failureNote, visited,
+      bgmTrack, bgmUploadPath, bgmUploadName, motionStyleId,
     } satisfies DaohuoSnapshot,
   }
   useWizardSnapshot(sessionId, snapshot,
@@ -484,10 +513,11 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
           + '方案里的产品描述只写用户给出的卖点，缺的细节标「需用户确认」。',
       '2. **按叙事节拍分段，⛔不要用总时长除以固定秒数**：先写必要节拍'
         + '（Hook → 问题 → 产品出现 → 证明 → CTA），合并不能独立成镜的相邻节拍，'
-        + '每镜只给**一个主要动作**，再按对白长度与动作时间分配秒数。'
-        + `**各段秒数总和必须严格等于 ${duration} 秒**，每段不超过模型单段上限。Hook 必须落在 0–3 秒。`,
+        + '每镜只给**一个主要动作**。⭐H3 原生支持 **4–15 秒任意整数秒**，按对白字数（约 4.2 字/秒，说完不留 1–2 秒干站尾帧）与动作完成时间分配秒数，⛔ 不要一律凑 5 秒。'
+        + `**各段秒数总和必须严格等于 ${duration} 秒**。Hook 必须落在 0–3 秒。`,
+      '2.5 ⭐**必须先产出「产品物理机制卡」**（⛔ 缺了生成阶段会被工具拒发）：写明产品在真实世界中的物理规律——重力方向、流体/液体走向、支撑与碰撞关系、产品工作原理（例如「沥水筛：水只在重力下垂直穿过细密网孔滴入下方容器，菜叶/豆渣被拦截在网内，⛔ 禁止整盆泼洒或反重力飞溅」）。',
       '3. 建**跨镜连续性账本**并写进方案：人物（同一人：脸/发/服装）、产品（同款同色同包装）、'
-        + '场景（同一空间与光线方向）、机位语言（同一晃动幅度）。⛔换镜不许换人换衣服换产品。',
+        + '场景（同一空间与光线方向）、机位语言（同一晃动幅度）。同场景连续镜头用「上一段尾帧 → 下一段首帧（FL2VA）」接力并声明 one-take。⛔换镜不许换人换衣服换产品。',
       '4. 产出两份内容：①逐镜分镜表（第几镜/秒数/画面/动作/镜头）②完整口播文案（一句一行）。',
       '5. ⭐**必须调 `workflow_stage` 把口播文案回传**（这是右侧读取的唯一通道）：'
         + '`workflow_stage(action=update, template=带货视频, stage=方案确认, status=done, '
@@ -548,43 +578,42 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
     const castName = CASTS.find(c => c.id === cast)?.name ?? cast
     const dur = DURATIONS.find(d => d.id === duration)?.name ?? `${duration} 秒`
     const hasProductImg = productImgs.length > 0
+    const bgm = resolveDaohuoBgm(bgmTrack, style)
+    const bgmArg = bgmTrack === 'upload' && bgmUploadPath !== ''
+      ? `bgm_path="${bgmUploadPath}"`
+      : bgm.track !== 'none' ? `bgm_track="${bgm.track}"` : ''
+    const assetOwnsVoice = cast === 'asset' && characterAsset !== null
 
     const text = [
       '【模板创作任务】带货视频 · 开始生成',
       '（执行前先读章程 skill：`heightlab-agent-daohuo`）',
       '',
-      `总时长：**${dur}**｜拍摄风格：**${styleName}**｜出镜：**${castName}**`,
+      `总时长：**${dur}**｜出镜：**${castName}**`,
       copyDraft.trim() !== '' ? `【确认的口播文案（逐行，必须逐句说出，不改字）】\n${copyDraft.trim()}` : '',
       storyboardNote !== '' ? `【已确认的分镜方案】\n${storyboardNote}` : '',
       hasProductImg ? `产品图（已归一化后作为参考）：${productImgs.map(p => p.path).filter(Boolean).join('、')}` : '',
       '',
+      `拍摄风格：**${styleName}**｜背景音乐：**${bgm.label}**｜动效包装风格：**${motionStyleId}**`,
       '执行要求（严格按顺序）：',
-      '1. ⭐**第一个动作**先调 `workflow_stage`（template=带货视频, action=update, stage=生成, status=start）'
+      '1. ⭐**第一个动作**先调 `workflow_stage`（template=带货视频, action=update, stage=生成, status=start, confirmed=true）'
         + '——右侧靠它判断任务真的启动了；漏调=界面只能等 45 秒兜底。',
-      '2. 按方案逐段调 `heightlab_video_generate` 生成画面。每段一次独立调用，'
-        + '**每段 prompt 都必须重复连续性账本**（同一人/同款产品/同一场景光线/同一机位语言）。'
-        /* ⭐⭐O227：把用户选中的那条人物资产的公网 URL 显式写出来，
-         * 否则「用我的形象」在任务文本里只是一句话，模型只能猜。 */
-        + (cast === 'asset' && characterAsset !== null
-          ? `\n   ⭐**用户已选定人物资产「${characterAsset.name}」**，每段都必须带同一条参考，⛔ 不要自己造人：`
+      '2. ⭐**每段必须先调 `heightlab_prompt_compile(target="video", productName=..., physics=[方案中的产品物理机制卡], ...)` 编译 H3 原生提示词**（含参考职责绑定 + De-slop 去塑料感 + 4–15s 实际台词所需整数时长 + 同场景连续镜头 FL2VA 尾帧→首帧接力 + one-take 声明），再原样调 `heightlab_video_generate`。⛔ 禁止自由写散文 prompt，⛔ 禁止 `ceil()` 硬拉 5 秒导致说完干站。',
+      (cast === 'asset' && characterAsset !== null
+        ? `\n   ⭐**用户已选定人物资产「${characterAsset.name}」**：人物与声音统一走该资产单链路（传 \`character_ref_mode="motion"\`、\`video_urls\`/\`image_urls\`/\`audio_urls\`），⛔ 禁止再调 voice_studio 另配 TTS 导致口型脱节。`
             + (characterAsset.videoUrl !== '' ? `\n   - 参考视频：\`${characterAsset.videoUrl}\`` : '')
             + (characterAsset.audioUrl !== '' ? `\n   - 人物原声：\`${characterAsset.audioUrl}\`` : '')
             + (characterAsset.frameUrls.length > 0
               ? `\n   - 参考关键帧：${characterAsset.frameUrls.map(u => `\`${u}\``).join('、')}`
               : '')
-            + '\n   - 把这些**公网 URL** 传进 `heightlab_video_generate` 的 `video_urls` / `image_urls` / `audio_urls`'
-            + '（⛔ 不要放进 `*_paths`）。'
-          : ''),
-      cast !== 'none' ? '3. 声音必须用 `voice_studio` 合成口播。⛔**禁止用系统 TTS 冒充人声**（1130 事故）。'
-        : '3. 本次不要人物，用字幕承载信息（无口播或仅环境音）。',
+        : ''),
+      !assetOwnsVoice && cast !== 'none'
+        ? '3. 声音用 `voice_studio` 合成整段口播（全程同一 voice，⛔ 禁止系统 TTS）。'
+        : assetOwnsVoice ? '3. 声音已由人物资产自带，每段保留原声。' : '3. 本次无人物，用字幕承载信息。',
       '4. 每段生成完调 `workflow_stage`（template=带货视频, status=update, detail="第 N 段完成"）。',
-      '5. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→烧字幕→自检（不要手工拼 ffmpeg）。',
-      '6. ⭐**交付必须回传成片路径**：`workflow_stage(template=带货视频, stage=交付, status=done, '
-        + 'deliverable="<成片绝对路径>")` —— 不传这一项，右侧结果页永远拿不到视频。',
-      '7. 生成完必须自检四项：人物跨镜一致 / 产品同款不走形 / 口播每句都说出 / 无悬空穿模。'
-        + '有 FAIL 就**只重生成失败那一段**，不要重跑全部。',
-      '8. 任一环节失败：`workflow_stage(template=带货视频, status=blocked, detail="<人话原因+用户该做什么>")`，'
-        + '⛔禁止静默降级（TTS 失败不许改用系统朗读、分段失败不许跳过）。',
+      `5. 全部段落完成后调 \`heightlab_video_assemble\` 合成**无字幕干净母版**（含人声与 BGM；\`voice="${assetOwnsVoice ? 'segment' : cast === 'none' ? 'none' : 'file'}"\`${assetOwnsVoice ? '' : cast === 'none' ? '' : ', audio_path="<voice_studio 音频路径>"'}${bgmArg !== '' ? `, ${bgmArg}` : ''}, bgm_volume=0.15, trim_dead_tail=true, crossfade_ms=80\`），⛔ 不要手工拼 ffmpeg。`,
+      `6. ⭐**默认必须带字幕包装**：调 \`heightlab_motion_package(action="render", master_path="<干净母版路径>", quality="final", output_dir=原目录/packaged, script={version:2, duration:<母版实际秒数>, styleId:"${motionStyleId}", aspect:"9:16", captions:[按确认口播稿逐字填写], audio:{bgmTrack:"none", loudnessTargetLufs:-14}}\`) 输出带单行字幕与卖点卡的包装成片。`,
+      '7. ⭐**交付前自检**：确认包装成片存在、字幕非空、音轨与时长合格（⛔ 禁止把未烧字幕的母版当包装成片交付），然后回传 `workflow_stage(template=带货视频, stage=交付, status=done, deliverable="<带包装成片绝对路径>", clean_master="<无字幕干净母版绝对路径>")`。',
+      '8. 任一环节失败：`workflow_stage(template=带货视频, status=blocked, detail="<人话原因+用户该做什么>")`，⛔禁止静默降级。',
     ].filter(Boolean).join('\n')
 
     try {
@@ -761,6 +790,29 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
           </button>
         ))}
       </div>
+      <div className={css.wizFieldLabel} style={{ marginTop: 14 }}>背景音乐（默认智能匹配，人声自动闪避不抢台词）</div>
+      <div className={css.wizChoices}>
+        {DAOHUO_BGM_OPTIONS.map(b => (
+          <button key={b.id} type="button"
+            className={`${css.wizChoice} ${bgmTrack === b.id ? css.wizChoiceOn : ''}`}
+            onClick={() => setBgmTrack(b.id)}>
+            <div className={css.wizChoiceTitle}>{b.name}</div>
+            <div className={css.wizChoiceDesc}>{b.desc}</div>
+          </button>
+        ))}
+      </div>
+      <input type="file" accept="audio/*" style={{ display: 'none' }} id="daohuo-bgm-upload"
+        onChange={(e) => {
+          const f = e.target.files?.[0] ?? null
+          if (f === null) return
+          setBgmUploading(true)
+          void uploadAsset('audio', f)
+            .then((p) => { setBgmUploadPath(p); setBgmUploadName(f.name); setBgmTrack('upload') })
+            .catch(() => { setBgmUploadName('上传失败，请重试') })
+            .finally(() => setBgmUploading(false))
+        }} />
+      {ghostBtn(bgmUploading ? '正在上传…' : bgmUploadName === '' ? '上传自己的音乐（可选）' : `已上传：${bgmUploadName}${bgmTrack === 'upload' ? ' ✓' : ''}`,
+        () => { document.getElementById('daohuo-bgm-upload')?.click() })}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook('duration'))}
         {primaryBtn('下一步', false, () => goNext('cast'))}
