@@ -178,6 +178,8 @@ interface DaohuoSnapshot {
   bgmUploadPath?: string
   bgmUploadName?: string
   motionStyleId?: string
+  /** ⭐O387：选定的人物资产进快照（选择即契约，工具层扣费前硬校验）。 */
+  characterAsset?: CharacterPick | null
   failureNote: string
   visited: Screen[]
 }
@@ -346,6 +348,9 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
         if (typeof snap.bgmUploadPath === 'string') setBgmUploadPath(snap.bgmUploadPath)
         if (typeof snap.bgmUploadName === 'string') setBgmUploadName(snap.bgmUploadName)
         if (typeof snap.motionStyleId === 'string' && snap.motionStyleId !== '') setMotionStyleId(snap.motionStyleId)
+        if (snap.characterAsset !== undefined && (snap.characterAsset === null || typeof snap.characterAsset.ref === 'string')) {
+          setCharacterAsset(snap.characterAsset)
+        }
         if (CASTS.some(x => x.id === snap.cast)) setCast(snap.cast)
         if (typeof snap.copyDraft === 'string') setCopyDraft(snap.copyDraft)
         if (typeof snap.storyboardNote === 'string') setStoryboardNote(snap.storyboardNote)
@@ -371,7 +376,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
     hlDaohuoWizard: {
       v: SNAP_VERSION, screen, useProduct, productName, productImgs, sellingPoints, audience,
       duration, style, cast, copyDraft, storyboardNote, deliverable, failureNote, visited,
-      bgmTrack, bgmUploadPath, bgmUploadName, motionStyleId,
+      bgmTrack, bgmUploadPath, bgmUploadName, motionStyleId, characterAsset,
     } satisfies DaohuoSnapshot,
   }
   useWizardSnapshot(sessionId, snapshot,
@@ -478,10 +483,24 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
     }
   }
 
+  /* ⭐O387：派发前把选定人物写入全局 video-pref（宿主自动补齐人物视频/原声/关键帧 URL），
+   * 否则工具层只能读到旧任务残留偏好（串入他人视频/原片）。 */
+  const persistDaohuoCharacter = async (): Promise<void> => {
+    if (cast !== 'asset' || characterAsset === null) return
+    try {
+      await fetch('/hl/video-preference', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ratio: '9:16', inputMode: 'reference', characterReference: characterAsset.ref }),
+      })
+    } catch { /* 宿主短暂不可达时由工具层读快照兜底 */ }
+  }
+
   /* ══ 派发①：生成方案（只出分镜与口播，不生成任何画面 → 不扣视频费用）══ */
   const dispatchPlan = async (): Promise<void> => {
     setBusy(true)
     setFailureNote('')
+    await persistDaohuoCharacter()
     dispatchTimeRef.current = Date.now() - 5000
     dispatchedRef.current = 'plan'
     setDispatched('plan')
@@ -568,6 +587,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
   const dispatchGenerate = async (): Promise<void> => {
     setBusy(true)
     setFailureNote('')
+    await persistDaohuoCharacter()
     dispatchTimeRef.current = Date.now() - 5000
     dispatchedRef.current = 'generate'
     setDispatched('generate')
@@ -597,7 +617,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
       '执行要求（严格按顺序）：',
       '1. ⭐**第一个动作**先调 `workflow_stage`（template=带货视频, action=update, stage=生成, status=start, confirmed=true）'
         + '——右侧靠它判断任务真的启动了；漏调=界面只能等 45 秒兜底。',
-      '2. ⭐**每段必须先调 `heightlab_prompt_compile(target="video", productName=..., physics=[方案中的产品物理机制卡], ...)` 编译 H3 原生提示词**（含参考职责绑定 + De-slop 去塑料感 + 4–15s 实际台词所需整数时长 + 同场景连续镜头 FL2VA 尾帧→首帧接力 + one-take 声明），再原样调 `heightlab_video_generate`。⛔ 禁止自由写散文 prompt，⛔ 禁止 `ceil()` 硬拉 5 秒导致说完干站。',
+      '2. ⭐**每段必须先调 `heightlab_prompt_compile(target="video", productName=..., physics=[方案中的产品物理机制卡], ...)` 编译 H3 原生提示词**（含参考职责绑定 + De-slop 去塑料感 + 4–15s 实际台词所需整数时长 + 同场景连续镜头 FL2VA 尾帧→首帧接力 + one-take 声明），再原样调 `heightlab_video_generate`。⛔ 禁止自由写散文 prompt，⛔ 禁止 `ceil()` 硬拉 5 秒导致说完干站。产品参考图必须把 `heightlab_product_normalize` 产出的**正面+侧面+背面白底图全部传入 `image_paths`**（⛔ 禁止只传正面单图导致侧背面结构漂移成无孔灰盘）。',
       (cast === 'asset' && characterAsset !== null
         ? `\n   ⭐**用户已选定人物资产「${characterAsset.name}」**：人物与声音统一走该资产单链路（传 \`character_ref_mode="motion"\`、\`video_urls\`/\`image_urls\`/\`audio_urls\`），⛔ 禁止再调 voice_studio 另配 TTS 导致口型脱节。`
             + (characterAsset.videoUrl !== '' ? `\n   - 参考视频：\`${characterAsset.videoUrl}\`` : '')
