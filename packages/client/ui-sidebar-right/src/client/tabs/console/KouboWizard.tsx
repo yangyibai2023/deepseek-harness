@@ -957,6 +957,23 @@ interface VoicePick {
   name: string
 }
 
+/** ⭐O380：「保存我的口播模板」条目（只含白名单参数，不含旧文案/分镜/产物路径）。 */
+interface KouboPresetItem {
+  id: string
+  name: string
+  isDefault: boolean
+  updatedAt: number
+  values: Record<string, unknown>
+}
+
+const PRESET_VALUE_KEYS = [
+  'subStyleId', 'motionTune', 'brollEnabled', 'ratio', 'duration', 'customSeconds',
+  'writeStyle', 'persona', 'copyMode', 'tone', 'speed', 'figure', 'characterAssetRef',
+  'characterRefMode', 'characterAction', 'voice', 'voiceAssetRef', 'mood',
+  'bgMode', 'bgPreset', 'bgCustom', 'clothingMode', 'clothing', 'coverStyle',
+  'bgmTrack', 'bgmUploadPath', 'bgmUploadName',
+] as const
+
 /* ⭐O327：按热点的两类候选（真实数据形状）。
  * ⛔ 抽成具名类型而不是内联——内联那版单行 159/203 字符，触发 max-len 门禁。 */
 interface HotTopic {
@@ -1571,6 +1588,134 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   /* ⭐O328：用户选中的封面风格（默认第一档「热门干净」= 抖音最常见形态）。 */
   const [coverStyle, setCoverStyle] = useState<CoverStyleId>('clean-pop')
   const [copyDraft, setCopyDraft] = useState('')
+
+  /* ── ⭐O380：我的口播模板（保存白名单参数，第①步一键套用，只改主题即可开做）── */
+  const [presets, setPresets] = useState<KouboPresetItem[]>([])
+  const [activePresetId, setActivePresetId] = useState('')
+  const [presetWarning, setPresetWarning] = useState('')
+  const [savePresetOpen, setSavePresetOpen] = useState(false)
+  const [savePresetName, setSavePresetName] = useState('')
+  const [savePresetDefault, setSavePresetDefault] = useState(false)
+  const [presetBusy, setPresetBusy] = useState(false)
+
+  const loadPresets = async (): Promise<void> => {
+    try {
+      const r = await fetch('/hl/koubo-presets').then(x => x.json()) as { ok?: boolean; presets?: KouboPresetItem[] }
+      if (r.ok === true && Array.isArray(r.presets)) setPresets(r.presets)
+    } catch { /* 宿主未就绪时静默 */ }
+  }
+  useEffect(() => { void loadPresets() }, [])
+
+  const buildPresetValues = (): Record<string, unknown> => {
+    const src: Record<string, unknown> = {
+      subStyleId, motionTune, brollEnabled, ratio, duration, customSeconds,
+      writeStyle, persona, copyMode, tone, speed, figure,
+      characterAssetRef: characterAsset?.ref ?? '',
+      characterAssetName: characterAsset?.name ?? '',
+      characterRefMode, characterAction, voice,
+      voiceAssetRef: voiceAsset?.ref ?? '', voiceAssetName: voiceAsset?.name ?? '',
+      mood, bgMode, bgPreset, bgCustom, clothingMode, clothing, coverStyle,
+      bgmTrack, bgmUploadPath, bgmUploadName,
+    }
+    const out: Record<string, unknown> = {}
+    for (const k of PRESET_VALUE_KEYS) if (src[k] !== undefined && src[k] !== '') out[k] = src[k]
+    return out
+  }
+
+  const applyPreset = async (p: KouboPresetItem): Promise<void> => {
+    if (presetBusy) return
+    setPresetBusy(true)
+    setPresetWarning('')
+    try {
+      const r = await fetch('/hl/koubo-presets/apply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id }),
+      }).then(x => x.json()) as { ok?: boolean; missingCharacter?: boolean; missingVoice?: boolean }
+      if (r.ok !== true) { setPresetWarning('模板读取失败，请重试'); return }
+      const v = p.values
+      const strOf = (k: string): string => typeof v[k] === 'string' ? v[k] as string : ''
+      if (strOf('subStyleId') !== '') setSubStyleId(strOf('subStyleId'))
+      if (v.motionTune && typeof v.motionTune === 'object') setMotionTune({ ...DEFAULT_MOTION_TUNE, ...(v.motionTune as Partial<MotionTune>) })
+      if (typeof v.brollEnabled === 'boolean') setBrollEnabled(v.brollEnabled)
+      if (strOf('ratio') === '16:9' || strOf('ratio') === '1:1' || strOf('ratio') === '9:16') setRatio(strOf('ratio') as AspectRatioId)
+      if (strOf('duration') !== '') setDuration(strOf('duration') as DurationId)
+      if (typeof v.customSeconds === 'number' || typeof v.customSeconds === 'string') setCustomSeconds(String(v.customSeconds))
+      if (strOf('writeStyle') !== '') setWriteStyle(strOf('writeStyle') as WriteStyleId)
+      setPersona(strOf('persona'))
+      const cm = strOf('copyMode')
+      if (cm === 'remix' || cm === 'original') setCopyMode(cm)
+      if (strOf('tone') !== '') setTone(strOf('tone') as ToneId)
+      if (typeof v.speed === 'number') setSpeed(v.speed)
+      if (strOf('mood') !== '') setMood(strOf('mood') as MoodId)
+      if (strOf('bgMode') !== '') setBgMode(strOf('bgMode') as typeof bgMode)
+      if (strOf('bgPreset') !== '') setBgPreset(strOf('bgPreset') as BgPresetId)
+      setBgCustom(strOf('bgCustom'))
+      if (strOf('clothingMode') !== '') setClothingMode(strOf('clothingMode') as typeof clothingMode)
+      setClothing(strOf('clothing'))
+      if (strOf('coverStyle') !== '') setCoverStyle(strOf('coverStyle') as CoverStyleId)
+      if (strOf('bgmTrack') !== '') setBgmTrack(strOf('bgmTrack'))
+      if (strOf('bgmUploadPath') !== '') setBgmUploadPath(strOf('bgmUploadPath'))
+      const crm = strOf('characterRefMode')
+      if (crm === 'motion' || crm === 'face-only') setCharacterRefMode(crm)
+      setCharacterAction(strOf('characterAction'))
+      if (strOf('voice') !== '') setVoice(strOf('voice') as VoiceId)
+      const charRef = strOf('characterAssetRef')
+      if (!r.missingCharacter && charRef !== '') {
+        const hit = characterList.find(c => c.ref === charRef)
+        setCharacterAsset(hit ?? {
+          ref: charRef, name: strOf('characterAssetName') || '已选形象',
+          videoUrl: '', audioUrl: '', frameUrls: [],
+        })
+        setFigure('asset')
+      } else if (r.missingCharacter) {
+        setCharacterAsset(null)
+        setFigure('asset')
+      }
+      const voiceRef = strOf('voiceAssetRef')
+      if (!r.missingVoice && voiceRef !== '') {
+        const hit = voiceList.find(x => x.ref === voiceRef)
+        setVoiceAsset(hit ?? { ref: voiceRef, name: strOf('voiceAssetName') || '已选声音' })
+      } else if (r.missingVoice) {
+        setVoiceAsset(null)
+      }
+      const misses = [r.missingCharacter ? '形象已失效，请重选形象' : '', r.missingVoice ? '声音已失效，请重选声音' : ''].filter(Boolean)
+      setPresetWarning(misses.length > 0 ? `⚠️ ${misses.join('；')}（不会静默换人）` : '')
+      setActivePresetId(p.id)
+      setCopyDraft('')
+      setStoryboardImages([])
+      setStoryboardConfirmed([])
+      goLook('topic')
+    } catch {
+      setPresetWarning('套用模板失败，请重试')
+    } finally {
+      setPresetBusy(false)
+    }
+  }
+
+  const saveCurrentPreset = async (): Promise<void> => {
+    const name = savePresetName.trim() || `${characterAsset?.name ?? 'AI 形象'} · ${activeMotionStyle?.name ?? subStyleId}`
+    setPresetBusy(true)
+    try {
+      const r = await fetch('/hl/koubo-presets', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, isDefault: savePresetDefault, values: buildPresetValues() }),
+      }).then(x => x.json()) as { ok?: boolean }
+      if (r.ok === true) {
+        setSavePresetOpen(false)
+        setPresetWarning('✅ 已保存到我的口播模板')
+        await loadPresets()
+      }
+    } catch { setPresetWarning('保存模板失败，请重试') } finally {
+      setPresetBusy(false)
+    }
+  }
+
+  const deletePreset = async (id: string): Promise<void> => {
+    try {
+      await fetch(`/hl/koubo-presets?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+      if (activePresetId === id) setActivePresetId('')
+      await loadPresets()
+    } catch { /* 删除失败不阻塞 */ }
+  }
 
   /* ⭐O361：同一人物×同一服装只生成一次换装三视图（clothingTurnaroundCache 复用，不重复扣费）。 */
   const clothingIdForCache = clothingMode === 'upload'
@@ -2895,6 +3040,50 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     return shell(<>
       <div className={css.wizTitle}>这条口播讲什么？</div>
 
+      {/* ⭐O380：我的口播模板货架（一键套用白名单参数，只填主题即可开做；失效资产标黄不静默换人） */}
+      {presets.length > 0 ? (
+        <div style={{ marginBottom: 12 }}>
+          <div className={css.wizFieldLabel}>我的模板（点一下套用，只需改主题）</div>
+          <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
+            {presets.map((p) => {
+              const sid = typeof p.values.subStyleId === 'string' ? p.values.subStyleId : 'word-pop-knowledge'
+              const cname = typeof p.values.characterAssetName === 'string' ? p.values.characterAssetName : ''
+              const on = activePresetId === p.id
+              return (
+                <div key={p.id} style={{
+                  flex: '0 0 auto', width: 132, borderRadius: 10, overflow: 'hidden', cursor: 'pointer',
+                  border: on ? '2px solid #2563eb' : '1px solid rgba(128,128,128,0.25)', background: 'rgba(128,128,128,0.06)',
+                }}>
+                  <div onClick={() => { void applyPreset(p) }} style={{ position: 'relative' }}>
+                    <img src={`/hl/motion-style-thumb?id=${encodeURIComponent(sid)}`} alt={p.name}
+                      style={{ width: '100%', height: 66, objectFit: 'cover', display: 'block', background: '#111' }} />
+                    <button type="button" title="删除模板"
+                      onClick={(e) => { e.stopPropagation(); void deletePreset(p.id) }}
+                      style={{
+                        position: 'absolute', top: 3, right: 3, width: 20, height: 20, borderRadius: 10, border: 'none',
+                        background: 'rgba(0,0,0,0.55)', color: '#fff', fontSize: 12, cursor: 'pointer', lineHeight: '20px', padding: 0,
+                      }}>×</button>
+                    {p.isDefault ? <span style={{
+                      position: 'absolute', left: 4, bottom: 4, fontSize: 10, padding: '1px 5px', borderRadius: 4,
+                      background: 'rgba(37,99,235,0.9)', color: '#fff',
+                    }}>默认</span> : null}
+                  </div>
+                  <div onClick={() => { void applyPreset(p) }} style={{ padding: '5px 7px' }}>
+                    <div style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</div>
+                    <div style={{ fontSize: 11, opacity: 0.65, marginTop: 1 }}>{cname || 'AI 形象'}{presetBusy && on ? ' · 套用中…' : ''}</div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ) : null}
+      {presetWarning !== '' ? (
+        <div className={css.wizSub} style={{ marginBottom: 8, color: presetWarning.startsWith('⚠️') ? '#b45309' : '#15803d' }}>
+          {presetWarning}
+        </div>
+      ) : null}
+
       {/* 两档切换：与「仿写/原创」同一套胶囊控件（wizSegCtrl + wizSeg） */}
       <div className={css.wizSegCtrl}>
         <button type="button" className={`${css.wizSeg} ${trendMode === 'hot' ? css.wizSegOn : ''}`}
@@ -4191,6 +4380,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     {hasVideo ? (
       <div className={css.wizActions} style={{ marginTop: 4 }}>
         {ghostBtn('做封面', () => { setCoverScreenOpen(true) })}
+        {ghostBtn('☆ 保存为我的模板', () => {
+          setSavePresetName(`${characterAsset?.name ?? 'AI 形象'} · ${activeMotionStyle?.name ?? subStyleId}`)
+          setSavePresetOpen(v => !v)
+        })}
         {ghostBtn('导出 SRT 字幕', () => {
           const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft, totalSecondsOf(duration, customSeconds))], { type: 'text/plain;charset=utf-8' }))
           const a = document.createElement('a')
@@ -4205,6 +4398,27 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         })}
         {ghostBtn('去发布', () => { handoffToPublish() })}
       </div>
+    ) : null}
+
+    {hasVideo && savePresetOpen ? (
+      <div style={{ padding: '8px 10px', borderRadius: 10, border: '1px solid rgba(128,128,128,0.25)', marginBottom: 8 }}>
+        <div className={css.wizFieldLabel}>保存为我的口播模板（下次只改主题即可开做）</div>
+        <div style={BOX}>
+          <input type="text" value={savePresetName} maxLength={40} placeholder="模板名称"
+            onChange={e => setSavePresetName(e.target.value)} style={INP} />
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, margin: '6px 0' }}>
+          <input type="checkbox" checked={savePresetDefault} onChange={e => setSavePresetDefault(e.target.checked)} />
+          设为默认模板
+        </label>
+        <div className={css.wizActions} style={{ marginTop: 4 }}>
+          {ghostBtn('取消', () => setSavePresetOpen(false))}
+          {primaryBtn(presetBusy ? '保存中…' : '保存模板', presetBusy, () => { void saveCurrentPreset() })}
+        </div>
+      </div>
+    ) : null}
+    {hasVideo && presetWarning !== '' ? (
+      <div className={css.wizSub} style={{ color: presetWarning.startsWith('✅') ? '#15803d' : '#b45309' }}>{presetWarning}</div>
     ) : null}
 
     <div className={css.wizActions}>
