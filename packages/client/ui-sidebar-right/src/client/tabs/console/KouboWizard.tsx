@@ -37,6 +37,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
+import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 import {
   WizardShell, useWizardSnapshot,
   safeNote, userFacingFailureMessage, isDeliverableReady,
@@ -955,6 +956,7 @@ interface CharacterPick {
 interface VoicePick {
   ref: string
   name: string
+  audioUrl?: string
 }
 
 /** ⭐O380：「保存我的口播模板」条目（只含白名单参数，不含旧文案/分镜/产物路径）。 */
@@ -1673,7 +1675,13 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       const voiceRef = strOf('voiceAssetRef')
       if (!r.missingVoice && voiceRef !== '') {
         const hit = voiceList.find(x => x.ref === voiceRef)
-        setVoiceAsset(hit ?? { ref: voiceRef, name: strOf('voiceAssetName') || '已选声音' })
+        const charAudio = voiceRef.startsWith('charvoice:')
+          ? (characterList.find(c => c.ref === voiceRef.slice('charvoice:'.length))?.audioUrl || characterAsset?.audioUrl || '')
+          : ''
+        setVoiceAsset(hit ?? {
+          ref: voiceRef, name: strOf('voiceAssetName') || '已选声音',
+          ...(charAudio !== '' ? { audioUrl: charAudio } : {}),
+        })
       } else if (r.missingVoice) {
         setVoiceAsset(null)
       }
@@ -2178,22 +2186,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     if (voice !== 'asset' || voiceList.length > 0) return
     void (async () => {
       try {
-        const res = await fetch('/hl/voices')
-        if (!res.ok) return
-        const j = (await res.json()) as {
-          items?: Array<Record<string, unknown>>
-          data?: { items?: Array<Record<string, unknown>> }
-        }
-        const rows: VoicePick[] = []
-        for (const it of j.data?.items ?? j.items ?? []) {
-          const ref = String(it.voice_reference ?? it.id ?? '')
-          /* 云端只认 hlvoice- 前缀（audio.ts:64），不合规的传下去只会 400 */
-          if (!/^hlvoice-[A-Za-z0-9_-]+$/.test(ref)) continue
-          const status = String(it.status ?? '')
-          if (status !== '' && status !== 'ready') continue
-          rows.push({ ref, name: String(it.title ?? it.name ?? ref) })
-        }
-        setVoiceList(rows)
+        /* ⭐O402：合并独立克隆音色 + 人物资产原声（形象定制里的声音也能选） */
+        const combined = await fetchCombinedVoices()
+        setVoiceList(combined.map(v => ({
+          ref: v.ref, name: v.name,
+          ...(v.audioUrl !== undefined ? { audioUrl: v.audioUrl } : {}),
+        })))
       } catch { /* 静默 */ }
       finally { setVoiceLoaded(true) }
     })()
@@ -2818,8 +2816,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           /* ⭐⭐O227：同上——「用我的音色」原来没有 voice_reference，
            * 模型只能走默认音色（用户听出来「不是我的声音」）。 */
           + (voice === 'asset' && voiceAsset !== null
-            ? `\n   ⭐**用户已选定音色「${voiceAsset.name}」**：调 \`voice_studio\` 时`
-              + `\`action="synthesize"\` 且 **\`voice_reference="${voiceAsset.ref}"\`**（原样传入，⛔ 不要换成默认音色）。`
+            ? voiceAsset.ref.startsWith('charvoice:') && typeof voiceAsset.audioUrl === 'string' && voiceAsset.audioUrl !== ''
+              ? `\n   ${characterVoiceDirective(voiceAsset.name, voiceAsset.audioUrl)}`
+              : `\n   ⭐**用户已选定音色「${voiceAsset.name}」**：调 \`voice_studio\` 时`
+                + `\`action="synthesize"\` 且 **\`voice_reference="${voiceAsset.ref}"\`**（原样传入，⛔ 不要换成默认音色）。`
             : '')
           : '3. 本次不合成配音，只保留现场声/环境音。',
       figure !== 'none'

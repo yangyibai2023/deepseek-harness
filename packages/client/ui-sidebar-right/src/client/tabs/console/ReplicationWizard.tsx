@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
 import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell } from './wizardKit.tsx'
+import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 
 /* 与 ConsoleBody 同源的小工具（导出自 ConsoleBody，避免双份漂移）。 */
 import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
@@ -42,6 +43,8 @@ interface VoiceAssetRow {
   id: string
   name: string
   path?: string
+  audioUrl?: string
+  isCharacterVoice?: boolean
 }
 
 /** ⭐O176e（1202 用户实测提问）：从「资产空间 → 形象与声音 → 人物」里选一个
@@ -976,7 +979,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         + '（保留每段自身的音轨，即人物逐段说出来的声音）；'
         + '⛔ 绝不能用 voice=original（会盖上原片别人的声音）或 voice=none（会把人物声音静音）。'
       : voiceMode === 'asset' && voiceAsset !== null
-        ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与两段画面拼接对齐原片时长。${voiceHardRule}`
+        ? voiceAsset.isCharacterVoice === true && typeof voiceAsset.audioUrl === 'string' && voiceAsset.audioUrl !== ''
+          ? `- 语音：**用我的资产声音**——${characterVoiceDirective(voiceAsset.name, voiceAsset.audioUrl)}${voiceHardRule}`
+          : `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与两段画面拼接对齐原片时长。${voiceHardRule}`
         : voiceMode === 'ai'
           ? `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`
           : `- 语音：**保留原片原声**——直接把原片音轨（source.mp4 的 audio stream）复用到成片，**不要生成任何新的人声**、不要调 TTS、不要用系统 say 命令；需要压长度时用 atempo 微调原声。${voiceHardRule}`
@@ -1283,12 +1288,31 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     try {
       const productNameTrimmed = productName.trim()
       const swappingProduct = changes.product
+      /* ⭐O401（1213 用户实测）：换品涂画标记图后文案仍写「沃柑」——
+       * 原派发只说「从上传的产品图里识别」却漏传图片路径，模型找不到图只能沿用原品类。 */
+      const productPaths = swappingProduct
+        ? productImgs.map(f => f.path).filter((p): p is string => typeof p === 'string' && p !== '')
+        : []
+      const productImageLines = productPaths.length > 0
+        ? [
+          `[用户已上传/标记了 ${String(productPaths.length)} 张**新产品图**——识别产品名必须先用视觉读这些图]`,
+          ...productPaths.map(p => `  · 新产品图：${p}`),
+          '- ⭐**品种与品牌识别硬令**：仔细看包装文字、果形/色泽/条纹等特征，识别到**具体品种名**'
+              + '（例如「红富士苹果」，⛔ 不许只写泛称，更⛔ 禁止沿用原片的「沃柑」等旧品类名）；'
+              + '若已跑过归一化，可直接读 product/product_refs.json 的规格与白底图。',
+          '- ⛔ 若图上确实看不出具体品种/品牌：**禁止保留原片品类名交差**，'
+              + '品类词改用中性表述（如「这款苹果/这款水果」），并在 `[替换清单]` 首行注明「未识别到具体品种名，请在右侧补充产品名后重写」。',
+        ]
+        : swappingProduct
+          ? ['⛔ 本次未检测到已上传成功的新产品图：禁止沿用原片品类名交差，请在 `[替换清单]` 注明需用户补充产品名或重新上传产品图。']
+          : []
       /* 换产品时的硬令：这是本次区别于「照抄」的关键，必须写透。 */
       const swapRules = swappingProduct
         ? [
           '',
           '⭐⭐【换产品硬令 —— 违反即返工】这次任务**要换产品**，原片是**别人的视频**。',
-          `本片新产品：${productNameTrimmed !== '' ? productNameTrimmed : '（用户未填名称，请你从上传的产品图里识别品牌与品类）'}`,
+          `本片新产品：${productNameTrimmed !== '' ? productNameTrimmed : productPaths.length > 0 ? '（用户未手填名称，请按下方新产品图识别具体品牌与品种）' : '（用户未填名称且未收到产品图）'}`,
+          ...productImageLines,
           '1. **品牌名/产品名必须替换**：原片里出现的所有品牌名、产品名一律**不得保留**——',
           '   原片品牌是**对标对象**，不是我们的品牌。有新产品名就用新产品名；',
           '   识别不到品牌时**删掉品牌词只留品类词**（如「娜拉之下的花洒」→「这把花洒」）。',
@@ -1802,23 +1826,13 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     if (voiceMode !== 'asset' || assetList.length > 0) return
     void (async () => {
       try {
-        const res = await fetch('/hl/voices')
-        if (!res.ok) return
-        const j = (await res.json()) as {
-          items?: Array<Record<string, unknown>>
-          data?: { items?: Array<Record<string, unknown>> }
-        }
-        const rows: VoiceAssetRow[] = []
-        for (const it of j.data?.items ?? j.items ?? []) {
-          const ref = String(it.voice_reference ?? it.id ?? '')
-          /* ⛔ 必须 hlvoice- 前缀：这是云端 VOICE_REF_PATTERN 的唯一合法形态，
-           *   不合规的条目传下去只会 400，不如不显示。 */
-          if (!/^hlvoice-[A-Za-z0-9_-]+$/.test(ref)) continue
-          const status = String(it.status ?? '')
-          if (status !== '' && status !== 'ready') continue
-          rows.push({ id: ref, name: String(it.title ?? it.name ?? ref) })
-        }
-        setAssetList(rows)
+        /* ⭐O402：合并独立克隆音色（/hl/voices）+ 人物资产原声（/hl/characters） */
+        const combined = await fetchCombinedVoices()
+        setAssetList(combined.map(v => ({
+          id: v.ref, name: v.name,
+          ...(v.audioUrl !== undefined ? { audioUrl: v.audioUrl } : {}),
+          isCharacterVoice: v.isCharacterVoice,
+        })))
       } catch { /* 静默 */ }
     })()
   }, [voiceMode, assetList.length])
