@@ -23,12 +23,14 @@ import css from './console.module.css'
 import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell } from './wizardKit.tsx'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 
-/** ⭐O405：剥离开头/行内的「替换清单」备注块，防混入文案框并被当台词念出/烧字幕。 */
+/** ⭐O405/O409：剥离带方括号标记的「替换清单」备注块，防混入文案框并被当台词念出/烧字幕。
+ * 只认 `[替换清单]` / `【替换清单】` 标记，避免误删台词里正常出现的这四个字。 */
 function stripCopyReplacementNotes(raw: string): string {
+  const MARK = '(?:\\[替换清单\\]|【替换清单】)'
   return raw
-    .replace(/\r?\n\s*[【\[]?\s*替换清单\s*[】\]]?\s*[:：]?[\s\S]*$/, '')
+    .replace(new RegExp(`\\r?\\n\\s*${MARK}\\s*[:：]?[\\s\\S]*$`), '')
     .split(/\r?\n/)
-    .filter(line => !/^\s*[【\[]?\s*替换清单\s*[】\]]?/.test(line))
+    .filter(line => !new RegExp(`^\\s*${MARK}`).test(line))
     .join('\n')
     .trim()
 }
