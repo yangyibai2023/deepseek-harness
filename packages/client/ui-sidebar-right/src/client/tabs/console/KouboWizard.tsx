@@ -2975,6 +2975,29 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           }))})\` 输出「${activeMotionStyle.name}」动效包装成片（BGM 已在母版中，script.audio.bgmTrack 必须保持 none）。`
         : '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→自检（不要手工拼 ffmpeg）。'
           + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。',
+      /* ⭐⭐⭐O427（1214 用户实测后立）：配音先行。
+       * 老路是让视频模型自己念台词 → 1214 实测 7 段全部念错/编话（每段 15 秒只排 62–65 字，
+       * 讲完还剩 1–2 秒，模型拿瞎话把空档填满）。用户原话：「为什么要浪费这种额度呢？」
+       * 新路：先合成确定的配音 → 用音频真实时长决定这一段的秒数 → 画面只负责对口型。 */
+      '⭐**配音先行（必须按这个顺序）**：',
+      '  ① 先调 heightlab_voice_studio(action="synthesize_segments", segments=[{index:1,text:"该段台词"}, …], '
+        + (voice === 'asset' && voiceAsset !== null ? `voice_reference_segments="${voiceAsset.ref}"` : 'voice_reference_segments=<用户音色>')
+        + ')',
+      '     → 它会逐段合成、落盘、并用 ffprobe 量出**每段真实时长**。',
+      '  ② 每段生成视频时：duration 用返回的「报 N 秒」值（⛔ 不许按字数估），'
+        + '并把该段音频喂进去让画面照它对口型（⛔ 不要让模型自己编台词）。',
+      '  ③ 合成母版时用 voice="file" + audio_path（逐段音频按序 concat 后的整条），⛔ 不用 segment。',
+      '  ⛔ 配音失败时如实 blocked 告知用户，⛔ **禁止静默降级成 voice="segment"**'
+        + '（那正是 1214 那次「念错还编话」的老路，而且用户完全不知道）。',
+      '  ④ 配音真实总长会与你要的总时长有差：如实告诉用户「实际会是 N 秒」，⛔ 不许自动删文案凑时长。',
+      '',
+      '⭐⭐**首尾帧接力（多段必做）**：',
+      '  · 段 1 生成完 → 调 heightlab_video_last_frame(video_path=段1成片) 抽出末帧；',
+      '  · 段 2 的 image_paths **必须包含**这一帧（门禁会核对，缺了直接拒）；',
+      '  · 依次递推。试演通过后，直接用试演成片抽末帧当量产下一段的起点——'
+        + '那 5 秒就不用重新生成了。',
+      '  · ⛔ 不接力的话，每次生成模型都会把房间重画一遍（1214 实测台灯宽度差 1.83 倍）。',
+      '',
       '8. ⭐⭐**语速必须落实**（O324 / O325）：'
         + (voice === 'none'
           ? '本次不合成配音，语速不适用。'
