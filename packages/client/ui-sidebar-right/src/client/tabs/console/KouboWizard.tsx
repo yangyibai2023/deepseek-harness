@@ -195,8 +195,17 @@ const DURATIONS = [
 /* ⭐⭐O426（1214 用户提）：第五张卡「智能匹配时长」。
  * 用户把整条文案贴进来时，最合理的是按文案字数反推需要多少秒，
  * 而不是让用户猜 15/30/60/自定义。
- * 规则：净字数 ÷ 4.5 字/秒 → 向上取到 5 的倍数（可由 5/10/15 段组成）。
- * ⛔ 不在这里改文案、不改语速；只把秒数算出来。 */
+ * 规则：净字数 ÷ **真实语速**（不是估计值）→ 向上取到 5 的倍数。
+ * ⛔ 不在这里改文案；只把秒数算出来。 */
+
+/**
+ * ⭐⭐O431（1214 用户拍板）：模型真实出声语速（字/秒）。
+ *
+ * 为什么必须用真实值而不是 4.5：1214 实测 429 字实际说了约 88 秒（4.87 字/秒），
+ * 而旧常量 4.5 算出 95.3 秒 → 向上取整 100 秒 → **每段多出 1–2 秒空档 → 模型编话填空**。
+ * 这个值会在成片 ASR 听写后被自动校正（见 O433），⛔ 不要手改回 4.5。
+ */
+export const MODEL_SPEECH_RATE = 4.87
 const SMART_DURATION_ID = 'smart'
 const CUSTOM_DURATION_ID = 'custom'
 const CUSTOM_SECONDS_MIN = 5
@@ -212,13 +221,17 @@ export function netCharCount(text: string): number {
 /**
  * 智能匹配时长：按文案字数反推秒数。
  * @param text 用户提供的文案（可为空）
- * @param charsPerSec 语速基准，默认 4.5（与后端 4.0–4.9 合规带的中值一致）
+ * @param charsPerSec 语速基准，默认 **MODEL_SPEECH_RATE（4.87，实测值）**。
+ *   ⛔ 不要传 4.5：那是"保守估计"，会让算出的总时长偏长、每段留空档、模型编话。
+ * @param speed 用户选的语速倍率（1.5× 就该在同一段里多说 50% 的字 / 或用更短的段）
  * @returns 秒数（5 的倍数，5–600）；文案为空返回 null（调用方回退到手动档位）
  */
-export function smartMatchSeconds(text: string, charsPerSec = 4.5): number | null {
+export function smartMatchSeconds(text: string, charsPerSec = MODEL_SPEECH_RATE, speed = 1): number | null {
   const chars = netCharCount(text)
   if (chars === 0) return null
-  const raw = chars / charsPerSec
+  /* 语速快 → 每秒说的字多 → 同样字数需要的秒数更少。 */
+  const effective = charsPerSec * (Number.isFinite(speed) && speed > 0 ? speed : 1)
+  const raw = chars / effective
   /* 向上取到 5 的倍数：宁可多留一点气口，也不要「话没说完画面就结束」。
    * 上限 600 与自定义输入域一致。 */
   const rounded = Math.ceil(raw / 5) * 5
@@ -245,7 +258,7 @@ function resolveDuration(
   copyForSmart = '',
 ): { name: string; words: string } {
   if (id === SMART_DURATION_ID) {
-    const sec = smartMatchSeconds(copyForSmart)
+    const sec = smartMatchSeconds(copyForSmart, MODEL_SPEECH_RATE, speed)
     return sec === null
       ? { name: '智能匹配时长', words: '先填文案，我按字数算' }
       : { name: `${String(sec)} 秒（按文案字数智能匹配）`, words: wordsForSeconds(sec, speed) }
@@ -528,9 +541,9 @@ function buildEntryDesignText(r: '9:16' | '16:9' | '1:1', d: EntryDesign): strin
     + `头部正后方区域：${d.headBackdrop.trim()}；`
     + '⛔ 不得在此位置放置椅子背、桌面杂物、前景遮挡物。'
 }
-function totalSecondsOf(id: DurationId, customText: string, copyForSmart = ''): number {
+function totalSecondsOf(id: DurationId, customText: string, copyForSmart = '', speed = 1): number {
   if (id === SMART_DURATION_ID) {
-    return smartMatchSeconds(copyForSmart) ?? 15
+    return smartMatchSeconds(copyForSmart, MODEL_SPEECH_RATE, speed) ?? 15
   }
   if (id === CUSTOM_DURATION_ID) {
     const n = Number(customText.trim())
@@ -1343,7 +1356,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     try {
       await runMotionRepackage({
         master, styleId: style.id, quality: 'final', copy: copyDraft,
-        durationSec: totalSecondsOf(duration, customSeconds, topic), tune, req,
+        durationSec: totalSecondsOf(duration, customSeconds, topic, speed), tune, req,
         onVideo: setDeliverable,
       })
     } catch (e) {
@@ -1837,10 +1850,18 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     if (!entryValid || sceneBusy) return
     if (bgMode === 'reference' && bgRefPath === '') return
     if (bgMode === 'custom' && bgCustom.trim() === '') return
+    /* ⭐⭐O437：预置场景也要能出基准图（O426 的「预置场景必须有场景图」门禁
+     * 若没有这个入口就是死锁）。desc 取预置场景的 prompt 原文。 */
+    const presetForScene = BG_PRESETS.find(b => b.id === bgPreset)
+    if (bgMode === 'preset' && presetForScene === undefined) return
     setSceneBusy(true)
     setSceneImagePath('')
     const entryText = buildEntryDesignText(ratio, entryDesign)
-    const desc = bgMode === 'reference' ? copyDraft.trim().slice(0, 40) || '口播主题' : bgCustom.trim()
+    const desc = bgMode === 'reference'
+      ? (copyDraft.trim().slice(0, 40) || '口播主题')
+      : bgMode === 'preset'
+        ? (presetForScene?.prompt ?? '')
+        : bgCustom.trim()
     const refNote = bgMode === 'reference' ? `（参考图 image_source="${bgRefPath}"）` : ''
     const prompts = bgMode === 'reference'
       ? [
@@ -1848,11 +1869,19 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         `B 同构变体 1：继承这张图的光位与空间关系${refNote}，替换家具与道具为「${desc}」同风格物件。${entryText}`,
         `C 同构变体 2：继承这张图的光位与空间关系${refNote}，换一套不同材质与色彩的家具道具组合（主题：${desc}）。${entryText}`,
       ]
-      : [
-        `A 方案 1：场景：${desc}。${entryText}`,
-        `B 方案 2：场景：${desc}（同空间另一组陈设与道具搭配，光位与透视不变）。${entryText}`,
-        `C 方案 3：场景：${desc}（同空间换一种背景材质与景深层次，光位方向不变）。${entryText}`,
-      ]
+      : bgMode === 'preset'
+        ? [
+          /* 预置场景：第 1 张按预置描述原样出（这是"最正"的那间屋子），
+           * 后两张是同空间的陈设变体，供用户挑一个更合意的。 */
+          `A 方案 1（按预置原样）：场景：${desc}。${entryText}`,
+          `B 方案 2（同空间换陈设）：场景：${desc}，家具与道具换成同风格的另一种搭配，光位、透视、景深层次保持不变。${entryText}`,
+          `C 方案 3（同空间换材质）：场景：${desc}，墙面与地面材质换成同色系的另一种，家具位置不变。${entryText}`,
+        ]
+        : [
+          `A 方案 1：场景：${desc}。${entryText}`,
+          `B 方案 2：场景：${desc}（同空间另一组陈设与道具搭配，光位与透视不变）。${entryText}`,
+          `C 方案 3：场景：${desc}（同空间换一种背景材质与景深层次，光位方向不变）。${entryText}`,
+        ]
     const text = [
       '【模板创作任务】口播视频 · 生成场景候选',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
@@ -1880,7 +1909,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* ⭐O352/O355：分镜静帧（每段 1 张）→ 合成 storyboard/sheet.jpg → 逐段确认。
    * 确认过的静帧在 dispatchGenerate 里逐段写进 image_paths。 */
-  const segCount = Math.max(1, Math.ceil(totalSecondsOf(duration, customSeconds, topic) / 15))
+  const segCount = Math.max(1, Math.ceil(totalSecondsOf(duration, customSeconds, topic, speed) / 15))
   const scriptLines = copyDraft.trim().split('\n').filter(l => l.trim() !== '')
   /* ⭐O375：生成 2 张风格化 B-roll 联动配图（无人物图解/产品示意，讲到对应句子时自动弹出）。 */
   const dispatchBroll = async (): Promise<void> => {
@@ -2967,7 +2996,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
               : '      背景音乐：本次不加。\n')
           + `   b. 再调 \`heightlab_motion_package(action="render", master_path="<干净母版绝对路径>", quality="final", output_dir=原目录/packaged${brollEnabled && brollAssets.length > 0 ? `, broll_assets=${JSON.stringify(brollAssets.map(b => ({ source: b.image, label: b.label, keywords: [b.label] })))}` : ''}, script=${JSON.stringify(buildKouboMotionScript({
             copy: copyDraft,
-            durationSec: totalSecondsOf(duration, customSeconds, topic),
+            durationSec: totalSecondsOf(duration, customSeconds, topic, speed),
             styleId: subStyleId,
             ratio,
             brand: deriveBrandBadge(topic, persona),
@@ -2975,21 +3004,20 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           }))})\` 输出「${activeMotionStyle.name}」动效包装成片（BGM 已在母版中，script.audio.bgmTrack 必须保持 none）。`
         : '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→自检（不要手工拼 ffmpeg）。'
           + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。',
-      /* ⭐⭐⭐O427（1214 用户实测后立）：配音先行。
-       * 老路是让视频模型自己念台词 → 1214 实测 7 段全部念错/编话（每段 15 秒只排 62–65 字，
-       * 讲完还剩 1–2 秒，模型拿瞎话把空档填满）。用户原话：「为什么要浪费这种额度呢？」
-       * 新路：先合成确定的配音 → 用音频真实时长决定这一段的秒数 → 画面只负责对口型。 */
-      '⭐**配音先行（必须按这个顺序）**：',
-      '  ① 先调 heightlab_voice_studio(action="synthesize_segments", segments=[{index:1,text:"该段台词"}, …], '
-        + (voice === 'asset' && voiceAsset !== null ? `voice_reference_segments="${voiceAsset.ref}"` : 'voice_reference_segments=<用户音色>')
-        + ')',
-      '     → 它会逐段合成、落盘、并用 ffprobe 量出**每段真实时长**。',
-      '  ② 每段生成视频时：duration 用返回的「报 N 秒」值（⛔ 不许按字数估），'
-        + '并把该段音频喂进去让画面照它对口型（⛔ 不要让模型自己编台词）。',
-      '  ③ 合成母版时用 voice="file" + audio_path（逐段音频按序 concat 后的整条），⛔ 不用 segment。',
-      '  ⛔ 配音失败时如实 blocked 告知用户，⛔ **禁止静默降级成 voice="segment"**'
-        + '（那正是 1214 那次「念错还编话」的老路，而且用户完全不知道）。',
-      '  ④ 配音真实总长会与你要的总时长有差：如实告诉用户「实际会是 N 秒」，⛔ 不许自动删文案凑时长。',
+      /* ⭐⭐⭐O430（1214 用户实测后修正）：把 O427 的「强制 TTS 先行」撤回成「原生出声」。
+       *
+       * 为什么必须撤：
+       *   · 云端 TTS 只认 hlvoice-*（audio.ts 的 VOICE_REF_PATTERN），
+       *     而口播常选形象定制原声 charvoice:hlchar-* → 合成必然失败；
+       *   · 契约 voiceMode 目前没有任何地方会设成 'tts-first'（门禁是关的），
+       *     但这段任务文本仍在命令模型先合成 → 照做失败后必须 blocked → 量产卡住。
+       * ⇒ 恢复「台词写进 prompt、由视频模型原生出声」（用户实测口型不错）。
+       * ⛔ TTS 能力（voice_studio synthesize_segments）保留在工具里，等 O429 克隆音色做成后再启用。 */
+      '⭐⭐**声音：由视频模型原生出声（当前唯一可用路线）**：',
+      '  · 台词逐字写进每段 prompt（编译器已包成 <d>[Chinese]…</d>），人物音色由参考资产锁定；',
+      '  · 合成母版用 voice="segment"（保留每段自身音轨），⛔ 不要用 original（那是原片别人的声音）；',
+      '  · ⛔ 现在**不要**调 voice_studio 合成配音：形象定制原声（charvoice）TTS 念不出来，必失败；',
+      '  · ⛔ 出声后必须逐段听写核对（heightlab_video_srt_extract），漏字/多字当场报给用户。',
       '',
       '⭐⭐**首尾帧接力（多段必做）**：',
       '  · 段 1 生成完 → 调 heightlab_video_last_frame(video_path=段1成片) 抽出末帧；',
@@ -3407,14 +3435,15 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   /* ── 第 3 步：做多长？（独立屏 —— 它决定字数，是硬约束，塞别处会被忽略）── */
   if (screen === 'duration') {
     /* O426：智能匹配读第 1 步填的内容（用户贴的整段文案就存在 topic 里） */
-    const momentSmartSec = smartMatchSeconds(topic)
+    const momentSmartSec = smartMatchSeconds(topic, MODEL_SPEECH_RATE, speed)
     const dur = resolveDuration(duration, customSeconds, speed, topic)
     const customNum = Number(customSeconds.trim())
     const customBad = duration === CUSTOM_DURATION_ID
       && (!Number.isFinite(customNum) || customNum < CUSTOM_SECONDS_MIN || customNum > CUSTOM_SECONDS_MAX)
     return shell(<>
-      <div className={css.wizTitle}>做多长？</div>
-      <div className={css.wizSub}>时长直接决定口播稿的字数——我会按这个字数写，不多不少。</div>
+      {/* ⭐O431：时长 + 语速同屏——它们共同决定能说多少字，属"同一个决策"。 */}
+      <div className={css.wizTitle}>做多长、说多快？</div>
+      <div className={css.wizSub}>时长和语速一起决定稿子字数——我会按算出来的字数写，不多不少。</div>
       <div className={css.wizChoices}>
         {DURATIONS.map(d => (
           <button key={d.id} type="button"
@@ -3474,6 +3503,32 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ) : (
         <div className={css.wizSub}>选 {dur.name} → 稿子会落在 {dur.words} 字。</div>
       )}
+      {/* ⭐⭐O431：语速滑杆放在这里（原在第 8 步声音屏）。
+       * 用户原话：「我的语速有时候是不一样的，如果卡得太死，是不是也会出问题？」
+       * → 对。语速快慢直接改变同一时长能说多少字，必须与时长同屏参与计算。 */}
+      <div className={css.wizFieldLabel}>说多快</div>
+      <div style={SPEED_WRAP}>
+        <div style={SPEED_HEAD}>
+          <span style={SPEED_VAL}>{speed.toFixed(2)}×</span>
+          <span style={SPEED_META}>{speedLabel(speed)} · {speedHint(speed)}</span>
+        </div>
+        <input
+          type="range"
+          min={SPEED_MIN}
+          max={SPEED_MAX}
+          step={SPEED_STEP}
+          value={speed}
+          onChange={e => setSpeed(Number(e.target.value))}
+          aria-label="语速倍速"
+          style={SPEED_RANGE}
+        />
+        <div style={SPEED_SCALE}>
+          <span>{SPEED_MIN.toFixed(1)}× 慢</span>
+          <span>1.0× 默认</span>
+          <span>快 {SPEED_MAX.toFixed(1)}×</span>
+        </div>
+      </div>
+
       {/* ⭐O346：画幅选择（与时长同属「成片形态」，并入本屏不增步数） */}
       <div className={css.wizFieldLabel}>画幅</div>
       <div className={css.wizChoices}>
@@ -3659,15 +3714,43 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <button type="button" className={`${css.wizSeg} ${bgMode === 'reference' ? css.wizSegOn : ''}`}
         onClick={() => setBgMode('reference')}>参考截图</button>
       {bgMode === 'preset' ? (
-        <div className={css.wizChoices}>
-          {BG_PRESETS.map(b => (
-            <button key={b.id} type="button"
-              className={`${css.wizChoice} ${bgPreset === b.id ? css.wizChoiceOn : ''}`}
-              onClick={() => setBgPreset(b.id)}>
-              <div className={css.wizChoiceTitle}>{b.name}</div>
-            </button>
-          ))}
-        </div>
+        <>
+          <div className={css.wizChoices}>
+            {BG_PRESETS.map(b => (
+              <button key={b.id} type="button"
+                className={`${css.wizChoice} ${bgPreset === b.id ? css.wizChoiceOn : ''}`}
+                onClick={() => setBgPreset(b.id)}>
+                <div className={css.wizChoiceTitle}>{b.name}</div>
+              </button>
+            ))}
+          </div>
+          {/* ⭐⭐O437：预置场景也必须出一张基准图——否则每一段都会各画一间屋子。
+           * 以前这里只有场景名按钮，没有出图入口，配上「必须有场景图」的门禁就是死锁。 */}
+          <div className={css.wizSub} style={{ marginTop: 8 }}>
+            选好场景后点下面出 3 张基准图，挑一张——**之后所有分镜都以它为参考**，房间才不会一段一个样。
+          </div>
+          <div className={css.wizActions}>
+            {primaryBtn(sceneBusy ? '正在生成 3 张…' : '生成场景基准图（3 张）', !entryValid || sceneBusy, () => { void dispatchSceneCandidates() })}
+          </div>
+          {sceneCandidates.length > 0 ? (
+            <>
+              <div className={css.wizFieldLabel}>挑一张作为全片基准</div>
+              <div className={css.wizChoices}>
+                {sceneCandidates.map(c => (
+                  <button key={c.image} type="button"
+                    className={`${css.wizChoice} ${sceneImagePath === c.image ? css.wizChoiceOn : ''}`}
+                    onClick={() => setSceneImagePath(c.image)}>
+                    <img src={c.image} alt={c.label} style={{ width: '100%', borderRadius: 6, display: 'block' }} />
+                    <div className={css.wizChoiceTitle}>{c.label}</div>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+          {sceneImagePath !== '' ? (
+            <div className={css.wizSub} style={{ color: '#15803d' }}>✅ 已选定基准图，之后所有分镜都会以它为参考。</div>
+          ) : null}
+        </>
       ) : bgMode === 'upload' ? (
         /* ⭐用户要求：必须支持上传自己的场景照片 */
         <div>
@@ -4518,7 +4601,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           setSavePresetOpen(v => !v)
         })}
         {ghostBtn('导出 SRT 字幕', () => {
-          const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft, totalSecondsOf(duration, customSeconds, topic))], { type: 'text/plain;charset=utf-8' }))
+          const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft, totalSecondsOf(duration, customSeconds, topic, speed))], { type: 'text/plain;charset=utf-8' }))
           const a = document.createElement('a')
           a.href = url
           a.download = `koubo-${Date.now()}.srt`
