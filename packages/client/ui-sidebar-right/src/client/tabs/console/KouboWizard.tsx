@@ -192,11 +192,38 @@ const DURATIONS = [
  * 用户填 47 秒我们不拒绝（合成时会凑到最近的合法总长），但要让用户知道为什么。
  * ⛔ 字数仍必须按时长换算（章程 §3），换算率沿用 15/30/60 三档实测值：
  *   70/15≈4.67 字/秒 · 100/15≈6.67 字/秒。 */
+/* ⭐⭐O426（1214 用户提）：第五张卡「智能匹配时长」。
+ * 用户把整条文案贴进来时，最合理的是按文案字数反推需要多少秒，
+ * 而不是让用户猜 15/30/60/自定义。
+ * 规则：净字数 ÷ 4.5 字/秒 → 向上取到 5 的倍数（可由 5/10/15 段组成）。
+ * ⛔ 不在这里改文案、不改语速；只把秒数算出来。 */
+const SMART_DURATION_ID = 'smart'
 const CUSTOM_DURATION_ID = 'custom'
 const CUSTOM_SECONDS_MIN = 5
 const CUSTOM_SECONDS_MAX = 600
 const CUSTOM_SECONDS_DEFAULT = '45'
-type DurationId = (typeof DURATIONS)[number]['id'] | typeof CUSTOM_DURATION_ID
+type DurationId = (typeof DURATIONS)[number]['id'] | typeof CUSTOM_DURATION_ID | typeof SMART_DURATION_ID
+
+/** 口播净字数（去标点与空白，与 kouboPrompt 的口径一致）。 */
+export function netCharCount(text: string): number {
+  return [...text.replace(/[\s，。！？、；：,.!?;:"'“”‘’（）()【】\[\]—…·]/g, '')].length
+}
+
+/**
+ * 智能匹配时长：按文案字数反推秒数。
+ * @param text 用户提供的文案（可为空）
+ * @param charsPerSec 语速基准，默认 4.5（与后端 4.0–4.9 合规带的中值一致）
+ * @returns 秒数（5 的倍数，5–600）；文案为空返回 null（调用方回退到手动档位）
+ */
+export function smartMatchSeconds(text: string, charsPerSec = 4.5): number | null {
+  const chars = netCharCount(text)
+  if (chars === 0) return null
+  const raw = chars / charsPerSec
+  /* 向上取到 5 的倍数：宁可多留一点气口，也不要「话没说完画面就结束」。
+   * 上限 600 与自定义输入域一致。 */
+  const rounded = Math.ceil(raw / 5) * 5
+  return Math.min(CUSTOM_SECONDS_MAX, Math.max(5, rounded))
+}
 
 /** 秒数 → 口播字数区间（与前三档同一换算率，不是另起一套）。
  *  ⭐O324：乘上语速倍率——语速快 15% 就该在同一时长里多说 15% 的字，
@@ -215,7 +242,14 @@ function resolveDuration(
   id: DurationId,
   customText: string,
   speed: number = SPEED_DEFAULT,
+  copyForSmart = '',
 ): { name: string; words: string } {
+  if (id === SMART_DURATION_ID) {
+    const sec = smartMatchSeconds(copyForSmart)
+    return sec === null
+      ? { name: '智能匹配时长', words: '先填文案，我按字数算' }
+      : { name: `${String(sec)} 秒（按文案字数智能匹配）`, words: wordsForSeconds(sec, speed) }
+  }
   if (id !== CUSTOM_DURATION_ID) {
     const d = DURATIONS.find(x => x.id === id)
     return { name: d?.name ?? `${id} 秒`, words: d === undefined ? '按时长换算' : wordsForSeconds(Number(d.id), speed) }
@@ -494,7 +528,10 @@ function buildEntryDesignText(r: '9:16' | '16:9' | '1:1', d: EntryDesign): strin
     + `头部正后方区域：${d.headBackdrop.trim()}；`
     + '⛔ 不得在此位置放置椅子背、桌面杂物、前景遮挡物。'
 }
-function totalSecondsOf(id: DurationId, customText: string): number {
+function totalSecondsOf(id: DurationId, customText: string, copyForSmart = ''): number {
+  if (id === SMART_DURATION_ID) {
+    return smartMatchSeconds(copyForSmart) ?? 15
+  }
   if (id === CUSTOM_DURATION_ID) {
     const n = Number(customText.trim())
     return Number.isFinite(n) && n > 0 ? n : 15
@@ -951,6 +988,9 @@ interface CharacterPick {
   videoUrl: string
   audioUrl: string
   frameUrls: string[]
+  /** ⭐O426：人物三视图（O360 生成入库）。有它就必须用它当参考——
+   *  原视频抽帧里带着用户原来的房间，会把旧背景画回新视频。 */
+  turnaroundUrl: string
 }
 
 interface VoicePick {
@@ -973,7 +1013,7 @@ const PRESET_VALUE_KEYS = [
   'writeStyle', 'persona', 'copyMode', 'tone', 'speed', 'figure', 'characterAssetRef',
   'characterRefMode', 'characterAction', 'voice', 'voiceAssetRef', 'mood',
   'bgMode', 'bgPreset', 'bgCustom', 'clothingMode', 'clothing', 'coverStyle',
-  'bgmTrack', 'bgmUploadPath', 'bgmUploadName',
+  'bgmTrack', 'bgmUploadPath', 'bgmUploadName', 'copyFromUser',
 ] as const
 
 /* ⭐O327：按热点的两类候选（真实数据形状）。
@@ -1064,6 +1104,8 @@ interface KouboSnapshot {
   clothing?: string
   /** AI 产出的口播稿（用户可编辑）。 */
   copyDraft: string
+  /** ⭐O426：勾了「不需要 AI 写文案」→ 稿子必须原样等于用户填的内容。 */
+  copyFromUser?: boolean
   deliverable: string | null
   failureNote: string
   visited: Screen[]
@@ -1112,6 +1154,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [persona, setPersona] = useState('')
   const [sourceTitle, setSourceTitle] = useState('')
   const [copyMode, setCopyMode] = useState<'remix' | 'original'>('original')
+  /* ⭐⭐O426（1214 用户提）：有时候我不需要 AI 写文案——我提供完整文案，就要它原样用。
+   * 勾上后：任务文本要求「原样回传，一个字都不改」，并且代码门禁校验回传稿与原文一致。 */
+  const [copyFromUser, setCopyFromUser] = useState(false)
   const [mood, setMood] = useState<MoodId>('clean')
   const [tone, setTone] = useState<ToneId>('natural')
   const [speed, setSpeed] = useState<number>(SPEED_DEFAULT)
@@ -1298,7 +1343,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     try {
       await runMotionRepackage({
         master, styleId: style.id, quality: 'final', copy: copyDraft,
-        durationSec: totalSecondsOf(duration, customSeconds), tune, req,
+        durationSec: totalSecondsOf(duration, customSeconds, topic), tune, req,
         onVideo: setDeliverable,
       })
     } catch (e) {
@@ -1610,10 +1655,13 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   const buildPresetValues = (): Record<string, unknown> => {
     const src: Record<string, unknown> = {
+      copyFromUser,
       subStyleId, motionTune, brollEnabled, ratio, duration, customSeconds,
       writeStyle, persona, copyMode, tone, speed, figure,
       characterAssetRef: characterAsset?.ref ?? '',
       characterAssetName: characterAsset?.name ?? '',
+      /* O426：三视图要进快照，否则刷新/套模板就丢了，下游只能退回抽帧 */
+      characterTurnaroundUrl: characterAsset?.turnaroundUrl ?? '',
       characterRefMode, characterAction, voice,
       voiceAssetRef: voiceAsset?.ref ?? '', voiceAssetName: voiceAsset?.name ?? '',
       mood, bgMode, bgPreset, bgCustom, clothingMode, clothing, coverStyle,
@@ -1665,7 +1713,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         const hit = characterList.find(c => c.ref === charRef)
         setCharacterAsset(hit ?? {
           ref: charRef, name: strOf('characterAssetName') || '已选形象',
-          videoUrl: '', audioUrl: '', frameUrls: [],
+          videoUrl: '', audioUrl: '', frameUrls: [], turnaroundUrl: strOf('characterTurnaroundUrl'),
         })
         setFigure('asset')
       } else if (r.missingCharacter) {
@@ -1832,7 +1880,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* ⭐O352/O355：分镜静帧（每段 1 张）→ 合成 storyboard/sheet.jpg → 逐段确认。
    * 确认过的静帧在 dispatchGenerate 里逐段写进 image_paths。 */
-  const segCount = Math.max(1, Math.ceil(totalSecondsOf(duration, customSeconds) / 15))
+  const segCount = Math.max(1, Math.ceil(totalSecondsOf(duration, customSeconds, topic) / 15))
   const scriptLines = copyDraft.trim().split('\n').filter(l => l.trim() !== '')
   /* ⭐O375：生成 2 张风格化 B-roll 联动配图（无人物图解/产品示意，讲到对应句子时自动弹出）。 */
   const dispatchBroll = async (): Promise<void> => {
@@ -1875,12 +1923,23 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       setSubError('人物资产尚未恢复，请回第⑤步重新点选人物资产后再生成分镜')
       return
     }
+    /* ⭐⭐O426（1214 用户实测）：预置场景也必须先有一张由图像模型生成的场景基准图。
+     * 否则七段各拿一句文字去画，就是七间不同的屋子（成片背景漂移的直接原因）。 */
+    const hasSceneBase = sceneImagePath !== '' || bgUploadedPath !== '' || bgRefPath !== ''
+    if (bgMode === 'preset' && !hasSceneBase) {
+      setSubError(
+        '这个场景还没有生成场景图。请先在「在哪讲」里用图像模型出 3 张场景候选并选一张——'
+        + '只靠一句文字描述，每一段都会画出一间不同的屋子。',
+      )
+      return
+    }
     await flushWizardDraft()
     setStoryboardBusy(true)
     setSubError('')
     if (onlySegment === undefined) { setStoryboardImages([]); setStoryboardConfirmed([]) }
     const targets = onlySegment === undefined ? Array.from({ length: segCount }, (_, i) => i + 1) : [onlySegment]
-    const faceRef = outfitTaUrl || characterAsset?.frameUrls[0] || ''
+    /* ⭐O426：三视图优先（纯色背景，不会被旧房间污染）；换装三视图次之；抽帧兜底。 */
+    const faceRef = characterAsset?.turnaroundUrl || outfitTaUrl || characterAsset?.frameUrls[0] || ''
     const sceneRef = sceneImagePath || bgUploadedPath || bgRefPath || ''
     const presetObj = BG_PRESETS.find(b => b.id === bgPreset)
     const sceneLine = sceneRef !== ''
@@ -2170,11 +2229,13 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           const frames = Array.isArray(it.frame_urls)
             ? (it.frame_urls as unknown[]).filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u))
             : []
+          /* O426：三视图（/characters 返回 turnaround_url，ready 时才有值） */
+          const turnaroundUrl = typeof it.turnaround_url === 'string' && /^https?:\/\//.test(it.turnaround_url) ? it.turnaround_url : ''
           const videoUrl = typeof it.video_url === 'string' && /^https?:\/\//.test(it.video_url) ? it.video_url : ''
           const audioUrl = typeof it.audio_url === 'string' && /^https?:\/\//.test(it.audio_url) ? it.audio_url : ''
           /* 一条都没有 = 对生成没用，列出来只会让用户选到空项 */
           if (frames.length === 0 && videoUrl === '') continue
-          rows.push({ ref, name: String(it.name ?? '') || '未命名人物', videoUrl, audioUrl, frameUrls: frames.slice(0, 3) })
+          rows.push({ ref, name: String(it.name ?? '') || '未命名人物', videoUrl, audioUrl, frameUrls: frames.slice(0, 3), turnaroundUrl })
         }
         setCharacterList(rows)
       } catch { /* 静默：清单拿不到不影响「AI 生成人物 / 不要人物」这两档 */ }
@@ -2315,6 +2376,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (typeof snap.persona === 'string') setPersona(snap.persona)
         if (typeof snap.sourceTitle === 'string') setSourceTitle(snap.sourceTitle)
         if (snap.copyMode === 'remix' || snap.copyMode === 'original') setCopyMode(snap.copyMode)
+        if (typeof snap.copyFromUser === 'boolean') setCopyFromUser(snap.copyFromUser)
         if (MOODS.some(x => x.id === snap.mood)) setMood(snap.mood as MoodId)
         if (TONES.some(x => x.id === snap.tone)) setTone(snap.tone as ToneId)
         if (typeof snap.bgmTrack === 'string') setBgmTrack(snap.bgmTrack)
@@ -2633,7 +2695,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
      * 稿子阶段按 **1.0×** 算字数（还不知道用户会选什么语速）。
      * `ready` 屏会在语速≠1.0 时显示「成片会比目标时长短/长约 N 秒」的诚实提示，
      * 并给出「回上一步改语速或改字数」的路径——不是默默算错。 */
-    const durInfo = resolveDuration(duration, customSeconds, SPEED_DEFAULT)
+    const durInfo = resolveDuration(duration, customSeconds, SPEED_DEFAULT, topic)
     const durName = durInfo.name
     const words = durInfo.words
     const styleObj = WRITE_STYLES.find(x => x.id === writeStyle)
@@ -2659,15 +2721,29 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
      * 在 dispatchGenerate（用户已选完声音后）下发。这里保留变量名注释便于检索：
      * 作者曾在此处拼 toneBlock / speedBlock，顺序重构后不再需要。 */
 
+    /* ⭐⭐O426：用户勾了「直接用我的文案」→ 一个字都不改，只做核算与分段。 */
+    const userCopyBlock = copyFromUser && topic.trim() !== ''
+      ? [
+        '',
+        '⭐⭐**用户已明确要求：不要改写文案，直接用他给的原文。**',
+        `原文（共 ${String(netCharCount(topic))} 字）：`,
+        topic.trim(),
+        '',
+        '⛔ 上面的原文一个字都不许改、不许润色、不许增删、不许调序。',
+        '登记原文（必须第一步就做）：workflow_stage(action=update, template=口播视频, stage=文案, status=start, copy_source="<上面的原文，原样>")，'
+            + '然后回传 copy_draft 时系统会逐字核对。',
+        '你只需要：① 核算净字数；② 按 5/10/15 秒合法档位分段；③ 通过 workflow_stage 把**原文逐行原样**回传为 copy_draft。',
+        'copy_versions 只放一份，label 写「用户原文」。detail 写「原文 N 字，分 M 段」。',
+      ].join('\n')
+      : ''
     const text = [
       '【模板创作任务】口播视频 · 生成口播稿',
       '（执行前先读章程 skill：`heightlab-agent-koubo`。读不到就如实说明，不要凭猜测执行）',
       '',
       `讲什么：${topic.trim() !== '' ? topic.trim() : '（未填，请按产品/主题推断）'}`,
       `总时长：**${durName}**`,
-      styleBlock,
-      personaBlock,
-      remixBlock,
+      ...(copyFromUser ? [] : [styleBlock, personaBlock, remixBlock]),
+      userCopyBlock,
       '',
       '执行要求（这一步**只出口播稿，禁止生成任何画面/视频，禁止扣费调用**）：',
       /* 口播专有硬约束 A：字数按时长换算 */
@@ -2712,7 +2788,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setAckWaitUser(false)
     goNext('generating')
 
-    const { name: durName } = resolveDuration(duration, customSeconds, speed)
+    const { name: durName } = resolveDuration(duration, customSeconds, speed, topic)
     const figName = FIGURES.find(f => f.id === figure)?.name ?? figure
     const vcName = VOICES.find(v => v.id === voice)?.name ?? voice
     const toneObj = TONES.find(t => t.id === tone)
@@ -2891,7 +2967,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
               : '      背景音乐：本次不加。\n')
           + `   b. 再调 \`heightlab_motion_package(action="render", master_path="<干净母版绝对路径>", quality="final", output_dir=原目录/packaged${brollEnabled && brollAssets.length > 0 ? `, broll_assets=${JSON.stringify(brollAssets.map(b => ({ source: b.image, label: b.label, keywords: [b.label] })))}` : ''}, script=${JSON.stringify(buildKouboMotionScript({
             copy: copyDraft,
-            durationSec: totalSecondsOf(duration, customSeconds),
+            durationSec: totalSecondsOf(duration, customSeconds, topic),
             styleId: subStyleId,
             ratio,
             brand: deriveBrandBadge(topic, persona),
@@ -3197,6 +3273,25 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
               style={{ ...INP, resize: 'vertical', lineHeight: 1.6 }}
             />
           </div>
+          {/* ⭐⭐O426（1214 用户提）：有完整文案时不要 AI 改写。
+           * 只在「已经写了内容」时出现——空内容谈「原文直通」没有意义。*/}
+          {netCharCount(topic) > 0 ? (
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={copyFromUser}
+                onChange={e => setCopyFromUser(e.target.checked)}
+                style={{ marginTop: 3 }}
+              />
+              <span style={{ fontSize: 12, lineHeight: 1.5 }}>
+                <strong>直接用我的文案，不让 AI 改写</strong>
+                <br />
+                <span style={{ opacity: 0.7 }}>
+                  {netCharCount(topic)} 字。勾上后只做字数核算与分段，一个字都不改；不勾则由 AI 按你选的写法写。
+                </span>
+              </span>
+            </label>
+          ) : null}
           {/* ⭐O321：爆款入口（可选，不占屏）。
            * ⛔ 形态是**一行文字链接**，不是一步、不是一个按钮——低频可选入口不该占屏位。 */}
           <div style={{ marginTop: 4 }}>
@@ -3288,7 +3383,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* ── 第 3 步：做多长？（独立屏 —— 它决定字数，是硬约束，塞别处会被忽略）── */
   if (screen === 'duration') {
-    const dur = resolveDuration(duration, customSeconds, speed)
+    /* O426：智能匹配读第 1 步填的内容（用户贴的整段文案就存在 topic 里） */
+    const momentSmartSec = smartMatchSeconds(topic)
+    const dur = resolveDuration(duration, customSeconds, speed, topic)
     const customNum = Number(customSeconds.trim())
     const customBad = duration === CUSTOM_DURATION_ID
       && (!Number.isFinite(customNum) || customNum < CUSTOM_SECONDS_MIN || customNum > CUSTOM_SECONDS_MAX)
@@ -3306,6 +3403,15 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         ))}
         {/* ⭐O323 N1：自定义秒数卡。与前三张**同一个 grid**，因此天然等宽等高
             （不是另起一行、不是不同尺寸的输入框）。 */}
+        {/* ⭐O426：智能匹配时长 —— 按你已填的文案反推需要多少秒 */}
+        <button type="button"
+          className={`${css.wizChoice} ${duration === SMART_DURATION_ID ? css.wizChoiceOn : ''}`}
+          onClick={() => setDuration(SMART_DURATION_ID)}>
+          <div className={css.wizChoiceTitle}>智能匹配</div>
+          <div className={css.wizChoiceDesc}>
+            {momentSmartSec === null ? '先填文案' : `按文案算 → ${String(momentSmartSec)} 秒`}
+          </div>
+        </button>
         <button type="button"
           className={`${css.wizChoice} ${duration === CUSTOM_DURATION_ID ? css.wizChoiceOn : ''}`}
           onClick={() => setDuration(CUSTOM_DURATION_ID)}>
@@ -3338,6 +3444,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             <div className={css.wizSub}>按 {String(customNum)} 秒算 → 稿子会落在 {dur.words} 字。</div>
           )}
         </>
+      ) : duration === SMART_DURATION_ID && momentSmartSec === null ? (
+        <div className={css.wizSub} style={{ color: '#b45309' }}>
+          智能匹配要用你第 1 步填的文案来算秒数；现在还没填文案，先去第 1 步把文案贴进来，或改用下面的自定义秒数。
+        </div>
       ) : (
         <div className={css.wizSub}>选 {dur.name} → 稿子会落在 {dur.words} 字。</div>
       )}
@@ -4013,7 +4123,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   }
 
   if (screen === 'ready') {
-    const durReady = resolveDuration(duration, customSeconds, speed)
+    const durReady = resolveDuration(duration, customSeconds, speed, topic)
     const figReady = FIGURES.find(f => f.id === figure)?.name ?? ''
     const vcReady = VOICES.find(v => v.id === voice)?.name ?? ''
     const moodReady = MOODS.find(m => m.id === mood)?.name ?? ''
@@ -4121,7 +4231,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   if (screen === 'specs') {
     const canGenerate = copyDraft.trim() !== '' && !busy
     const chars = copyDraft.replace(/[\s\p{P}]/gu, '').length
-    const durInfo = resolveDuration(duration, customSeconds, speed)
+    const durInfo = resolveDuration(duration, customSeconds, speed, topic)
     return shell(<>
       <div className={css.wizTitle}>确认口播稿</div>
       <div className={css.wizSub}>
@@ -4385,7 +4495,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           setSavePresetOpen(v => !v)
         })}
         {ghostBtn('导出 SRT 字幕', () => {
-          const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft, totalSecondsOf(duration, customSeconds))], { type: 'text/plain;charset=utf-8' }))
+          const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft, totalSecondsOf(duration, customSeconds, topic))], { type: 'text/plain;charset=utf-8' }))
           const a = document.createElement('a')
           a.href = url
           a.download = `koubo-${Date.now()}.srt`
