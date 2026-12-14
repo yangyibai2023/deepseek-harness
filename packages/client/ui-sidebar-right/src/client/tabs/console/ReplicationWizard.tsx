@@ -159,8 +159,25 @@ interface WfStateResponse {
 const ANALYZE_TEXTS = ['读取视频信息…', '按秒抽帧建立画面网格…', '提取脚本与口播文案…', '定位分镜切点…', '分析前 3 秒钩子结构…']
 const GENERATE_TEXTS = ['生成第一段画面…', '生成中段画面…', '逐段拼接与时长对齐…', '烧录字幕…', '成片质检中…']
 
-/* workflow stage → 进度百分比（与经典 STAGES 同源：拆解/方案确认/生成/质检/交付）。 */
-const STAGE_PCT: Record<string, number> = { '拆解': 18, '方案确认': 38, '生成': 68, '质检': 88, '交付': 96 }
+/**
+ * ⭐⭐⭐O480（1214 用户实测「右侧显示正在生成 68% / 第 1/4 段，实际什么都没在生成」）：
+ * **阶段只给"进度上限区间"，不再直接给固定百分数**。
+ *
+ * ## 事故
+ * 旧实现是一张「阶段 → 固定百分比」表（生成=68）：模型一调 `workflow_stage(stage=生成, status=start)`，
+ * 右侧立刻显示 **68%**。而 1214 那次「生成 start」是在 14:36:29 报的，
+ * 第一次真正提交生成是 14:39:32 —— **中间 3 分钟屏幕上写着 68% 却什么都没发生**，
+ * 而且那 3 次提交全被闸门挡住，一个视频都没生成。
+ *
+ * ## 现在的判据
+ * 阶段名只决定**区间下限**（这一刻确实进入该阶段了），区间上限留给真实信号：
+ *   · 有任务清单（todo）→ 用清单完成度（既有逻辑，逐项同步）
+ *   · 没有任何真实信号 → **只显示区间下限 + 明说"等待真实进度"**，
+ *     ⛔ 不许凭空爬到区间上限（那正是 68% 的来源）
+ *
+ * ⛔ 不要再改成固定值。用户要的是"这个数字代表真实进展"，不是"看起来在跑"。
+ */
+const STAGE_FLOOR: Record<string, number> = { '拆解': 18, '方案确认': 38, '生成': 68, '质检': 88, '交付': 96 }
 
 /** O175 v21：回退导航用的屏名（用户可见）。进行中的 analyzing/generating 不在其中
  * （它们是引擎实时态，回退进去只看得到旧的假进度）。 */
@@ -1643,7 +1660,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     /* O175 v9（用户 05:39 三截图「左侧任务才 1/5，右侧已 92%」）：进度数字
      * **禁止时间空跑**——旧版每秒向 92% 缓动封顶，与真实进度完全脱钩（引擎
      * 还在第一步，数字已 92%）。新规则=只按真实信号前进：
-     * ①workflow_stage 汇报是唯一台阶（poll 里 STAGE_PCT 跳变）；
+     * ①workflow_stage 汇报是唯一台阶（poll 里 STAGE_FLOOR 只抬下限，O480）；
      * ②引擎运行中（[data-chat-running] 在）才允许向「台阶+12」窄带缓慢
      *   爬升（done 前硬顶 90%——旧版假 92% 从此不可能出现）；
      * ③引擎空闲即冻结——宁可停在低位也不虚报。 */
@@ -1814,11 +1831,13 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           }
           return
         }
-        if (typeof w.stage === 'string' && STAGE_PCT[w.stage] !== undefined) {
-          const base = STAGE_PCT[w.stage] ?? 0
+        if (typeof w.stage === 'string' && STAGE_FLOOR[w.stage] !== undefined) {
+          const floor = STAGE_FLOOR[w.stage] ?? 0
           /* O175 v9：真实台阶同时抬高爬升窄带（cap 由 stageBase 派生）。 */
-          stageBase = Math.max(stageBase, base)
-          setProg(p => (base > p.pct ? { pct: base, text: `${w.stage}中…` } : p))
+          stageBase = Math.max(stageBase, floor)
+          /* ⭐O480：只把**下限**抬上去，文案如实写「已进入 X 阶段」，
+           * ⛔ 不再写「${w.stage}中…」这种暗示"正在高速推进"的说法。 */
+          setProg(p => (floor > p.pct ? { pct: floor, text: `已进入「${w.stage}」阶段（等待真实进度）` } : p))
         }
       } catch { /* 宿主未就绪：继续模拟进度 */ }
       /* O175af：失败屏用慢轮询（15s）——只为「左侧恢复后右侧能跟上」，
