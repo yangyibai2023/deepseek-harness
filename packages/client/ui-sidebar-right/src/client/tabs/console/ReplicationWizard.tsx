@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
 import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell } from './wizardKit.tsx'
+import { buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable } from './wizardFlow.ts'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 
 /** ⭐O405/O409：剥离带方括号标记的「替换清单」备注块，防混入文案框并被当台词念出/烧字幕。
@@ -1967,23 +1968,27 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     }
   }
 
-  /* —— 步骤序列（动态步数）—— */
-  const order: Screen[] = ['upload', 'analyzing', 'analyzeResult', 'select']
-  if (changes.product) order.push('product')
-  if (changes.character) order.push('character')
-  if (changes.scene) order.push('scene')
-  /* ⭐⭐⭐O280（2026-12-04 用户实测实锤）：**换产品必须强制经过「文案与声音」屏**。
+  /* —— 步骤序列（动态步数）——
    *
-   * 原 bug：这屏只在勾了「文案」时出现。用户只勾「换产品」时整屏被跳过，
-   * voiceMode 停在默认 'keep'（保留原片原声）——而换产品必然重写文案，
-   * 原声念的是旧台词 → 成片声音与字幕/画面自相矛盾（1204 实测：声音说
-   * 「烧水速度还快」，字幕写「烧完还能一直保温」）。
-   * 物理约束：原声可用 ⟺ 文案与原片逐字一致。换产品 = 文案必变 = 原声不可用。 */
-  if (changes.copy || changes.product) order.push('copyVoice')
-  /* O175 v12（用户实测「更换之前应该先出文案让我预览，我确认没问题再进行
-   * 下一步」）：改造项填完后、出规格前固定插入「文案预览确认」屏。 */
-  if (changes.copy || changes.product || changes.character || changes.scene) order.push('copyPreview')
-  order.push('specs', 'generating', 'result', 'cover')
+   * ⭐⭐⭐O465（1214 用户实测「文案与声音是灰的，直接跳过了」+「应该先确认文案再选声音」）：
+   * **步序不再在这里手写条件**，全部从 `wizardFlow.ts` 的 `buildWizardOrder()` 派生。
+   *
+   * ## 事故（两个症状、一个根因）
+   * 用户只勾「换产品」没勾「换文案」时：
+   *   · 进度条上「文案与声音」这颗点永远是灰的、点不动；
+   *   · 点下一步从「换产品」直接跳到「文案预览」，那一屏永远进不去。
+   * 根因 = **同一件事在两处各写一套条件**：
+   *   步序写 `changes.copy || changes.product`（认 product），
+   *   前进导航写 `selKey = s === 'copyVoice' ? 'copy' : s`（只认 copy）。
+   * ⇒ 这一屏「在步序里存在、但永远走不到」；进度点只允许点「到达过」的屏 ⇒ 永远灰。
+   *
+   * ## 顺带纠正顺序
+   * 用户原话：「它应该是在确认文案之后再选声音，不能在文案之前选啊」。
+   * 现在 `copyPreview`（确认文案）在 `copyVoice`（选声音）之前 —— 没定稿的文案没法决定谁念。
+   *
+   * ⛔ 不许在这里再加 if——加一次就会和导航再对不上一次（这就是本次 bug 的形态）。
+   * 需要改步序 → 改 `wizardFlow.ts` 的 `buildWizardOrder()`，门禁会穷举 16 组合验证。 */
+  const order: Screen[] = buildWizardOrder(changes) as Screen[]
   const stepIdx = order.indexOf(screen)
   /* ⭐O175r（1130 用户实测「你看这已经是十几步了，为什么我们之前没到这一步时，
    * 显示的只有 7 步呢？」）：
@@ -2028,24 +2033,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     : source === null || source.path === undefined
 
   /* 从选择页跳到第一个选中的子步骤（或直接到文案预览/规格页）。 */
-  const anyChange = changes.product || changes.character || changes.scene || changes.copy
-  const firstSubAfterSelect = (): Screen => {
-    if (changes.product) return 'product'
-    if (changes.character) return 'character'
-    if (changes.scene) return 'scene'
-    if (changes.copy) return 'copyVoice'
-    return anyChange ? 'copyPreview' : 'specs'
-  }
-  const nextAfter = (cur: 'product' | 'character' | 'scene' | 'copyVoice'): Screen => {
-    const seq: Array<'product' | 'character' | 'scene' | 'copyVoice'> = ['product', 'character', 'scene', 'copyVoice']
-    for (const s of seq.slice(seq.indexOf(cur) + 1)) {
-      /* 屏名 → changes 勾选键（copyVoice 对应 copy）。 */
-      const selKey = s === 'copyVoice' ? 'copy' : s
-      if (changes[selKey]) return s
-    }
-    /* v12：子步骤走完 → 有任一改造就先进文案预览确认。 */
-    return anyChange ? 'copyPreview' : 'specs'
-  }
+  /* ⭐⭐⭐O465：前进导航**不再自己判断哪屏存在**——沿 `order` 走下一步即可。
+   * 旧实现另立 `seq = ['product','character','scene','copyVoice']` + `changes[selKey]`，
+   * 与步序是两份条件 ⇒ 不一致就出灰点（1214 事故）。 */
+  const firstSubAfterSelect = (): Screen => nextNavigable(order, 'select') as Screen
+  const nextAfter = (cur: 'product' | 'character' | 'scene' | 'copyVoice' | 'copyPreview'): Screen =>
+    nextNavigable(order, cur) as Screen
 
   /* —— 小部件 —— */
   const primaryBtn = (label: string, disabled: boolean, onClick: () => void): ReactNode => (
@@ -2613,10 +2606,18 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     )
   }
 
+  /* ⭐⭐O465：文案是否被用户直接改过（与初始草案不同）。
+   * 原来这个判断只写在「文案预览」屏**内部**，导致「选声音」屏没法用它判断
+   * 「保留原声」是否还合法。提到组件级，两屏共用同一份。 */
+  const copyEdited = initialCopyDraftRef.current !== null
+    && copyDraft.trim() !== ''
+    && copyDraft.trim() !== initialCopyDraftRef.current
+
   if (screen === 'copyVoice') {
     /* ⭐⭐⭐O280：文案必变的两种情形——换产品（卖点不同必重写）/ 用户选了重写。
      * 此时「保留原片文案」与「保留原片原声」在物理上不成立，硬禁用并给出原因。 */
-    const copyMustChange = changes.product || copyMode === 'rewrite'
+    /* ⭐O465：手改文案也算「文案必变」——此时「保留原片原声」在物理上不成立。 */
+    const copyMustChange = flowCopyMustChange(changes, copyEdited) || copyMode === 'rewrite'
     return shell(
       <>
         <div className={css.wizTitle}>文案与声音</div>
@@ -2724,18 +2725,19 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           />
         </label>
         {copyDraftLoading ? <div className={css.wizSub}>正在起草…（不生成任何画面）</div> : null}
-        {(() => {
-          /* ⭐O280：声音选了「保留原片原声」，但文案已被改动（与初始草案不同）
-           * → 组合非法：原声是原片旧台词的录音，念不了新文案。拦截确认，
-           * 给一键改选 AI 人声；也允许返回上一步自己选。 */
-          const copyChanged = initialCopyDraftRef.current !== null
-            && copyDraft.trim() !== ''
-            && copyDraft.trim() !== initialCopyDraftRef.current
-          if (!(voiceMode === 'keep' && copyChanged)) return null
-          return (
-            <div className={css.wizSub} style={{ color: '#b45309' }}>
-              你修改了文案，而声音选的是「保留原片原声」——原声是原片旧台词的录音，
-              无法朗读新文案。请改选声音（AI 生成人声 / 我的资产声音）后再生成。
+        {/* ⭐⭐⭐O280（1204）：换产品 ⇒ 文案必变 ⇒ 原声念不了新文案
+            （原声可用 ⟺ 文案未变）。判据 = flowCopyMustChange(changes, copyEdited)。
+          ⭐⭐⭐O465（1214 用户实测「应该先确认文案再选声音」）：选声音已经挪到**这一屏之后**，
+          * 所以这里 ⛔ 不许再因为「声音还是保留原声」而拦住确认 —— 那会和后面的声音屏死锁：
+          * 文案屏说「先去改声音」，声音屏在下一步 ⇒ 用户卡在文案屏动不了。
+          * 正确做法：这里只**告知**，确认时自动把声音落成 AI 人声（原声物理上念不了新文案），
+          * 到声音屏用户仍可改选自己的资产声音。 */}
+        {copyEdited && voiceMode === 'keep'
+          ? (
+            <div className={css.wizSub} style={{ color: '#8a6d3b' }}>
+              你改了文案，原片原声念不了新文案 —— 下一步会自动改用「AI 生成人声」，你可以在那一步改选自己的声音。
+              {/* ⭐O280（1204）一键切换入口：⛔ 不是硬拦（硬拦会和后面的声音屏死锁），
+                  而是给不愿等下一步的用户一个直达按钮。 */}
               <button
                 type="button"
                 style={{ marginLeft: 8, textDecoration: 'underline', cursor: 'pointer', background: 'none', border: 'none', color: 'inherit', font: 'inherit', padding: 0 }}
@@ -2745,15 +2747,19 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
               </button>
             </div>
           )
-        })()}
+          : null}
         <div className={css.wizActions}>
           {ghostBtn('让 AI 重写一版', () => { void requestCopyDraft(true) })}
           {primaryBtn(
             '确认，开始生成',
-            copyDraft.trim() === '' || copyDraftLoading
-              || (voiceMode === 'keep' && initialCopyDraftRef.current !== null
-                && copyDraft.trim() !== '' && copyDraft.trim() !== initialCopyDraftRef.current),
-            () => goNext('specs'),
+            copyDraft.trim() === '' || copyDraftLoading,
+            () => {
+              /* ⭐O465：文案变了（换产品 / 重写 / 手改）⇒ 原声念不了新文案，
+               * 进「选声音」前先落成 AI 人声；用户仍可在下一步改选自己的资产声音。
+               * ⛔ 不在这里拦住（死锁）；也⛔ 不直接跳到 specs（那会把选声音跳过——本 bug 的形态）。 */
+              if (flowCopyMustChange(changes, copyEdited) && voiceMode === 'keep') setVoiceMode('ai')
+              goNext(nextAfter('copyPreview'))
+            },
           )}
         </div>
       </>,
