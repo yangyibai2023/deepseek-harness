@@ -733,6 +733,7 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
   useEffect(() => { void load() }, [load])
 
   const upload = async (): Promise<void> => {
+    if (charName.trim() === '') { setNotice('请先给这个人物写个名字。'); return }
     if (picked === null) { setNotice('请先选择一段人物视频。'); return }
     setBusy(true)
     setNotice(null)
@@ -744,7 +745,7 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
         body: JSON.stringify({
           video_base64: base64,
           filename: picked.name,
-          ...(charName.trim() !== '' ? { name: charName.trim() } : {}),
+          name: charName.trim(),
         }),
       })
       if (!response.ok) { setNotice(await errorText(response)); return }
@@ -883,12 +884,12 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
         <input
           style={{ ...textInputStyle, width: 180 }}
           value={charName}
-          placeholder="给这个人物起个名字（可留空）"
+          placeholder="给这个人物起个名字（必填）"
           onChange={event => setCharName(event.target.value)}
           disabled={busy}
         />
         {picked !== null && <span style={hintText}>已选：{picked.name}</span>}
-        <Button variant="primary" size="md" disabled={busy || picked === null} onClick={() => void upload()}>
+        <Button variant="primary" size="md" disabled={busy || picked === null || charName.trim() === ''} onClick={() => void upload()}>
           {busy ? '保存中…' : '保存人物'}
         </Button>
       </div>

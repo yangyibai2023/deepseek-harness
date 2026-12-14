@@ -760,6 +760,7 @@ export function FaceClonePanel() {
   useEffect(() => { void loadFaces() }, [loadFaces])
 
   const saveFace = async (file: File): Promise<boolean> => {
+    if (faceName.trim() === '') { setNotice('请先给这个形象写个名字。'); return false }
     // 本地先预览，用户能立刻看到选对了图
     const localUrl = URL.createObjectURL(file)
     setPreview((prev) => {
@@ -776,7 +777,7 @@ export function FaceClonePanel() {
         body: JSON.stringify({
           image_base64: base64,
           image_filename: file.name,
-          ...(faceName.trim() !== '' ? { name: faceName.trim() } : {}),
+          name: faceName.trim(),
         }),
       })
       if (!response.ok) { setNotice(await errorText(response)); return false }
@@ -845,7 +846,7 @@ export function FaceClonePanel() {
             <input
               style={singleLineStyle()}
               value={faceName}
-              placeholder="给这个形象起个名字（可留空）"
+              placeholder="给这个形象起个名字（必填）"
               onChange={event => setFaceName(event.target.value)}
               disabled={busy}
             />
@@ -874,8 +875,11 @@ export function FaceClonePanel() {
                 if (okFlag) setWizardStep(2)
               })()
             }}
-            disabled={pendingPhoto === null || busy}
+            disabled={pendingPhoto === null || busy || faceName.trim() === ''}
           />
+          {faceName.trim() === '' ? (
+            <p style={{ ...hintStyle, color: '#b45309' }}>请先给这个形象写个名字（必填，避免和其他形象混淆）。</p>
+          ) : null}
         </>
       )}
 
@@ -1022,6 +1026,7 @@ export function CharacterClonePanel() {
   useEffect(() => { void load() }, [load])
 
   const upload = async (file: File): Promise<void> => {
+    if (name.trim() === '') { setNotice('请先给这个人物写个名字。'); return }
     setNotice(null)
     setTruncatedNote(null)
     setPhase('reading')
@@ -1041,7 +1046,7 @@ export function CharacterClonePanel() {
         body: JSON.stringify({
           video_base64: base64,
           filename: file.name,
-          ...(name.trim() !== '' ? { name: name.trim() } : {}),
+          name: name.trim(),
         }),
       })
       setPhase('processing')
@@ -1110,6 +1115,7 @@ export function CharacterClonePanel() {
    * 两者都必填 —— 有脸没声音、有声音没脸都不构成「人物」。
    * 服务端会校验并返回明确缺哪一半，这里也先做一次前置拦截（省一次往返）。 */
   const createFromPhoto = async (): Promise<void> => {
+    if (name.trim() === '') { setNotice('请先给这个人物写个名字。'); return }
     if (photoFile === null) { setNotice('请先选择一张正面照。'); return }
     if (audioFile === null) { setNotice('请先录一段音或选择音频文件。'); return }
     if (photoFile.size > 12 * 1024 * 1024) { setNotice('照片超过 12MB，换一张试试。'); return }
@@ -1131,7 +1137,7 @@ export function CharacterClonePanel() {
         body: JSON.stringify({
           image_base64: imgB64, image_filename: photoFile.name,
           audio_base64: audB64, audio_filename: audioFile.name,
-          name,
+          name: name.trim(),
         }),
       })
       setPhase('processing')
@@ -1261,14 +1267,17 @@ export function CharacterClonePanel() {
                 <input
                   style={{ ...singleLineStyle(), flex: '1 1 160px' }}
                   value={name}
-                  placeholder="给它起个名字（可留空）"
+                  placeholder="给它起个名字（必填）"
                   onChange={event => setName(event.target.value)}
                   disabled={busy}
                 />
-                <Button variant="primary" size="md" disabled={busy} onClick={() => fileRef.current?.click()}>
+                <Button variant="primary" size="md" disabled={busy || name.trim() === ''} onClick={() => fileRef.current?.click()}>
                   {busy ? '处理中…' : '选择视频'}
                 </Button>
               </div>
+              {name.trim() === '' ? (
+                <p style={{ ...hintStyle, color: '#b45309' }}>请先给这个人物写个名字（必填，避免和其他人物混淆）。</p>
+              ) : null}
             </>
           ) : (
             <>
@@ -1336,19 +1345,22 @@ export function CharacterClonePanel() {
                 <input
                   style={{ ...singleLineStyle(), flex: '1 1 160px' }}
                   value={name}
-                  placeholder="给它起个名字（可留空）"
+                  placeholder="给它起个名字（必填）"
                   onChange={event => setName(event.target.value)}
                   disabled={busy}
                 />
                 <Button
                   variant="primary"
                   size="md"
-                  disabled={busy || photoFile === null || audioFile === null}
+                  disabled={busy || photoFile === null || audioFile === null || name.trim() === ''}
                   onClick={() => void createFromPhoto()}
                 >
                   {busy ? '创建中…' : '创建形象'}
                 </Button>
               </div>
+              {name.trim() === '' ? (
+                <p style={{ ...hintStyle, color: '#b45309' }}>请先给这个人物写个名字（必填，避免和其他人物混淆）。</p>
+              ) : null}
             </>
           )}
           {/* ⭐进度条：阶段文字由真实事件驱动（reading→uploading→processing→done） */}

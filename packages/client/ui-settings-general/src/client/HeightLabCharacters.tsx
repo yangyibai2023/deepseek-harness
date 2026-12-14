@@ -138,6 +138,7 @@ export function HeightLabCharacters() {
 
   const onFile = async (file: File | undefined): Promise<void> => {
     if (!file) return
+    if (pendingName.trim() === '') { setUploadError('请先给这个人物写个名字。'); return }
     setUploading(true)
     setUploadError(null)
     try {
@@ -153,7 +154,7 @@ export function HeightLabCharacters() {
         body: JSON.stringify({
           video_base64: base64,
           filename: file.name,
-          name: (pendingName.trim() || file.name.replace(/\.[^.]+$/, '')).slice(0, 30),
+          name: pendingName.trim().slice(0, 30),
         }),
       })
       const data = await res.json()
@@ -178,6 +179,7 @@ export function HeightLabCharacters() {
   }
 
   const confirmName = (): void => {
+    if (createName.trim() === '') return
     setPendingName(createName.trim())
     setNameModalOpen(false)
     inputRef.current?.click()

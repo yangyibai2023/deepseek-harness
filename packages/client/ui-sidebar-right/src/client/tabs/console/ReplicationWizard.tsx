@@ -21,7 +21,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
 import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell } from './wizardKit.tsx'
-import { buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable } from './wizardFlow.ts'
+import {
+  buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable,
+  deriveWizardContract, resolveVoiceChoice, DEFAULT_SOURCE_FACTS,
+  type SourceFacts,
+} from './wizardFlow.ts'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 
 /** ⭐O405/O409：剥离带方括号标记的「替换清单」备注块，防混入文案框并被当台词念出/烧字幕。
@@ -374,6 +378,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * 人物回来，向导不重新拉取 ⇒ 新人物永远不出现。
    * 修：每次进入该屏都重新拉，且监听「人物资产已变更」事件即时刷新。 */
   const [charactersVersion, setCharactersVersion] = useState(0)
+  /* ⭐⭐O498（1215 用户实测「只换人物 + 保留原声 + 无文案」全线乱套）：
+   * **原片事实**（media_profile.json：audioKind / 字幕形态 / 是否有人脸 / 时长）
+   * 来自宿主 /hl/media-profile（只读任务指针 → 档案）。步序/文案屏/声音屏/派发文本
+   * 全部从「原片事实 + 用户选择」推导（wizardFlow.deriveWizardContract），
+   * ⛔ 不再只看用户勾了什么。读不到 → 保守默认（按有口播处理，不静默跳屏）。 */
+  const [sourceFacts, setSourceFacts] = useState<SourceFacts>(DEFAULT_SOURCE_FACTS)
+  /* ⭐O498：统一契约视图（原片事实 + 用户选择）——所有屏/派发文本/按钮只读它。 */
+  const contractView = deriveWizardContract({ changes, source: sourceFacts, voiceChoice: voiceMode, copyChoice: copyMode })
+  const hasSpeech = contractView.hasSpeech
   const [ratio, setRatio] = useState<'9:16' | '16:9' | '1:1'>('9:16')
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
@@ -432,6 +445,36 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   /* 同步可读的 hydrated 镜像（effect 闭包里拿到的是旧 state，用 ref 才准）。 */
   const hydratedRef = useRef(false)
   useEffect(() => { hydratedRef.current = hydrated }, [hydrated])
+  useEffect(() => {
+    if (!hydrated || sessionId === '') return
+    if (screen !== 'analyzeResult' && screen !== 'select') return
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch(`/hl/media-profile?session=${encodeURIComponent(sessionId)}`)
+        const j = (await res.json()) as {
+          ok?: boolean
+          known?: boolean
+          audioKind?: string
+          hasSubtitle?: boolean
+          hasFace?: boolean | null
+          durationSec?: number
+        }
+        if (cancelled || j?.known !== true) return
+        const kind = j.audioKind === 'speech' || j.audioKind === 'bgm_only' || j.audioKind === 'silent' || j.audioKind === 'mixed' || j.audioKind === 'unknown'
+          ? j.audioKind
+          : 'unknown'
+        setSourceFacts({
+          audioKind: kind,
+          hasSubtitle: j.hasSubtitle === true,
+          hasFace: typeof j.hasFace === 'boolean' ? j.hasFace : null,
+          durationSec: typeof j.durationSec === 'number' && Number.isFinite(j.durationSec) ? j.durationSec : 0,
+          known: true,
+        })
+      } catch { /* 宿主不在线：保持保守默认 */ }
+    })()
+    return () => { cancelled = true }
+  }, [hydrated, sessionId, screen])
   /* 回退导航：曾到达过的屏序列（只追加、去重，供「上一步」与步骤跳转）。 */
   const [visited, setVisited] = useState<Screen[]>([])
   /* O175 v8：兜底按钮只在引擎真正空闲时亮（替代纯 45s 定时——引擎还在跑也
@@ -942,9 +985,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
      * （`image_urls` / `video_urls` / `audio_urls`），不需要先下载到本地。
      * 选中资产时**忽略**上传的人物照片（UI 也已提示），避免两套参考互相打架。 */
     if (characterAsset !== null) {
-      markers.push(`[用户从资产库选择了一个**人物资产**「${characterAsset.name}」——换人物用]`)
-      if (characterAsset.videoUrl !== null) markers.push(`  · 人物参考视频（形象+动作+口型）：${characterAsset.videoUrl}`)
-      if (characterAsset.audioUrl !== null) markers.push(`  · 人物参考声音（同一段视频里的音色）：${characterAsset.audioUrl}`)
+      const keepOrig = contractView.voice === 'keep_original'
+      markers.push(`[用户从资产库选择了一个**人物资产**「${characterAsset.name}」——换人物用（只换脸）]`)
+      if (characterAsset.videoUrl !== null) markers.push(`  · 人物参考视频（形象参考）：${characterAsset.videoUrl}`)
+      if (!keepOrig && characterAsset.audioUrl !== null) markers.push(`  · 人物参考声音（同一段视频里的音色）：${characterAsset.audioUrl}`)
+      if (keepOrig) markers.push('  · ⛔ 本次保留原片音轨 → 不使用人物声音（不要传 audio_urls）')
       for (const f of characterAsset.frameUrls) markers.push(`  · 人物关键帧：${f}`)
     }
     for (const f of sceneImgs) {
@@ -966,36 +1011,35 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     /* ⭐O175z/y：换产品时**禁止**说「保留原片文案」——那句话会让模型逐字照抄
      * 竞品品牌名与原产品独有卖点（实测事故见 requestCopyDraft 注释）。
      * 换产品一律要求「结构保留、内容替换」。 */
-    if (changes.copy) {
+    if (contractView.copy === 'none') {
+      /* ⭐⭐O498：原片无口播（bgm_only/silent）→ 契约 copy=none：
+       * ⛔ 不起草任何文案、⛔ 不把任何文字写进 prompt、⛔ 不做口播/口型/TTS。 */
+      req.push('- 文案：**本片原片无口播台词（纯 BGM/展示片）——没有任何文案，也不要起草/生成/使用任何文案**。')
+      req.push('  ⛔ 不要索取文案草案，不要把台词或字幕写进 prompt，不要生成任何新人声。')
+    } else if (contractView.copy === 'rewrite') {
       if (changes.product) {
         req.push('- 文案：**保留原片的叙事结构，但内容必须按新产品重写**——')
         req.push('  ⛔原片品牌名/产品名一律不得出现在成片口播里（原片品牌是对标对象，不是我们的品牌）；')
         req.push('  ⛔原产品独有成分/参数/卖点若新产品不具备，必须删除或替换为新产品真实卖点。')
       } else {
-        /* ⭐O309 P0：三档声音来源（对应「换人物必须换声音」） */
-        if (changes.character) {
-          if (voiceMode === 'asset' || characterAsset !== null) {
-            req.push('- 声音：**用人物资产自带的声音**（音色+形象一体，口型按新台词驱动）')
-          } else if (voiceMode === 'ai') {
-            req.push('- 声音：**AI 生成人声**（按定稿文案合成，音色由 voice_studio 决定）')
-          }
-        }
-        if (copyMode === 'keep') req.push('- 文案：保留原片文案（本片不换产品，同款）')
-        else if (copyMode === 'rewrite') req.push('- 文案：按原片结构重写（钩子保留，卖点按新产品重写）')
-        else if (copyMode === 'keep_product') req.push('- 文案：产品没变，文案不动（只换了人或场景）')
-        else if (copyMode === 'full') {
+        if (copyMode === 'full') {
           req.push('- 文案：全部重写（⭐rea-video match 模式：叙事骨架照抄 + 镜头语言照抄 + 内容全部换新）')
           req.push('  · 保留：叙事骨架（hook→context→info→proof→turn 的节拍顺序与时长分配）')
           req.push('  · 保留：镜头语言（每镜的景别/运镜/主体位置，拆解已提取）')
           req.push('  · 保留：钩子（hook）与转折（turn）——爆款的灵魂，不换')
           req.push('  · 重写：信息（info）与证据（proof）——按新产品/新方向重写')
           req.push('  ⛔不是让模型自由发挥——是按原片的配方，换一批原料重新做一遍。')
+        } else {
+          req.push('- 文案：按原片结构重写（钩子保留，内容按用户修改/新产品重写）')
         }
       }
+    } else {
+      /* copy === 'keep'：有口播且用户选保留原片文案（换人物/换场景/什么都不改） */
+      req.push('- 文案：保留原片文案（本片不换产品，同款）')
     }
     /* O175 v12：用户在文案预览屏确认（可编辑）的草案是最终口播稿——优先级
-     * 高于上面的文案模式行，模型必须逐字使用。 */
-    if (copyDraft.trim() !== '') {
+     * 高于上面的文案模式行，模型必须逐字使用。⭐O498：无口播原片永不下发文案。 */
+    if (contractView.copy !== 'none' && copyDraft.trim() !== '') {
       req.push('- ⭐文案定稿（用户在向导确认，逐字使用，禁止改写）：')
       for (const line of stripCopyReplacementNotes(copyDraft).split('\n')) req.push(`  ${line}`)
     }
@@ -1019,34 +1063,51 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     /* ⭐⭐O309 P0（2026-12-06 用户实测「换了人脸但声音没换，口型对不上，不是百分百复刻」）：
      * **换人物必须连带换声音**——人脸换了、声音还是原片那个人的，嘴型必然对不上。
      * 三档声音来源（资产人物自带 / AI 生成 / 用户录音），都不选则拒绝生成。 */
-    /* ⭐⭐O309 第 2 步（2026-12-06 用户实测「我选了小杨总，为什么声音不是我的」）：
-     * 换人物 = 换形象 + 换声音，**不可拆**。此前只写警告，模型仍走 keep。
-     * 现在派发层改为**明确拒绝生成**（不是建议）。 */
-    if (changes.character && voiceMode === 'keep') {
-      req.push('- ⛔⛔ 本片禁止生成：用户勾了「换人物」但声音仍是「保留原片原声」。')
-      req.push('  换人物 = 换形象 + 换声音，不可拆分。请停止并告知用户「请在文案与声音里选择声音」。')
-      req.push('  ⛔ 不要自己决定用哪个声音，也不要默认用原片音轨。')
+    /* ⭐⭐O498（1215 用户实测「只换人物 + 保留原片声音 + 无文案」→ 声音被换成人物自带声音、
+     * 派发文本自相矛盾）：**声音由契约决定（contractView.voice），⛔ 不再按「选了人物资产」
+     * 无条件用人物声音**。
+     *   · 原片无口播（bgm_only/silent）→ 固定「保留原片音轨（BGM/环境音）」，
+     *     ⛔ 不生成任何新人声、⛔ 不附加人物声音、⛔ 不用系统 TTS、voice=original。
+     *   · 有口播 + 保留原声 → 保留原声（文案未变合法）。
+     *   · 有口播 + 换声音（UI 选了人物/资产声音）→ 才用人物/资产声音 + voice=segment/file。
+     * 换人物本身只是换脸：服装/动作/镜头/节奏全部保持原片。 */
+    const voiceLayer = contractView.voice
+    const voiceIsCharacter = voiceLayer === 'character_voice' && hasSpeech
+    if (voiceLayer !== 'keep_original' && changes.character && voiceMode === 'asset' && characterAsset === null && voiceAsset === null) {
+      req.push('- ⛔ 用户选择了「用我的资产声音」但还没选具体声音资产——请停止并提示用户去「选声音」屏选一个声音。')
     }
-    const voiceLine = characterAsset !== null
-      ? `- 语音：**用人物资产自带的声音**（「${characterAsset.name}」）——`
-        + '把台词的逐字原文写进每段 prompt（他对着镜头说：「<台词>」），'
-        + `H3 会按 ${characterAsset.videoUrl !== null ? 'video_urls 里的人物视频' : '人物参考帧'}生成对口型画面，`
-        + `${characterAsset.audioUrl !== null ? 'audio_urls 里的人物音色锁定嗓音' : '声音以 prompt 里的台词为准'}。`
-        + '⛔ 不要再用原片（source.mp4）的音轨——那是别人的声音；'
-        + '⛔ 也不要去调 voice_studio 单独合成音轨再拼接（会与口型脱节）。'
-        /* ⭐O176l：合成时必须用 voice=segment（保留每段自身音轨）。
-         * 否则 assemble 会用 original（盖原片声音）或 none（静音）——
-         * 人物声音就白生成了。 */
-        + '⛔ 合成时 `heightlab_video_assemble` **必须传 voice=segment**'
-        + '（保留每段自身的音轨，即人物逐段说出来的声音）；'
-        + '⛔ 绝不能用 voice=original（会盖上原片别人的声音）或 voice=none（会把人物声音静音）。'
-      : voiceMode === 'asset' && voiceAsset !== null
-        ? voiceAsset.isCharacterVoice === true && typeof voiceAsset.audioUrl === 'string' && voiceAsset.audioUrl !== ''
-          ? `- 语音：**用我的资产声音**——${characterVoiceDirective(voiceAsset.name, voiceAsset.audioUrl)}${voiceHardRule}`
-          : `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与两段画面拼接对齐原片时长。${voiceHardRule}`
-        : voiceMode === 'ai'
-          ? `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`
-          : `- 语音：**保留原片原声**——直接把原片音轨（source.mp4 的 audio stream）复用到成片，**不要生成任何新的人声**、不要调 TTS、不要用系统 say 命令；需要压长度时用 atempo 微调原声。${voiceHardRule}`
+    const characterSwapLine = changes.character
+      ? characterAsset !== null
+        ? `- ⭐换人物（只换脸，用户已选资产人物「${characterAsset.name}」）：每段生成传 character_swap（只写人物本身），`
+          + '人物参考按下面传参：'
+          + (characterAsset.videoUrl !== null ? ' video_urls（人物参考视频）' : ' 人物关键帧 image_urls')
+          + '；⛔ 不要附加人物克隆视频（attach_pref_assets=false）；'
+          + '⛔ 换人物只换脸：服装、配饰、动作、镜头、节奏全部保持原片，⛔ 不换装。'
+        : '- ⭐换人物（只换脸）：每段生成传 character_swap（只写人物本身，如「换成参考人物，脸与发型与参考图一致」）；'
+          + '⛔ 换人物只换脸：服装、配饰、动作、镜头、节奏全部保持原片，⛔ 不换装。'
+      : ''
+    const voiceLine = voiceLayer === 'keep_original'
+      ? hasSpeech
+        ? `- 语音：**保留原片原声**——直接把原片音轨（source.mp4 的 audio stream）复用到成片，**不要生成任何新的人声**、不要调 TTS、不要用系统 say 命令；合成调 heightlab_video_assemble 时传 voice=original、voice_source=<原片路径>；⛔ 不要附加人物声音（attach_pref_voice=false）。${voiceHardRule}`
+        : `- 语音：**保留原片音轨（原片无口播：BGM / 环境音）**——直接把原片音轨（source.mp4 的 audio stream）复用到成片，**不要生成任何新人声/口播/TTS**、不要用系统 say 命令；合成调 heightlab_video_assemble 时传 voice=original、voice_source=<原片路径>；⛔ 不要附加人物声音（attach_pref_voice=false）、⛔ 不要用人物资产自带声音。${voiceHardRule}`
+      : voiceIsCharacter
+        ? characterAsset !== null
+          ? `- 语音：**用人物资产自带的声音**（「${characterAsset.name}」）——`
+            + '把台词的逐字原文写进每段 prompt（他对着镜头说：「<台词>」），'
+            + `H3 会按 ${characterAsset.videoUrl !== null ? 'video_urls 里的人物视频' : '人物参考帧'}生成对口型画面，`
+            + `${characterAsset.audioUrl !== null ? 'audio_urls 里的人物音色锁定嗓音' : '声音以 prompt 里的台词为准'}。`
+            + '⛔ 不要再用原片（source.mp4）的音轨——那是别人的声音；'
+            + '⛔ 也不要去调 voice_studio 单独合成音轨再拼接（会与口型脱节）。'
+            + '⛔ 合成时 `heightlab_video_assemble` **必须传 voice=segment**'
+            + '（保留每段自身的音轨，即人物逐段说出来的声音）；'
+            + '⛔ 绝不能用 voice=original（会盖上原片别人的声音）或 voice=none（会把人物声音静音）。'
+          : voiceAsset !== null && voiceAsset.isCharacterVoice === true && typeof voiceAsset.audioUrl === 'string' && voiceAsset.audioUrl !== ''
+            ? `- 语音：**用我的资产声音**——${characterVoiceDirective(voiceAsset.name, voiceAsset.audioUrl)}${voiceHardRule}`
+            : voiceAsset !== null
+              ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与画面拼接对齐原片时长。${voiceHardRule}`
+              : `- 语音：**用人物自带的声音**——把台词的逐字原文写进每段 prompt，并传人物声音参考（audio_urls）；合成时 heightlab_video_assemble 传 voice=segment。${voiceHardRule}`
+        : `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`
+    /* 有口播且文案重写时，旧 O280 的自动纠正仍有效：声音不得 keep（原声念不了新词）。 */
     const text = [
       '【视频复刻 · 向导执行】一切工作必须在当前会话执行（禁止新建/切换会话）。拆解已完成（上一轮），请按以下参数执行复刻，以下参数为用户在创作向导的指定：',
       '- 模型：MiniMax-H3',
@@ -1055,6 +1116,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '- 时长：同原视频时长（以实测原片时长为准，不要为凑数拉长节奏）',
       `- 画幅：${ratio}`,
       '- 生成数量：1 条',
+      /* ⭐O498：统一改造契约（向导唯一的真相，模型只照做） */
+      `- 本次改造契约：产品=${changes.product ? '替换' : '保持原片'}｜人物=${changes.character ? '替换（只换脸，服装配饰/动作/镜头/节奏全部保持原片）' : '保持原片'}｜场景=${changes.scene ? '替换' : '保持原片'}｜声音=${voiceLayer}｜文案=${contractView.copy}`,
+      ...(characterSwapLine !== '' ? [characterSwapLine] : []),
       voiceLine,
       /* ⭐⭐⭐O281（2026-12-04 用户实测）：**字幕一律后期烧录，禁止让视频模型烧**。
        *
@@ -1171,7 +1235,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '    ① `pixel_replicate: true`（声明这是像素复刻，服务端会硬校验）',
           '    ② `video_paths=[该段原片分段]`（本地路径）或 `video_urls=[该段原片URL]`',
           '    ③ ⛔⛔ `attach_pref_assets: false`（**只管克隆视频**：禁止把资产人物的整段视频拼进参考）',
-          '    ④ ✅✅ `attach_pref_voice: true` + `attach_pref_frames: true`',
+          voiceLayer === 'keep_original'
+            ? '    ④ ✅ `attach_pref_frames: true` + ⛔ `attach_pref_voice: false`（本次保留原片音轨：脸参考要开、**人物声音不许附加**）'
+            : '    ④ ✅✅ `attach_pref_voice: true` + `attach_pref_frames: true`',
           '       （**换人物必须开**——声音来自克隆音色、脸来自关键帧；关掉就是「换了脸声音还是别人的」）',
           '  · ⛔ 缺 `pixel_replicate=true` 或 缺视频参考 → 服务端直接拒绝（错误码 PIXEL_NEEDS_VIDEO_REF）；',
           '  · ⛔ 不传 `attach_pref_assets=false` → 工具会把人物**克隆视频**塞进参考，',
@@ -1319,12 +1385,18 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '  · ⛔ 不许改写、不许缩写、不许用「讲述相关话题」这类概括替代——那是内容错乱的直接原因；',
       '  · ⛔ 台词要是空的（清单里没有），先回看 scene_manifest 的 subtitle 或问用户，**绝不许自己编**。',
       '',
-      '- ⭐⭐⭐**画面描述不许你手写——改用 product_swap（1214 用户拍板「用最治本的方式」）**：',
-      '  · 调 heightlab_video_generate 时**不要再传 prompt**，改传 `product_swap`：只描述产品本身长什么样；',
-      '    （例：「红色纵条纹果皮、乳白果肉、切面湿润、果核很小、近球形略扁」）',
+      '- ⭐⭐⭐**画面描述不许你手写——换什么层就传哪层的唯一自由文本（统一契约 O498）**：',
+      '  · 调 heightlab_video_generate 时**不要再传 prompt**：',
+      changes.product
+        ? '    · 本次换产品 → 传 `product_swap`：只描述产品本身（例：「红色纵条纹果皮、乳白果肉、切面湿润、果核很小」）'
+        : '    · 本次不换产品 → ⛔ 不要传 `product_swap`',
+      changes.character
+        ? '    · 本次换人物 → 传 `character_swap`：只描述人物本身（例：「换成参考人物，脸与发型与参考图一致」）'
+        : '    · 本次不换人物 → ⛔ 不要传 `character_swap`',
       '  · 为什么：景别/机位/运镜/节奏/字幕样式/动效位置由**代码从 scene_manifest 逐字搬运**，',
       '    你手写一整段 prompt 会把机位和运镜一起改写 → 1:1 复刻被破坏（1214 实测：模型自认「第 3、5 段和原片不是一一对应的」）；',
-      '  · ⛔ product_swap 里**不许写**：动作、机位、运镜、字幕、台词、人物长相/发型/神情；',
+      '  · ⛔ product_swap / character_swap 里**不许写**：动作、机位、运镜、字幕、台词；',
+      '  · ⛔ character_swap 里**不许写换衣服/换服装**（换人物只换脸：服装、配饰、动作、镜头、节奏全部保持原片）；',
       '  · ⛔ product_swap 里**不许写**原片做不到的动作（如「徒手挤汁」「徒手撕皮」）——',
       '    动作替换由物理判定表决定，工具会拒绝夹带原动作的描述。',
       '',
@@ -1335,16 +1407,23 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '    （1214 事故：一条全程只露手的片子，因为写了「五官/神情/对着镜头说」，末帧长出了正脸）',
       '  · `faceVisible=true` 才需要「人物以给定参考图为准（五官/发型/服装一致）」，这句也由编译器写，你不用管。',
       '',
+      '- ⭐⭐**换人物只换脸（O498 契约）**：服装/配饰/动作/表情节奏/镜头/背景全部保持原片；',
+      '  换人物时编译器会自动删掉「原片人物外观」要素行（不再锁定原片长相），其它要素照旧锁定；',
+      '  ⛔ 不要自己写「换装」「换衣服」之类的描述。',
+      '',
       /* ⭐O176e：资产人物的传参硬令。模型最容易犯的错是把公网 URL 当成
        * 「本地路径」塞进 image_paths（工具会读文件失败后静默跳过 → 参考图全丢，
        * 成片里还是原片人物，而界面一切正常）。所以这里**逐参数点名**。 */
       ...(characterAsset !== null
         ? [
-          '- ⭐换人物（用户已选资产人物，**必须**按下面三行传参）：',
-          ...(characterAsset.videoUrl !== null ? [`  · video_urls=["${characterAsset.videoUrl}"]（人物参考视频，形象+动作+口型）`] : []),
-          ...(characterAsset.audioUrl !== null ? [`  · audio_urls=["${characterAsset.audioUrl}"]（人物参考声音，音色一致性）`] : []),
+          '- ⭐换人物（用户已选资产人物，**必须**按下面传参）：',
+          ...(characterAsset.videoUrl !== null ? [`  · video_urls=["${characterAsset.videoUrl}"]（人物参考视频，形象参考；只换脸时动作/口型以原片为准）`] : []),
+          ...(voiceIsCharacter && characterAsset.audioUrl !== null ? [`  · audio_urls=["${characterAsset.audioUrl}"]（人物参考声音，音色一致性）`] : []),
           ...(characterAsset.frameUrls.length > 0 ? [`  · image_urls=[${characterAsset.frameUrls.map(u => `"${u}"`).join(', ')}]（人物关键帧，形象一致性）`] : []),
           '  ⛔ 这些是**公网 URL**，传 `*_urls` 参数，⛔ 不要放进 `image_paths` / `video_paths`（那是本地路径参数，会读文件失败被跳过）。',
+          ...(voiceLayer === 'keep_original' && characterAsset.audioUrl !== null
+            ? ['  ⛔ 本次保留原片音轨（原片无口播 / 用户选保留原声）→ **不要传 audio_urls（人物声音）**，工具也会按契约自动丢弃它。']
+            : []),
           ...(characterImgs.length > 0 ? ['  ⛔ 用户同时上传了人物照片，但已选资产人物 → 以资产为准，不要再用那些照片。'] : []),
         ]
         : []),
@@ -1541,12 +1620,19 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    *   · 换产品 → copyMode 强制 'rewrite'（保留原文案在物理上不成立）
    *   · 文案必变 → voiceMode 不得为 'keep'（原声念旧台词），自动改为 'ai'
    * 用户仍可在屏上改选 'asset'（我的资产声音）。 */
+  /* ⭐⭐O498：原片无口播（bgm_only/silent）→ 声音固定保留原片音轨（BGM），
+   * ⛔ 不再因为「换产品/文案重写」把声音改成 ai，也⛔ 不把人物自带声音用上。 */
   useEffect(() => {
+    if (!hasSpeech) {
+      if (voiceMode !== 'keep') setVoiceMode('keep')
+      return
+    }
     if (changes.product && copyMode === 'keep') setCopyMode('rewrite')
-  }, [changes.product, copyMode])
+  }, [hasSpeech, changes.product, copyMode, voiceMode])
   useEffect(() => {
+    if (!hasSpeech) return
     if ((changes.product || copyMode === 'rewrite') && voiceMode === 'keep') setVoiceMode('ai')
-  }, [changes.product, copyMode, voiceMode])
+  }, [hasSpeech, changes.product, copyMode, voiceMode])
 
   const draftRequestedRef = useRef(false)
   useEffect(() => {
@@ -2038,8 +2124,20 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    *
    * ⛔ 不许在这里再加 if——加一次就会和导航再对不上一次（这就是本次 bug 的形态）。
    * 需要改步序 → 改 `wizardFlow.ts` 的 `buildWizardOrder()`，门禁会穷举 16 组合验证。 */
-  const order: Screen[] = buildWizardOrder(changes) as Screen[]
+  /* ⭐⭐O498：步序由「原片事实（media_profile）+ 用户选择」共同决定（唯一判据 wizardFlow）。
+   * 原片无口播（bgm_only/silent）→ 不出现 copyPreview / copyVoice 两屏，避免
+   * 1215 实测的「文案框空 → 下一步永远灰」死锁。 */
+  const order: Screen[] = buildWizardOrder(changes, sourceFacts) as Screen[]
   const stepIdx = order.indexOf(screen)
+  /* 无口播原片：用户若通过旧快照/旧路径停在文案/声音屏，回到步序里的合法屏。 */
+  useEffect(() => {
+    if (!hydrated || sourceFacts.known !== true) return
+    if (hasSpeech) return
+    if (screen === 'copyPreview' || screen === 'copyVoice') {
+      setScreen('select')
+      setProgressScreen('select')
+    }
+  }, [hydrated, sourceFacts.known, hasSpeech, screen])
   /* ⭐O175r（1130 用户实测「你看这已经是十几步了，为什么我们之前没到这一步时，
    * 显示的只有 7 步呢？」）：
    *
@@ -2055,7 +2153,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * ⚠️ 只在 select 之前（upload/analyzing/analyzeResult）用上界；
    *    select 屏本身也已知道用户要勾什么（changes 已可读），照实用真实值。 */
   const beforeSelect = screen === 'upload' || screen === 'analyzing' || screen === 'analyzeResult'
-  const totalSteps = beforeSelect ? 12 : order.length
+  /* ⭐O498：上界也按原片事实算——无口播原片没有文案/声音两屏，不再虚报 12 步。 */
+  const maxOrder = buildWizardOrder({ product: true, character: true, scene: true, copy: true }, sourceFacts)
+  const totalSteps = beforeSelect ? maxOrder.length : order.length
   const stepLabel = stepIdx >= 0 ? `第 ${stepIdx + 1} 步 · 共 ${totalSteps} 步` : ''
   /* O175m：当前是否处于「回看态」——眼前屏 ≠ 真实进度屏。
    * ⭐O175ak（1130）：顶部那颗「查看中 · 回到第 N 步」chip 已按用户要求去掉，
@@ -2523,7 +2623,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             setChanges(next)
             /* 步序依赖 changes，setState 是异步的 → 用 next 现算一次下一屏，
              * ⛔ 不能等重渲染后再读 changes（会拿到旧值）。 */
-            goNext(nextNavigable(buildWizardOrder(next) as Screen[], 'select') as Screen)
+            goNext(nextNavigable(buildWizardOrder(next, sourceFacts) as Screen[], 'select') as Screen)
           })}
           {primaryBtn('下一步', false, () => goNext(firstSubAfterSelect()))}
         </div>
@@ -2577,15 +2677,25 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     return shell(
       <>
         <div className={css.wizTitle}>换上你的人物</div>
-        {/* ⭐O309 P0：选自己照片时提示必须同时配声音（口型对不上） */}
-        {characterAsset === null && characterImgs.length > 0 ? (
-          <div className={css.wizSub} style={{ color: 'var(--dsw-alias-label-secondary, #8a6d3b)' }}>
-            已传照片：还需要一个声音（选资产人物自带，或在「文案与声音」里选 AI 生成人声）。
-            只换脸不换声音会导致口型对不上。
-          </div>
-        ) : null}
+        {/* ⭐⭐O498：换人物=只换脸（服装/配饰/动作/镜头/节奏全部保持原片）。
+         * 原片无口播（纯 BGM）→ 声音固定保留原片音轨，⛔ 不会、也不需要用人物自带声音；
+         * 有口播 → 声音在「选声音」屏单独决定（默认保留原声）。 */}
+        {!hasSpeech
+          ? (
+            <div className={css.wizSub} style={{ color: 'var(--dsw-alias-label-secondary, #8a6d3b)' }}>
+              原片没有口播台词（纯配乐/展示）→ 只换脸，声音保留原片音轨（BGM），服装和动作不变。
+            </div>
+          )
+          : characterAsset === null && characterImgs.length > 0
+            ? (
+              <div className={css.wizSub} style={{ color: 'var(--dsw-alias-label-secondary, #8a6d3b)' }}>
+                已传照片：换人物只换脸；如需换声音，可在「选声音」屏选人物自带声音或 AI 人声（默认保留原声）。
+                有口播台词时，换脸不换声音会导致口型对不上。
+              </div>
+            )
+            : null}
         <div className={css.wizSub}>
-          从「我的资产」里选一个现成人物，或自己传 1~3 张照片；都不选 = 保持原片人物。
+          从「我的资产」里选一个现成人物，或自己传 1~3 张照片；都不选 = 保持原片人物。只换脸，服装和动作不变。
         </div>
         {/* ⭐O176e：现成人物资产（一段视频 = 形象+声音）。选中后优先于上传的照片。 */}
         {characterList.length > 0 ? (
@@ -2614,10 +2724,17 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                      * 用户之后仍可在「文案与声音」屏显式改回来（那是用户主动选择，尊重）。 */
                     const next = on ? null : a
                     setCharacterAsset(next)
-                    /* ⭐O309 第 2 步：选资产人物 → 强制 asset 模式（换人必然换声音）。
-                     * 之前只在「prev === 'keep'」时切，用户若之前选过 ai 会保留 ai，
-                     * 导致「选了小杨总却用 AI 音色」。现在无条件切到 asset。 */
-                    if (next !== null) setVoiceMode('asset')
+                    /* ⭐⭐O498（1215 用户实测「只换人物 + 保留原声 + 无文案」→ 声音被换成
+                     * 人物自带声音）：**选人物 = 只换脸**，⛔ 不再自动改声音。
+                     * · 原片无口播（bgm_only/silent）：声音固定保留原片音轨（BGM），
+                     *   人物只提供脸/形象参考；⛔ 人物自带声音不得被用上。
+                     * · 有口播：声音由「文案确认 → 选声音」屏决定（默认保留原声）；
+                     *   若用户要把声音换成人物自带声音，在那屏显式选「用我的资产声音」
+                     *   （或系统按文案重写自动区分：文案重写时用户选资产声音才用）。
+                     * 旧逻辑「选人物 → 无条件 setVoiceMode('asset')」正是本次事故的代码点。 */
+                    if (next !== null && hasSpeech && contractView.copy === 'rewrite') {
+                      setVoiceMode('asset')
+                    }
                     /* ⭐⭐O309 FIX-17（2026-12-06 用户报障「声音不是我的」）：
                      * **必须落盘**——只写 state 的话，下游 heightlab_video_generate
                      * 读不到 `video-pref.json`，`characterAudioUrl` 取不到 → 不传
@@ -2628,7 +2745,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                 >
                   <span className={css.wizChoiceTitle}>{a.name}</span>
                   <span className={css.wizChoiceDesc}>
-                    {a.audioUrl !== null ? '形象 + 声音' : '只有形象（另配声音资产）'}
+                    {!hasSpeech
+                      ? '形象（原片无口播：只换脸，声音保留原片）'
+                      : a.audioUrl !== null ? '形象 + 声音' : '只有形象（另配声音资产）'}
                     {on ? ' · 已选，点一下取消' : ''}
                   </span>
                 </button>
@@ -2676,7 +2795,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     /* ⭐⭐⭐O280：文案必变的两种情形——换产品（卖点不同必重写）/ 用户选了重写。
      * 此时「保留原片文案」与「保留原片原声」在物理上不成立，硬禁用并给出原因。 */
     /* ⭐O465：手改文案也算「文案必变」——此时「保留原片原声」在物理上不成立。 */
-    const copyMustChange = flowCopyMustChange(changes, copyEdited) || copyMode === 'rewrite'
+    const copyMustChange = flowCopyMustChange(changes, copyEdited, sourceFacts) || copyMode === 'rewrite'
+    /* ⭐O498：界面选中的声音档只认契约收敛结果（无口播永远 keep；文案重写不得 keep）。 */
+    const voiceShown = resolveVoiceChoice({
+      changes, source: sourceFacts, voiceChoice: voiceMode, copyChoice: copyMode,
+      characterHasVoice: characterAsset?.audioUrl != null,
+    })
     return shell(
       <>
         <div className={css.wizTitle}>文案与声音</div>
@@ -2721,7 +2845,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
            * 硬令：禁止用系统 TTS（say / 系统语音 / 本地朗读）冒充任何一档。 */}
           <button
             type="button"
-            className={`${css.wizChoice} ${voiceMode === 'keep' && !copyMustChange ? css.wizChoiceOn : ''}`}
+            className={`${css.wizChoice} ${voiceShown === 'keep' && !copyMustChange ? css.wizChoiceOn : ''}`}
             disabled={copyMustChange}
             style={copyMustChange ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
             onClick={() => { if (!copyMustChange) setVoiceMode('keep') }}
@@ -2733,16 +2857,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                 : '直接沿用原片音轨，最稳（推荐）'}
             </span>
           </button>
-          <button type="button" className={`${css.wizChoice} ${voiceMode === 'ai' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('ai')}>
+          <button type="button" className={`${css.wizChoice} ${voiceShown === 'ai' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('ai')}>
             <span className={css.wizChoiceTitle}>AI 生成人声</span>
             <span className={css.wizChoiceDesc}>按定稿文案合成新配音</span>
           </button>
-          <button type="button" className={`${css.wizChoice} ${voiceMode === 'asset' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('asset')}>
+          <button type="button" className={`${css.wizChoice} ${voiceShown === 'asset' ? css.wizChoiceOn : ''}`} onClick={() => setVoiceMode('asset')}>
             <span className={css.wizChoiceTitle}>用我的资产声音</span>
             <span className={css.wizChoiceDesc}>从「形象与声音」里选一个</span>
           </button>
         </div>
-        {voiceMode === 'asset'
+        {voiceShown === 'asset'
           ? (
             <label className={css.field}>
               <span>选择声音</span>
@@ -2757,7 +2881,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           )
           : null}
         <div className={css.wizActions}>
-          {primaryBtn('下一步', voiceMode === 'asset' && voiceAsset === null, () => goNext(nextAfter('copyVoice')))}
+          {primaryBtn('下一步', voiceShown === 'asset' && voiceAsset === null, () => goNext(nextAfter('copyVoice')))}
         </div>
       </>,
     )

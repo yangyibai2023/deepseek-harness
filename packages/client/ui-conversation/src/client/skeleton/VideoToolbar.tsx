@@ -502,6 +502,7 @@ export function VideoToolbar() {
 
   const onCharacterFile = async (file: File | undefined): Promise<void> => {
     if (!file) return
+    if (characterPendingName.trim() === '') return
     setBusyCharacter(true)
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
@@ -516,7 +517,7 @@ export function VideoToolbar() {
         body: JSON.stringify({
           video_base64: base64,
           filename: file.name,
-          name: (characterPendingName.trim() || file.name.replace(/\.[^.]+$/, '')).slice(0, 30),
+          name: characterPendingName.trim().slice(0, 30),
         }),
       })
       const data = await res.json() as Record<string, unknown>
@@ -533,6 +534,7 @@ export function VideoToolbar() {
   }
 
   const confirmCharacterName = (): void => {
+    if (characterNameInput.trim() === '') return
     setCharacterPendingName(characterNameInput.trim())
     setCharacterNameModal(false)
     characterInputRef.current?.click()
@@ -925,7 +927,7 @@ export function VideoToolbar() {
             onClick={e => e.stopPropagation()}
           >
             <div style={{ fontWeight: 600 }}>创建人物</div>
-            <div style={{ fontSize: 12, opacity: 0.65 }}>给这个人物起个名字，方便以后认出来（录一段 5-15 秒正面视频）。</div>
+            <div style={{ fontSize: 12, opacity: 0.65 }}>给这个人物起个名字（必填），方便以后认出来（录一段 5-15 秒正面视频）。</div>
             <input
               autoFocus
               value={characterNameInput}

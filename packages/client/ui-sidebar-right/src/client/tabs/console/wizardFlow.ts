@@ -26,8 +26,21 @@
  * 步序、前进导航、进度点三处全部从 `buildWizardOrder()` / `nextNavigable()` 派生，
  * ⛔ 不许在组件里另写 if 条件——那正是本次 bug 的形态。
  *
- * 纯函数、无副作用、无 React 依赖 ⇒ 门禁 `scripts/verify-replication-wizard-flow.mjs`
- * 可以直接 import 做 16 组合穷举 + 变异验证。
+ * ## ⭐O498（1215）：按「原片事实」分屏（无口播原片不出现文案/声音屏）
+ * 用户 1215 实测「只换人物 + 保留原片声音 + 无文案」：原片是纯 BGM（media_profile
+ * `audioKind=bgm_only`）、无字幕、无台词，但向导仍强制走「文案确认 → 选声音」，
+ * 文案框空 ⇒「下一步」永远灰死。根因是分屏条件只看「用户勾了什么」，不看
+ * 「原片有没有口播」。
+ * 现在由 `SourceFacts`（media_profile 的事实）参与分屏：
+ *   · 原片无口播（bgm_only / silent）→ **不出现** copyPreview / copyVoice 两屏，
+ *     声音固定保留原片音轨（BGM），选人物资产也不会把声音改成人物自带声音；
+ *   · 原片有口播（speech / mixed / unknown）→ 仍走文案确认 → 选声音；
+ *   · 换人物本身不改声音（1215 事故：选人物资产时代码无条件 setVoiceMode('asset')）。
+ *
+ * ⛔ 与 `services/mcp-tools/src/tools/changeContract.ts` 必须逐项一致（不能跨仓库
+ *    import）——门禁 `scripts/verify-replication-wizard-flow.mjs` 穷举矩阵对比两侧。
+ *
+ * 纯函数、无副作用、无 React 依赖 ⇒ 门禁可以直接 import 做穷举 + 变异验证。
  */
 
 /** 复刻向导的全部屏（含瞬时态）。 */
@@ -45,6 +58,94 @@ export interface WizardChanges {
   copy: boolean
 }
 
+/** 原片事实（来自 media_profile.json；缺档案时用保守默认）。 */
+export interface SourceFacts {
+  audioKind: 'speech' | 'bgm_only' | 'silent' | 'mixed' | 'unknown'
+  hasSubtitle: boolean
+  hasFace: boolean | null
+  durationSec: number
+  known: boolean
+}
+
+/** 缺档案默认：按「有口播」走（保留文案/声音屏，不静默跳过）。 */
+export const DEFAULT_SOURCE_FACTS: SourceFacts = {
+  audioKind: 'speech',
+  hasSubtitle: false,
+  hasFace: null,
+  durationSec: 0,
+  known: false,
+}
+
+export type VoiceChoice = 'keep' | 'ai' | 'asset'
+export type CopyChoice = 'keep' | 'rewrite' | 'keep_product' | 'full'
+export type VoiceLayer = 'keep_original' | 'character_voice' | 'tts'
+
+/** 原片有没有口播：明确没有（bgm_only/silent）才判 false；unknown 保守按有口播。 */
+export function sourceHasSpeech(audioKind: SourceFacts['audioKind']): boolean {
+  if (audioKind === 'bgm_only' || audioKind === 'silent') return false
+  return true
+}
+
+export interface WizardContractView {
+  hasSpeech: boolean
+  copy: 'none' | 'keep' | 'rewrite'
+  voice: VoiceLayer
+  copyPreview: boolean
+  copyVoice: boolean
+}
+
+/** 与 mcp-tools changeContract.ts 同一套推导（门禁逐项比对）。 */
+export function deriveWizardContract(input: {
+  changes: WizardChanges
+  source?: SourceFacts
+  voiceChoice?: VoiceChoice
+  copyChoice?: CopyChoice
+  copyEdited?: boolean
+  characterHasVoice?: boolean
+}): WizardContractView {
+  const source = input.source ?? DEFAULT_SOURCE_FACTS
+  const c = input.changes
+  const hasSpeech = sourceHasSpeech(source.audioKind)
+  const voiceChoice: VoiceChoice = input.voiceChoice ?? 'keep'
+  const copyChoice: CopyChoice = input.copyChoice ?? 'keep'
+
+  let copy: WizardContractView['copy']
+  if (!hasSpeech) copy = 'none'
+  else if (c.product) copy = 'rewrite'
+  else if (input.copyEdited === true || copyChoice === 'rewrite' || copyChoice === 'full') copy = 'rewrite'
+  else copy = 'keep'
+
+  let voice: VoiceLayer
+  if (!hasSpeech) voice = 'keep_original'
+  else if (copy === 'rewrite') {
+    voice = voiceChoice === 'asset' && input.characterHasVoice === true ? 'character_voice' : 'tts'
+  } else if (voiceChoice === 'asset') {
+    voice = input.characterHasVoice === true ? 'character_voice' : 'tts'
+  } else if (voiceChoice === 'ai') {
+    voice = 'tts'
+  } else {
+    voice = 'keep_original'
+  }
+
+  return { hasSpeech, copy, voice, copyPreview: hasSpeech, copyVoice: hasSpeech }
+}
+
+/** 界面当前应显示为选中的声音档（非法档自动收敛，与 mcp 侧 resolveVoiceChoice 一致）。 */
+export function resolveVoiceChoice(input: {
+  changes: WizardChanges
+  source?: SourceFacts
+  voiceChoice?: VoiceChoice
+  copyChoice?: CopyChoice
+  copyEdited?: boolean
+  characterHasVoice?: boolean
+}): VoiceChoice {
+  const v = deriveWizardContract(input)
+  if (!v.hasSpeech) return 'keep'
+  if (v.voice === 'keep_original') return 'keep'
+  if (v.voice === 'character_voice') return 'asset'
+  return 'ai'
+}
+
 /** 实时态：可以出现在步序里（用于显示进度），但**不可回看**、不作为导航落点。 */
 export const TRANSIENT_SCREENS: readonly FlowScreen[] = ['analyzing', 'generating']
 
@@ -56,8 +157,10 @@ export function hasAnyChange(c: WizardChanges): boolean {
 /**
  * 换产品 = 文案必变（原片台词说的是原产品的卖点）⇒ 原片原声念不了新文案。
  * 所以「换产品」必须经过「选声音」这一屏，哪怕用户没勾「换文案」。
+ * ⚠️ 仅当原片有口播（有文案层）时才成立；无口播原片没有台词可换。
  */
-export function copyMustChange(c: WizardChanges, copyEdited = false): boolean {
+export function copyMustChange(c: WizardChanges, copyEdited = false, source?: SourceFacts): boolean {
+  if (!sourceHasSpeech((source ?? DEFAULT_SOURCE_FACTS).audioKind)) return false
   return c.product || copyEdited
 }
 
@@ -65,12 +168,10 @@ export function copyMustChange(c: WizardChanges, copyEdited = false): boolean {
  * 是否出现「文案确认」屏。
  *
  * ⭐2026-12-14：**只要出声音屏，就必须先出文案确认屏**。
- * 理由：替换音色的前提是"念哪段文字"已定稿 —— 先让用户确认文案，再决定谁念。
- * 所以这里与 `needsCopyVoice` 同口径（无条件）。
- * ⛔ 不许只改一个不改另一个：那会让「先文案后声音」的顺序契约失效。
+ * ⭐2026-12-15 O498：原片无口播（bgm_only/silent）→ 两屏都不出现（没有文案可确认）。
  */
-export function needsCopyPreview(c: WizardChanges): boolean {
-  return needsCopyVoice(c)
+export function needsCopyPreview(c: WizardChanges, source?: SourceFacts): boolean {
+  return needsCopyVoice(c, source)
 }
 
 /**
@@ -79,23 +180,13 @@ export function needsCopyPreview(c: WizardChanges): boolean {
  * ⭐⭐⭐2026-12-14 用户最终拍板（原话）：
  * > 「我觉得不管换什么都得有声音，它就是必须得有的，这是一个用户自由选择的选项。」
  *
- * ⇒ **无条件出现。没有例外。**
- *
- * ## 为什么连「什么都不改」也要出
- * 「只换声音、画面完全不动」是真实且常见的需求：
- * 用户觉得原片画面好，只想换个人声念一遍。
- * 把这一屏绑在"有没有改造项"上，这种需求就永远做不到。
- *
- * ## 成本
- * 默认已选「保留原片原声」，不想换的用户直接点下一步，**零额外操作**。
- *
- * ⛔ 别再收紧回 `hasAnyChange(c)` 或 `c.copy || c.product` ——
- *    那正是用户 1214 连续两次抱怨的形态。
- * 门禁 `verify-replication-wizard-flow.mjs` 断言已同步为「16 种组合全部有声音屏」。
+ * ⭐O498：这条仍然成立——**有口播的原片**，16 种组合全部有声音屏；
+ * 但原片若是纯 BGM / 静音（media_profile 已确认无口播），没有口播可换，
+ * 两屏隐藏、声音固定保留原片音轨（BGM），否则会出现 1215 实测的
+ * 「文案框空 → 下一步永远灰」死锁 + 「只换人物却被用了人物自带声音」。
  */
-export function needsCopyVoice(_c: WizardChanges): boolean {
-  /* 无条件 true。参数保留是为了调用点签名稳定（将来若真要做开关，改这一行即可）。 */
-  return true
+export function needsCopyVoice(_c: WizardChanges, source?: SourceFacts): boolean {
+  return sourceHasSpeech((source ?? DEFAULT_SOURCE_FACTS).audioKind)
 }
 
 /**
@@ -104,14 +195,14 @@ export function needsCopyVoice(_c: WizardChanges): boolean {
  * ⚠️ **顺序是契约**：`copyPreview` 必须在 `copyVoice` 之前
  * （先确认文案，再决定谁念）。改动这里会让用户的截图重新出现，门禁会拦。
  */
-export function buildWizardOrder(c: WizardChanges): FlowScreen[] {
+export function buildWizardOrder(c: WizardChanges, source?: SourceFacts): FlowScreen[] {
   const order: FlowScreen[] = ['upload', 'analyzing', 'analyzeResult', 'select']
   if (c.product) order.push('product')
   if (c.character) order.push('character')
   if (c.scene) order.push('scene')
   /* ⭐先确认文案（O175 v12 用户要求），再选声音（1214 O465 用户纠正顺序）。 */
-  if (needsCopyPreview(c)) order.push('copyPreview')
-  if (needsCopyVoice(c)) order.push('copyVoice')
+  if (needsCopyPreview(c, source)) order.push('copyPreview')
+  if (needsCopyVoice(c, source)) order.push('copyVoice')
   order.push('specs', 'generating', 'result', 'cover')
   return order
 }
@@ -127,8 +218,11 @@ export function buildWizardOrder(c: WizardChanges): FlowScreen[] {
 export function nextNavigable(order: readonly FlowScreen[], cur: FlowScreen): FlowScreen {
   const i = order.indexOf(cur)
   if (i < 0) {
-    /* cur 不在步序里（例如用户在回看态点了别处）→ 落到第一个非瞬时屏之后的安全位置。 */
-    return order.find(s => s === 'copyPreview') ?? order[order.length - 1] ?? 'specs'
+    /* cur 不在步序里（例如用户在回看态点了别处 / 无口播原片不在文案屏）→
+     * 落到第一个可前进的稳定屏（copyPreview 存在就它，否则 specs）。 */
+    if (order.includes('copyPreview')) return 'copyPreview'
+    if (order.includes('specs')) return 'specs'
+    return order[order.length - 1] ?? 'specs'
   }
   for (const s of order.slice(i + 1)) {
     if (TRANSIENT_SCREENS.includes(s)) continue
@@ -141,8 +235,8 @@ export function nextNavigable(order: readonly FlowScreen[], cur: FlowScreen): Fl
  * 从步序起点（`select`）一路走下去，能到达的屏（不含瞬时态）。
  * 门禁用它断言「步序里的每一屏都真的能走到」。
  */
-export function reachableFromSelect(c: WizardChanges): FlowScreen[] {
-  const order = buildWizardOrder(c)
+export function reachableFromSelect(c: WizardChanges, source?: SourceFacts): FlowScreen[] {
+  const order = buildWizardOrder(c, source)
   const seen: FlowScreen[] = []
   let cur: FlowScreen = 'select'
   for (let guard = 0; guard < 32; guard++) {
