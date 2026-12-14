@@ -1062,6 +1062,8 @@ export function CharacterClonePanel() {
       }
       setPhase('done')
       setNotice('人物已保存，做视频时可以整套复用（形象 + 声音）。')
+      /* ⭐O497：通知右侧向导等其它面板刷新人物清单（它们原先只在进屏时拉一次） */
+      window.dispatchEvent(new CustomEvent('hl:characters-changed'))
       if (data.truncated === true) {
         setTruncatedNote(
           `原视频超过 15 秒，已自动截取前 15 秒${typeof data.duration_seconds === 'number' ? `（${data.duration_seconds} 秒）` : ''}。`,
@@ -1100,6 +1102,7 @@ export function CharacterClonePanel() {
       const response = await fetch(`/hl/characters/${encodeURIComponent(reference)}`, { method: 'DELETE' })
       if (!response.ok) { setNotice(await errorText(response)); return }
       await load()
+      window.dispatchEvent(new CustomEvent('hl:characters-changed'))
     } catch { setNotice('网络异常，请稍后重试。') }
   }
 
@@ -1143,6 +1146,7 @@ export function CharacterClonePanel() {
       await load()
       setPhase('idle')
       setNotice('形象已创建（照片 + 录音）。')
+      window.dispatchEvent(new CustomEvent('hl:characters-changed'))
     } catch {
       setPhase('idle')
       setNotice('创建失败，请稍后重试。')

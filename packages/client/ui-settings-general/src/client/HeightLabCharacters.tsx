@@ -121,7 +121,7 @@ export function HeightLabCharacters() {
 
   const refresh = (): void => {
     fetch('/hl/characters')
-      .then((r) => r.json())
+      .then(r => r.json())
       .then((data) => {
         if (data?.ok) {
           setItems(Array.isArray(data.items) ? data.items : [])
@@ -161,6 +161,7 @@ export function HeightLabCharacters() {
         setUploadError(data?.message ?? '人物创建失败，请稍后重试')
         return
       }
+      window.dispatchEvent(new CustomEvent('hl:characters-changed'))
       refresh()
     } catch {
       setUploadError('人物创建失败，请稍后重试')
@@ -266,7 +267,7 @@ export function HeightLabCharacters() {
               placeholder="人物名字（例如：王相宜）"
               maxLength={30}
               style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: '1px solid rgba(127,127,127,0.35)', background: 'transparent', color: 'inherit', fontSize: 13 }}
-              onChange={(e) => setCreateName(e.target.value)}
+              onChange={e => setCreateName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') confirmName() }}
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -290,7 +291,7 @@ export function HeightLabCharacters() {
       {items.length === 0 && error === null && (
         <div style={hintStyle}>还没有人物资产，上传第一段人物视频后即可在输入框的「人物资产」中选择。</div>
       )}
-      {items.map((item) => (
+      {items.map(item => (
         <div key={item.character_reference} style={rowStyle}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
             <CharacterThumb item={item} />

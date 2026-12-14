@@ -1148,6 +1148,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [characterAction, setCharacterAction] = useState('')
   const [voiceAsset, setVoiceAsset] = useState<VoicePick | null>(null)
   const [characterList, setCharacterList] = useState<CharacterPick[]>([])
+  /* ⭐O497：人物资产变更版本号（形象定制里新建人物后立即刷新，不再缓存旧清单） */
+  const [charactersVersion, setCharactersVersion] = useState(0)
   const [voiceList, setVoiceList] = useState<VoicePick[]>([])
   /* ⭐O323：区分「正在读资产」与「真的一个都没有」——
    * 不加这两个标记的话，进屏瞬间会闪一句「还没有可用的人物资产」，
@@ -2243,9 +2245,17 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     ? `第 ${String(navIdx + 1)} 步 · 共 ${String(totalSteps)} 步${isLookingBack ? ' · 回看中' : ''}`
     : ''
 
-  /* ── O227：进入 asset 档时按需加载资产清单（只加载一次，且只收形状正确的） ── */
+  /* ── ⭐O497：人物资产变更（形象定制新建/删除）→ 立即刷新本向导清单 ── */
   useEffect(() => {
-    if (figure !== 'asset' || characterList.length > 0) return
+    const onChanged = (): void => { setCharactersVersion(v => v + 1) }
+    window.addEventListener('hl:characters-changed', onChanged)
+    return () => window.removeEventListener('hl:characters-changed', onChanged)
+  }, [])
+
+  /* ── O227：进入 asset 档时加载资产清单（每次进入都读最新，不再缓存旧清单） ── */
+  useEffect(() => {
+    if (figure !== 'asset') return
+    let cancelled = false
     void (async () => {
       try {
         const res = await fetch('/hl/characters')
@@ -2266,11 +2276,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           if (frames.length === 0 && videoUrl === '') continue
           rows.push({ ref, name: String(it.name ?? '') || '未命名人物', videoUrl, audioUrl, frameUrls: frames.slice(0, 3), turnaroundUrl })
         }
-        setCharacterList(rows)
+        if (!cancelled) setCharacterList(rows)
       } catch { /* 静默：清单拿不到不影响「AI 生成人物 / 不要人物」这两档 */ }
-      finally { setCharacterLoaded(true) }
+      finally { if (!cancelled) setCharacterLoaded(true) }
     })()
-  }, [figure, characterList.length])
+    return () => { cancelled = true }
+  }, [figure, charactersVersion])
 
   useEffect(() => {
     if (voice !== 'asset' || voiceList.length > 0) return

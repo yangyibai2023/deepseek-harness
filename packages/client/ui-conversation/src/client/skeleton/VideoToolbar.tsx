@@ -524,6 +524,7 @@ export function VideoToolbar() {
       if (!res.ok || typeof ref !== 'string') return
       setCharacters(await listCharacters())
       updatePreference({ characterReference: ref })
+      window.dispatchEvent(new CustomEvent('hl:characters-changed'))
     } finally {
       setBusyCharacter(false)
       setCharacterPendingName('')

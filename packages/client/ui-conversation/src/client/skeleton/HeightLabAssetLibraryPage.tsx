@@ -753,6 +753,7 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
       setCharName('')
       setPicked(null)
       setNotice('人物已保存（形象与声音都已从这段视频里取到）。')
+      window.dispatchEvent(new CustomEvent('hl:characters-changed'))
       await load()
     } catch {
       setNotice('网络异常，请稍后重试。')
@@ -766,6 +767,7 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
     try {
       const response = await fetch(`/hl/characters/${encodeURIComponent(reference)}`, { method: 'DELETE' })
       if (!response.ok) { setNotice(await errorText(response)); return }
+      window.dispatchEvent(new CustomEvent('hl:characters-changed'))
       await load()
     } finally {
       setBusy(false)

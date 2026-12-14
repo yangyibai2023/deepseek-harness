@@ -211,6 +211,8 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
   /* O227：asset 档下的具体人物资产 */
   const [characterAsset, setCharacterAsset] = useState<CharacterPick | null>(null)
   const [characterList, setCharacterList] = useState<CharacterPick[]>([])
+  /* ⭐O497：人物资产变更版本号（形象定制里新建人物后立即刷新，不再缓存旧清单） */
+  const [charactersVersion, setCharactersVersion] = useState(0)
   const [copyDraft, setCopyDraft] = useState('')
   const [storyboardNote, setStoryboardNote] = useState('')
   const [deliverable, setDeliverable] = useState<string | null>(null)
@@ -558,9 +560,17 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
     window.setTimeout(() => setBusy(false), 60_000)
   }
 
-  /* ── O227：进入 asset 档时按需加载人物资产（只加载一次） ── */
+  /* ── ⭐O497：人物资产变更（形象定制新建/删除）→ 立即刷新本向导清单 ── */
   useEffect(() => {
-    if (cast !== 'asset' || characterList.length > 0) return
+    const onChanged = (): void => { setCharactersVersion(v => v + 1) }
+    window.addEventListener('hl:characters-changed', onChanged)
+    return () => window.removeEventListener('hl:characters-changed', onChanged)
+  }, [])
+
+  /* ── O227：进入 asset 档时加载人物资产（每次进入都读最新，不再缓存旧清单） ── */
+  useEffect(() => {
+    if (cast !== 'asset') return
+    let cancelled = false
     void (async () => {
       try {
         const res = await fetch('/hl/characters')
@@ -578,10 +588,11 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
           if (frames.length === 0 && videoUrl === '') continue
           rows.push({ ref, name: String(it.name ?? '') || '未命名人物', videoUrl, audioUrl, frameUrls: frames.slice(0, 3) })
         }
-        setCharacterList(rows)
+        if (!cancelled) setCharacterList(rows)
       } catch { /* 静默 */ }
     })()
-  }, [cast, characterList.length])
+    return () => { cancelled = true }
+  }, [cast, charactersVersion])
 
   /* ══ 派发②：开始生成（含用户改过的口播文案）══ */
   const dispatchGenerate = async (): Promise<void> => {

@@ -366,8 +366,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [assetList, setAssetList] = useState<VoiceAssetRow[]>([])
   /* ⭐O176e：选中的人物资产（可空 = 用户自己传图，保持旧路径）。 */
   const [characterAsset, setCharacterAsset] = useState<CharacterAssetRow | null>(null)
-  /** 人物资产清单（进「换人物」屏时按需加载一次）。 */
+  /** 人物资产清单（进「换人物」屏时按需加载）。 */
   const [characterList, setCharacterList] = useState<CharacterAssetRow[]>([])
+  /* ⭐O497（1215 用户实测：形象定制里新建人物成功，回到本向导「换上你的人物」看不到，
+   * 只有旧的小杨总/小月——同一个会话里重做一次仍然看不到）：
+   * 旧实现只在「清单为空」时拉一次，之后缓存到组件生命周期结束；用户在新标签页建完
+   * 人物回来，向导不重新拉取 ⇒ 新人物永远不出现。
+   * 修：每次进入该屏都重新拉，且监听「人物资产已变更」事件即时刷新。 */
+  const [charactersVersion, setCharactersVersion] = useState(0)
   const [ratio, setRatio] = useState<'9:16' | '16:9' | '1:1'>('9:16')
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
@@ -1920,25 +1926,38 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * 只收 `status === 'ready'` 的：克隆中的声音拿去合成必然失败，
    * 列出来只会让用户选到一个「选了报错」的项。 */
   useEffect(() => {
-    if (voiceMode !== 'asset' || assetList.length > 0) return
+    if (voiceMode !== 'asset') return
+    let cancelled = false
     void (async () => {
       try {
         /* ⭐O402：合并独立克隆音色（/hl/voices）+ 人物资产原声（/hl/characters） */
         const combined = await fetchCombinedVoices()
-        setAssetList(combined.map(v => ({
-          id: v.ref, name: v.name,
-          ...(v.audioUrl !== undefined ? { audioUrl: v.audioUrl } : {}),
-          isCharacterVoice: v.isCharacterVoice,
-        })))
+        if (!cancelled) {
+          setAssetList(combined.map(v => ({
+            id: v.ref, name: v.name,
+            ...(v.audioUrl !== undefined ? { audioUrl: v.audioUrl } : {}),
+            isCharacterVoice: v.isCharacterVoice,
+          })))
+        }
       } catch { /* 静默 */ }
     })()
-  }, [voiceMode, assetList.length])
+    return () => { cancelled = true }
+    /* ⭐O497：同「换人物」屏——新建成的人物原声也要立刻出现在声音清单里 */
+  }, [voiceMode, charactersVersion])
 
   /* ⭐O176e：进「换人物」屏时加载一次人物资产清单（按需，不在挂载时浪费请求）。
    * 只取形状正确的条目——`frame_urls` 与 `video_url` 都缺的条目对生成没用，
    * 列出来只会让用户选到一个「选了等于没选」的项。 */
+  /* ⭐O497：人物资产变更事件（形象定制 / 资产页 / 工具栏 创建或删除人物后广播）。 */
   useEffect(() => {
-    if (screen !== 'character' || characterList.length > 0) return
+    const onChanged = (): void => { setCharactersVersion(v => v + 1) }
+    window.addEventListener('hl:characters-changed', onChanged)
+    return () => window.removeEventListener('hl:characters-changed', onChanged)
+  }, [])
+
+  useEffect(() => {
+    if (screen !== 'character') return
+    let cancelled = false
     void (async () => {
       try {
         const res = await fetch('/hl/characters')
@@ -1959,10 +1978,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             videoUrl,
           })
         }
-        setCharacterList(rows)
+        if (!cancelled) setCharacterList(rows)
       } catch { /* 静默：清单拿不到不影响「自己传图」这条主路径 */ }
     })()
-  }, [screen, characterList.length])
+    return () => { cancelled = true }
+  }, [screen, charactersVersion])
 
   /* —— 文件选择与上传 —— */
   const pickVideo = async (file: File): Promise<void> => {
