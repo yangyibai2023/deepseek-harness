@@ -144,11 +144,18 @@ function singleLineStyle(): React.CSSProperties {
   return { ...textFieldStyle(), minHeight: 'auto', padding: '7px 10px' }
 }
 
-/** 统一把接口失败折成一句人话（绝不回显上游原文）。 */
+/** 统一把接口失败折成一句人话（绝不回显上游原文）。
+ * ⭐O496（1215 实测：形象定制上传失败，界面只显示 `CHARACTER_CREATE_FAILED`）：
+ * 桥接层失败体是 `{ error: 'CODE_LIKE_THIS', message: '中文原因' }`。
+ * 旧实现先取 `error` → 把错误码原样印给用户，真正的原因（如「视频超过 50MB 限制」）被吞。
+ * ⇒ **人话 message 优先**；error 只在不像全大写错误码时兜底。 */
 async function errorText(response: Response): Promise<string> {
   const data = (await response.json().catch(() => ({}))) as { error?: string; message?: string }
-  const message = data.error ?? data.message
-  return typeof message === 'string' && message !== '' ? message : '操作失败，请稍后重试。'
+  const msg = typeof data.message === 'string' ? data.message.trim() : ''
+  if (msg !== '') return msg
+  const err = typeof data.error === 'string' ? data.error.trim() : ''
+  if (err !== '' && !/^[A-Z0-9_]+$/.test(err)) return err
+  return '操作失败，请稍后重试。'
 }
 
 /**
@@ -1233,8 +1240,8 @@ export function CharacterClonePanel() {
           {mode === 'video' ? (
             <>
               <p style={hintStyle}>
-              上传一段正脸看镜头、自然说话的短视频（2~15 秒）。形象与声音会一起取到；
-              超过 15 秒会自动截取前 15 秒。
+                上传一段正脸看镜头、自然说话的短视频（2~15 秒）。形象与声音会一起取到；
+                超过 15 秒会自动截取前 15 秒。
               </p>
               <input
                 ref={fileRef}
@@ -1262,8 +1269,8 @@ export function CharacterClonePanel() {
           ) : (
             <>
               <p style={hintStyle}>
-              一张正面照 + 一段录音（10 秒以上）。有脸有声音才算一个完整形象；
-              录音可直接录，也可选音频文件。
+                一张正面照 + 一段录音（10 秒以上）。有脸有声音才算一个完整形象；
+                录音可直接录，也可选音频文件。
               </p>
               {/* ① 照片 */}
               <input
@@ -1306,7 +1313,7 @@ export function CharacterClonePanel() {
               <div style={rowStyle}>
                 {recState === 'recording' ? (
                   <Button variant="primary" size="md" onClick={stopRecording}>
-                  停止录音（{recSeconds}s）
+                    停止录音（{recSeconds}s）
                   </Button>
                 ) : (
                   <Button variant="ghost" size="md" disabled={busy} onClick={() => void startRecording()}>
@@ -1314,7 +1321,7 @@ export function CharacterClonePanel() {
                   </Button>
                 )}
                 <Button variant="ghost" size="md" disabled={busy} onClick={() => audioInputRef.current?.click()}>
-                选择音频文件
+                  选择音频文件
                 </Button>
                 {audioFile !== null && <span style={hintStyle}>{audioFile.name}</span>}
               </div>

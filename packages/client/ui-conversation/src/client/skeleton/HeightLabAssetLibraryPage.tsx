@@ -146,11 +146,18 @@ const textInputStyle: CSSProperties = {
 
 const hintText: CSSProperties = { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', margin: 0 }
 
-/** 统一把接口失败折成一句人话（绝不回显上游原文）。 */
+/** 统一把接口失败折成一句人话（绝不回显上游原文）。
+ * ⭐O496（1215 实测：形象定制上传失败，界面只显示 `CHARACTER_CREATE_FAILED`）：
+ * 桥接层失败体是 `{ error: 'CODE_LIKE_THIS', message: '中文原因' }`。
+ * 旧实现先取 `error` → 把错误码原样印给用户，真正的原因（如「视频超过 50MB 限制」）被吞。
+ * ⇒ **人话 message 优先**；error 只在不像全大写错误码时兜底。 */
 async function errorText(response: Response): Promise<string> {
   const data = (await response.json().catch(() => ({}))) as { error?: string; message?: string }
-  const message = data.error ?? data.message
-  return typeof message === 'string' && message !== '' ? message : '操作失败，请稍后重试。'
+  const msg = typeof data.message === 'string' ? data.message.trim() : ''
+  if (msg !== '') return msg
+  const err = typeof data.error === 'string' ? data.error.trim() : ''
+  if (err !== '' && !/^[A-Z0-9_]+$/.test(err)) return err
+  return '操作失败，请稍后重试。'
 }
 
 /** 读文件为 base64（去掉 data URL 前缀）。 */
