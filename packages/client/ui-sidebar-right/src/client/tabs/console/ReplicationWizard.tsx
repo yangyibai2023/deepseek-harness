@@ -1081,16 +1081,27 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '    - 样式：**必须先从原片帧采样**字幕样式（位置比例/字号比例/颜色/描边/加粗/底框），',
           '      映射为 assemble 的 subtitle_style（outline=描边px÷字号px）；样式拿不准就截原片字幕帧对照；',
           '    - ⛔ 原片无硬字幕或用户字幕设置=关闭 → 保持干净交付，不得画蛇添足。',
-          /* ⭐⭐⭐O309 SUB-M3（2026-12-07 用户批准「多采样择优+质量阈值重跑」）：
-           * 单次生成是分布不是定值——发音/动效/小字的渲染质量每次都会漂。
-           * compare 打分器已存在（heightlab_video_compare，videoReaTools.ts，rea-video compare 封装），
-           * 但派发从未指示调用。接线：每段 N=2 候选 → 逐候选 compare 打分 → 交最高分；阈值兜底重跑。 */
-          '  · ⭐⭐⭐**多候选择优（每段必须执行）**：每段生成 **2 个候选**（同参数连续两次提交、各自下载），',
-          '    候选 A 不带 variant、**候选 B 传 `variant: 2`**（幂等去重按候选序号区分，',
-          '    否则同参数第二次提交会命中防重复扣费缓存——真机实锤）；',
-          '    对每个候选调 `heightlab_video_compare`（original_path=原片，remake_path=候选）拿逐帧对齐分',
-          '    （0-100/镜头），**交付分数最高者**；若最高分 < 80 → 允许补跑一次（每段总提交上限 3 次）；',
-          '    compare 纯本地算力零积分，两个候选各计费一次（该成本向导/用户已知）。',
+          /* ⭐⭐⭐O471（2026-12-14 用户令：把「多候选择优」整条删除）：
+           * 用户原话：「应该在生成之前就要定好，然后才能生成，而不是生成之后再去重新生成修改。
+           *   如果生成前所有东西都定好了，生成之后还是有问题，重新生成是允许的，
+           *   但这只能作为兜底方案。」
+           *
+           * ## 为什么删（1214 实测代价）
+           * 那条规则要求「每段 2 个候选 + 允许补跑 1 次」，实测一次 18.8 秒的片
+           * 提交了 **19 次**（真正成功提交 11 次），是必需量的 2.75 倍。
+           * 更关键的是它把「重跑」从**兜底**变成了**常规流程**——
+           * 那就等于承认"生成前没定死，靠多试几次赌出来"，方向完全反了。
+           *
+           * ## 现在的原则
+           * · 每段**先一次做对**（所有设置都在生成前定死：文案/时间轴/动作/字幕策略/产品特征处置）
+           * · `heightlab_video_compare` 仍然调，但**只用于验收**，不再是"挑一个"的裁判
+           * · 只有验收不通过才重跑**那一段**（兜底），且重跑必须说明具体哪项不过
+           * ⛔ 不许再引入"多候选""每段 N 次"这类规则。 */
+          '  · ⭐⭐⭐**一次做对，重跑只作兜底**：每段只提交 1 次。',
+          '    · 生成前必须已定死：文案定稿 / 逐句时间轴 / 动作 / 字幕策略 / 产品特征处置——缺一项不许生成；',
+          '    · 生成后调 `heightlab_video_compare` 是**验收打分**（不是挑最好的一个）；',
+          '    · ⛔ 只有验收不通过（对齐分 < 80 或有明确缺陷）才重跑**该段**，并在回报里写清哪一项不过；',
+          '    · ⛔ 禁止"为了保险多生成几个挑一个"——那是拿额度赌，不是做流程。',
           '  · ⭐⭐交付自检（逐段，缺一不可）：① **先调 `heightlab_video_compare` 出分**（不许只靠人工帧检），',
           '    再按 manifest `effects[]` 逐项核对——每项在其时间窗内抽帧验证**在位 + 位置/大小/样式与锚一致**，',
           '    缺失或漂移 → 只重跑该段；',
@@ -1427,7 +1438,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
          * 保留对话里的可读输出（用户要看得到文案），但**权威来源是工具回传**。 */
         '- ⭐⭐**必须同时调 `workflow_stage` 回传草案**（这是右侧读取的唯一通道）：'
           + '`workflow_stage(action=update, template=视频复刻, stage=方案确认, status=done, copy_draft="<逐行文案原文>")`'
-          + '——不调这一步，右侧预览框永远是空的，用户点不了「确认，开始生成」',
+          + '——不调这一步，右侧预览框永远是空的，用户点不了「确认文案，下一步」',
         '- ⭐对话正文里也照常输出一份给人看：先一行 `[文案草案]`，逐行给文案，最后一行 `[/文案草案]`',
         '- 该文案将作为本次复刻的唯一口播稿；用户确认后会随生成任务下发',
       ].join('\n'), rewrite ? '复刻 · 重写文案' : '复刻 · 读取原片文案')
@@ -2465,7 +2476,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             : '不选 = 完全保持原片'}
         </div>
         <div className={css.wizActions}>
-          {ghostBtn('全不选，保持原片', () => { setChanges({ product: false, character: false, scene: false, copy: false }); goNext('specs') })}
+          {/* ⭐2026-12-14 用户令「不管换什么都得有声音」：这个按钮原来直接跳 specs，
+              会绕开「文案确认 → 选声音」两屏（等于给了一条后门）。
+              现在改成**沿步序走**（goNext(firstSubAfterSelect())），保证任何路径都经过声音屏。 */}
+          {ghostBtn('全不选，保持原片', () => {
+            const next = { product: false, character: false, scene: false, copy: false }
+            setChanges(next)
+            /* 步序依赖 changes，setState 是异步的 → 用 next 现算一次下一屏，
+             * ⛔ 不能等重渲染后再读 changes（会拿到旧值）。 */
+            goNext(nextNavigable(buildWizardOrder(next) as Screen[], 'select') as Screen)
+          })}
           {primaryBtn('下一步', false, () => goNext(firstSubAfterSelect()))}
         </div>
       </>,
@@ -2712,7 +2732,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       <>
         <div className={css.wizTitle}>先看文案，确认再生成</div>
         <div className={css.wizSub}>
-          下面是这次要用的口播文案草案。满意就点「确认，开始生成」；要改直接在框里改。
+          下面是这次要用的口播文案草案。确认没问题就点「下一步」；要改直接在框里改（生成在最后一步）。
         </div>
         <label className={css.field}>
           <span>口播文案（可编辑）</span>
@@ -2750,8 +2770,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           : null}
         <div className={css.wizActions}>
           {ghostBtn('让 AI 重写一版', () => { void requestCopyDraft(true) })}
+          {/* ⭐O476（1214 用户指出）：这一屏只是**确认文案**，真正的生成在最后一步（第 11 步）。
+             旧文案「确认，开始生成」会让用户以为点了就出片，实际后面还有 5 步 —— 误导。 */}
           {primaryBtn(
-            '确认，开始生成',
+            '确认文案，下一步',
             copyDraft.trim() === '' || copyDraftLoading,
             () => {
               /* ⭐O465：文案变了（换产品 / 重写 / 手改）⇒ 原声念不了新文案，

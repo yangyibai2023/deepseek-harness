@@ -62,20 +62,40 @@ export function copyMustChange(c: WizardChanges, copyEdited = false): boolean {
 }
 
 /**
- * 是否出现「文案确认」屏。任何改造项都会让成片与原片不同，文案至少要看一眼。
+ * 是否出现「文案确认」屏。
+ *
+ * ⭐2026-12-14：**只要出声音屏，就必须先出文案确认屏**。
+ * 理由：替换音色的前提是"念哪段文字"已定稿 —— 先让用户确认文案，再决定谁念。
+ * 所以这里与 `needsCopyVoice` 同口径（无条件）。
+ * ⛔ 不许只改一个不改另一个：那会让「先文案后声音」的顺序契约失效。
  */
 export function needsCopyPreview(c: WizardChanges): boolean {
-  return hasAnyChange(c)
+  return needsCopyVoice(c)
 }
 
 /**
  * 是否出现「选声音」屏。
- * · 勾了「换文案」→ 文案必变 → 必须选声音；
- * · 勾了「换产品」→ 文案必变（见 `copyMustChange`）→ 必须选声音；
- * · 只换人物/场景 → 文案不变、原声仍可用 → 默认 keep 就够，不额外加屏。
+ *
+ * ⭐⭐⭐2026-12-14 用户最终拍板（原话）：
+ * > 「我觉得不管换什么都得有声音，它就是必须得有的，这是一个用户自由选择的选项。」
+ *
+ * ⇒ **无条件出现。没有例外。**
+ *
+ * ## 为什么连「什么都不改」也要出
+ * 「只换声音、画面完全不动」是真实且常见的需求：
+ * 用户觉得原片画面好，只想换个人声念一遍。
+ * 把这一屏绑在"有没有改造项"上，这种需求就永远做不到。
+ *
+ * ## 成本
+ * 默认已选「保留原片原声」，不想换的用户直接点下一步，**零额外操作**。
+ *
+ * ⛔ 别再收紧回 `hasAnyChange(c)` 或 `c.copy || c.product` ——
+ *    那正是用户 1214 连续两次抱怨的形态。
+ * 门禁 `verify-replication-wizard-flow.mjs` 断言已同步为「16 种组合全部有声音屏」。
  */
-export function needsCopyVoice(c: WizardChanges): boolean {
-  return c.copy || c.product
+export function needsCopyVoice(_c: WizardChanges): boolean {
+  /* 无条件 true。参数保留是为了调用点签名稳定（将来若真要做开关，改这一行即可）。 */
+  return true
 }
 
 /**
