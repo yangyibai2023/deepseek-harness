@@ -50,12 +50,28 @@ export type FlowScreen =
   | 'copyPreview' | 'copyVoice'
   | 'specs' | 'generating' | 'result' | 'cover' | 'analyzeFailed'
 
-/** 用户的四个改造勾选项。 */
+/**
+ * 「换人物」下的 4 种子模式（O501，1215 用户拍板）：
+ *   face_only 只换脸 / wardrobe_only 只换服装 / face_wardrobe 换脸+换服装 / full_person 换整个人
+ * 缺省 face_only（旧快照/旧调用保持 O498 只换脸行为）。
+ */
+export type CharacterMode = 'face_only' | 'wardrobe_only' | 'face_wardrobe' | 'full_person'
+export const CHARACTER_MODES: readonly CharacterMode[] = ['face_only', 'wardrobe_only', 'face_wardrobe', 'full_person']
+export const DEFAULT_CHARACTER_MODE: CharacterMode = 'face_only'
+
+export function normalizeCharacterMode(v: unknown): CharacterMode {
+  return v === 'wardrobe_only' || v === 'face_wardrobe' || v === 'full_person' || v === 'face_only'
+    ? v
+    : DEFAULT_CHARACTER_MODE
+}
+
+/** 用户的四个改造勾选项 + 「换人物」子模式。 */
 export interface WizardChanges {
   product: boolean
   character: boolean
   scene: boolean
   copy: boolean
+  characterMode?: CharacterMode
 }
 
 /** 原片事实（来自 media_profile.json；缺档案时用保守默认）。 */
@@ -92,6 +108,15 @@ export interface WizardContractView {
   voice: VoiceLayer
   copyPreview: boolean
   copyVoice: boolean
+  /** ⭐O501：人物/服装层（与 mcp changeContract 逐项一致） */
+  product: 'keep' | 'replace'
+  character: 'keep' | 'replace'
+  scene: 'keep' | 'replace'
+  wardrobe: 'keep' | 'replace'
+  characterMode: CharacterMode | 'none'
+  faceSwapOnly: boolean
+  wardrobeReplace: boolean
+  fullPersonReplace: boolean
 }
 
 /** 与 mcp-tools changeContract.ts 同一套推导（门禁逐项比对）。 */
@@ -108,6 +133,11 @@ export function deriveWizardContract(input: {
   const hasSpeech = sourceHasSpeech(source.audioKind)
   const voiceChoice: VoiceChoice = input.voiceChoice ?? 'keep'
   const copyChoice: CopyChoice = input.copyChoice ?? 'keep'
+
+  /* ⭐O501：人物/服装 4 模式（缺省 face_only，旧行为不变） */
+  const characterMode: CharacterMode | 'none' = c.character ? (c.characterMode ?? DEFAULT_CHARACTER_MODE) : 'none'
+  const faceReplace = characterMode === 'face_only' || characterMode === 'face_wardrobe' || characterMode === 'full_person'
+  const wardrobeReplace = characterMode === 'wardrobe_only' || characterMode === 'face_wardrobe' || characterMode === 'full_person'
 
   let copy: WizardContractView['copy']
   if (!hasSpeech) copy = 'none'
@@ -127,7 +157,26 @@ export function deriveWizardContract(input: {
     voice = 'keep_original'
   }
 
-  return { hasSpeech, copy, voice, copyPreview: hasSpeech, copyVoice: hasSpeech }
+  return {
+    hasSpeech, copy, voice, copyPreview: hasSpeech, copyVoice: hasSpeech,
+    product: c.product ? 'replace' : 'keep',
+    character: faceReplace ? 'replace' : 'keep',
+    scene: c.scene ? 'replace' : 'keep',
+    wardrobe: wardrobeReplace ? 'replace' : 'keep',
+    characterMode,
+    faceSwapOnly: characterMode === 'face_only' && !c.product && !c.scene,
+    wardrobeReplace,
+    fullPersonReplace: characterMode === 'full_person',
+  }
+}
+
+/** 与 mcp-tools requiredSwapFields 同口径（门禁逐项比对）。 */
+export function requiredSwapFields(v: WizardContractView): { product: boolean; character: boolean; wardrobe: boolean } {
+  return {
+    product: v.product === 'replace',
+    character: v.character === 'replace',
+    wardrobe: v.wardrobe === 'replace' && v.characterMode !== 'full_person',
+  }
 }
 
 /** 界面当前应显示为选中的声音档（非法档自动收敛，与 mcp 侧 resolveVoiceChoice 一致）。 */
