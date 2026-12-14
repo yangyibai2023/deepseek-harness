@@ -340,6 +340,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [sceneImgs, setSceneImgs] = useState<PickedFile[]>([])
   const [copyMode, setCopyMode] = useState<'keep' | 'rewrite' | 'keep_product' | 'full'>('keep')
   const [voiceMode, setVoiceMode] = useState<'keep' | 'ai' | 'asset'>('keep')
+  /* ⭐O464：物理动作调整的可见清单 + 否决开关（默认开）。
+   * 数据来自任务目录 physics_verdicts.json（宿主 /hl/physics-verdicts 读同一份）。 */
+  const [physicsRewriteRows, setPhysicsRewriteRows] = useState<Array<{ shotId: number; sentence: string; rewriteTo: string }>>([])
+  const [physicsAutoAdjust, setPhysicsAutoAdjust] = useState(true)
   const [voiceAsset, setVoiceAsset] = useState<VoiceAssetRow | null>(null)
   const [assetList, setAssetList] = useState<VoiceAssetRow[]>([])
   /* ⭐O176e：选中的人物资产（可空 = 用户自己传图，保持旧路径）。 */
@@ -767,6 +771,28 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   }, [hydrated, sessionId, stepDone, completedAt, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
     characterImgs, characterAsset, sceneImgs, copyMode, voiceMode, voiceAsset, ratio, resolution, copyDraft,
     deliverable, sourceVideo, posterSets, resultNote, failureNote, source, visited, prog, generating])
+
+  /* ⭐O464：读任务目录的 physics_verdicts.json，把「要改哪些动作」列给用户看。
+   * 读不到（还没判 / 没换产品）→ 清单为空，UI 整块不渲染（不占版面）。 */
+  useEffect(() => {
+    if (!hydrated) return
+    let alive = true
+    void fetch('/hl/physics-verdicts')
+      .then(r => r.json())
+      .then((d: { ok?: boolean; rows?: Array<{ shotId?: unknown; sentence?: unknown; rewriteTo?: unknown }> }) => {
+        if (!alive || d?.ok !== true || !Array.isArray(d.rows)) return
+        const rows = d.rows
+          .map(r => ({
+            shotId: typeof r.shotId === 'number' ? r.shotId : 0,
+            sentence: typeof r.sentence === 'string' ? r.sentence : '',
+            rewriteTo: typeof r.rewriteTo === 'string' ? r.rewriteTo : '',
+          }))
+          .filter(r => r.shotId > 0 && r.sentence !== '' && r.rewriteTo !== '')
+        setPhysicsRewriteRows(rows)
+      })
+      .catch(() => { /* 宿主不在线：不显示清单，不阻塞 */ })
+    return () => { alive = false }
+  }, [hydrated])
 
   /* ══ O175 v21：到达过的屏记入 visited（回退导航的历史）═══ */
   useEffect(() => {
@@ -1237,16 +1263,43 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '  ✅ **要复刻**：画面构图 / 景别 / 运镜 / 动作 / 节奏 / 台词 / **人物情绪**；',
       '  ❌ **不复制**：原片人物的**长相、发型、服装、身材、年龄**——有人物就要换成用户选定的人物；',
       '  ❌ **不复制**：原片人物是「谁」（男主/西装男/路人都不重要，统一是用户的人）。',
-      '  · 每段 prompt 的有人镜头统一写「画面中的人物严格以给定参考图为准（五官/发型/服装完全一致）」，',
-      '    ⛔ **不许写「戴黑框眼镜的亚洲男性」「穿深蓝色西装」这类原片人物外观**——',
+      '  · ⛔ **不许写「戴黑框眼镜的亚洲男性」「穿深蓝色西装」这类原片人物外观**——',
       '    写了 H3 就会照文字造出那个人（上一轮「人物错乱」就是这么来的，工具会硬拦）。',
-      '  · 每段 prompt 必须带**该镜头的情绪**（从 manifest 的 action/causality 读，例：',
-      '    「神情严肃」「语速放沉」「双手摊开做否认手势」）——情绪和动作一起写，缺情绪会「形似神不似」。',
+      '  · 每段 prompt 必须带**该镜头的情绪**（从 manifest 的 action/causality 读，例：「神情严肃」「语速放沉」）——',
+      '    情绪和动作一起写，缺情绪会「形似神不似」（实测情绪只覆盖 8/28 段）。',
+      '    ⭐这条现在由编译器从 manifest 的 `emotion` 字段自动搬进 prompt：你负责**把情绪观察结果写进 manifest**，',
+      '    ⛔ 不要在 product_swap 里编情绪（原片没有的情绪不许加）。',
+      '',
+      ...(physicsAutoAdjust
+        ? []
+        : [
+          '- ⛔⛔ **用户在方案确认里**关闭了**「按产品物理自动调整动作」**：',
+          '  本次按**原片动作**生成，不要替换任何动作。物理判定表里的 rewriteTo 一律不采纳。',
+          '  （代价：产品做不到的动作可能出现穿模/失真，这是用户明确选择的。）',
+          '',
+        ]),
       '- ⭐⭐**每段 prompt 必须包含该段台词的逐字原文**（复刻的灵魂，不许省略）：',
-      '  · 生成第 N 段前先调 `heightlab_seg_plan`（action=status）——它会按段号列出「第 N 段台词：「…」」；',
-      '  · 把这段台词**逐字**写进该段生成 prompt，格式如：`他对着镜头说：「<台词原文>」。口型必须与这句话完全对齐。`',
+      '  · 台词必须在拆解阶段逐字落进 `scene_manifest.json` 的 `subtitle` / `subtitle_timeline`；',
+      '  · 生成时由编译器从 manifest **逐字搬进 prompt** 的【字幕】【台词】两段——你不用再手写；',
       '  · ⛔ 不许改写、不许缩写、不许用「讲述相关话题」这类概括替代——那是内容错乱的直接原因；',
       '  · ⛔ 台词要是空的（清单里没有），先回看 scene_manifest 的 subtitle 或问用户，**绝不许自己编**。',
+      '',
+      '- ⭐⭐⭐**画面描述不许你手写——改用 product_swap（1214 用户拍板「用最治本的方式」）**：',
+      '  · 调 heightlab_video_generate 时**不要再传 prompt**，改传 `product_swap`：只描述产品本身长什么样；',
+      '    （例：「红色纵条纹果皮、乳白果肉、切面湿润、果核很小、近球形略扁」）',
+      '  · 为什么：景别/机位/运镜/节奏/字幕样式/动效位置由**代码从 scene_manifest 逐字搬运**，',
+      '    你手写一整段 prompt 会把机位和运镜一起改写 → 1:1 复刻被破坏（1214 实测：模型自认「第 3、5 段和原片不是一一对应的」）；',
+      '  · ⛔ product_swap 里**不许写**：动作、机位、运镜、字幕、台词、人物长相/发型/神情；',
+      '  · ⛔ product_swap 里**不许写**原片做不到的动作（如「徒手挤汁」「徒手撕皮」）——',
+      '    动作替换由物理判定表决定，工具会拒绝夹带原动作的描述。',
+      '',
+      '- ⭐⭐**「这段画面里有没有人 / 露不露脸」是两个不同维度，都以 seg_plan 的清单为准**：',
+      '  · `hasPerson`：有人 → 必须带人物参考；无人 → 照原片视觉；',
+      '  · `faceVisible`：**false 表示原片画面里只有手/躯干、没有人头**——',
+      '    这时编译器会自动禁止「五官/神情/对着镜头说/口型对齐」，你**不要**再往 product_swap 里写这些词；',
+      '    （1214 事故：一条全程只露手的片子，因为写了「五官/神情/对着镜头说」，末帧长出了正脸）',
+      '  · `faceVisible=true` 才需要「人物以给定参考图为准（五官/发型/服装一致）」，这句也由编译器写，你不用管。',
+      '',
       /* ⭐O176e：资产人物的传参硬令。模型最容易犯的错是把公网 URL 当成
        * 「本地路径」塞进 image_paths（工具会读文件失败后静默跳过 → 参考图全丢，
        * 成片里还是原片人物，而界面一切正常）。所以这里**逐参数点名**。 */
@@ -2707,6 +2760,24 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     )
   }
 
+  /* ⭐⭐⭐O464（1214 用户令「模型应该是能判断的」+「不用多一屏」）：
+   * **动作调整可见 + 可否决**。
+   *
+   * 事故：物理判定把 11 个镜头判为「做不到 → 改成用刀切」，模型只在聊天里说了一句，
+   * 右侧确认框里确认的只有文案和参数 → 用户批准的是「换产品 + 文案」，
+   * 实际执行的是「换产品 + 文案 + 11 条动作被我改掉」。
+   *
+   * 设计（不加屏、不加必点确认）：
+   *   · 在已有的「方案确认」屏底部加一块**默认折叠**的清单：「本次有 N 处动作按产品物理做了调整」；
+   *   · 展开看逐条对照（原片怎么做 → 改成什么）；
+   *   · 一个默认**开**的开关「按产品物理自动调整动作」。关掉 = 按原片动作硬做（可能物理不正确）。
+   * ⛔ 判定本身是模型/代码做的，不用用户逐条选——用户只需要**看得见 + 能否决**。
+   */
+  const rewriteRows = physicsRewriteRows
+  const rewriteSummary = rewriteRows.length > 0
+    ? `本次有 ${String(rewriteRows.length)} 处动作按产品物理做了调整`
+    : ''
+
   if (screen === 'specs') {
     return shell(
       <>
@@ -2716,6 +2787,35 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             正确做法是 duration=ceil(原片)=6s，留出余量。这段说明只是告知用户，
             真正的约束在派发铁律与工具里（code-hard，不靠文案）。 */}
         <div className={css.wizSub}>时长按原片自动向上取整（多留一点余量，保证台词完整不被压缩）；直接点「开始生成」即可。</div>
+        {rewriteSummary !== ''
+          ? (
+            <details style={{ marginTop: 4 }}>
+              <summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--dsw-alias-label-secondary, #8a9097)' }}>
+                {rewriteSummary} ›
+              </summary>
+              <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7, color: 'var(--dsw-alias-label-secondary, #8a9097)' }}>
+                {rewriteRows.map((r, i) => (
+                  <div key={i} style={{ marginBottom: 6 }}>
+                    · 镜 {r.shotId}：{r.sentence} → <b>{r.rewriteTo}</b>
+                  </div>
+                ))}
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                  <input
+                    type="checkbox"
+                    checked={physicsAutoAdjust}
+                    onChange={e => setPhysicsAutoAdjust(e.target.checked)}
+                  />
+                  按产品物理自动调整动作（建议保持开启）
+                </label>
+                {physicsAutoAdjust ? null : (
+                  <div style={{ marginTop: 6, color: '#8a6d3b' }}>
+                    ⚠️ 已关闭：将按原片动作生成。产品做不到的动作可能出现穿模/失真（例如硬果被捏出汁）。
+                  </div>
+                )}
+              </div>
+            </details>
+          )
+          : null}
         <div className={css.wizChoices}>
           {(['9:16', '16:9', '1:1'] as const).map(r => (
             <button key={r} type="button" className={`${css.wizChoice} ${ratio === r ? css.wizChoiceOn : ''}`} onClick={() => setRatio(r)}>
