@@ -1159,10 +1159,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     const modeBrief = characterMode === 'wardrobe_only'
       ? '只换服装（脸/发型/肤色/手部保持原片）'
       : characterMode === 'face_wardrobe'
-        ? '换脸+换服装（发型/肤色/手部保持原片）'
+        ? '换脸+换服装（动作/镜头保持原片）'
         : characterMode === 'full_person'
           ? '换整个人（脸/发型/肤色/手部/身材/服装配饰全部以人物参考为准）'
-          : '只换脸（发型/肤色/手部/服装配饰保持原片）'
+          : '只换脸（脸/发型换成参考人物，服装配饰/动作/镜头保持原片）'
     const characterSwapLine = changes.character
       ? (characterMode === 'wardrobe_only'
         ? '- ⭐本次只换服装：**不要传 character_swap**（不换脸）；服装走 wardrobe_swap（见下）。'
@@ -1175,7 +1175,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
               : (characterAsset.videoUrl !== null ? ' video_urls（人物参考视频）' : ' 人物关键帧 image_urls'))
             + '；⛔ 不要附加人物克隆视频（attach_pref_assets=false）；'
             + (characterMode === 'face_wardrobe'
-              ? '⛔ **换脸+换服装**：脸换成参考人物，服装配饰按 wardrobe_swap 换；发型、肤色、手部、动作、镜头、节奏保持原片。'
+              ? '⛔ **换脸+换服装**：脸（含发型）换成参考人物，服装配饰按 wardrobe_swap 换；动作、镜头、节奏保持原片。'
               : characterMode === 'full_person'
                 ? '⛔ **换整个人**：脸、发型、肤色、手部、身材、服装配饰全部以人物参考为准；动作、镜头、节奏保持原片。'
                 : '⛔ **换人物只换脸**：服装、配饰、动作、镜头、节奏全部保持原片，⛔ 不换装。')
@@ -1183,7 +1183,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             + '⛔ 不能用原片分段的末帧 `segs/seg_01-lastframe.png`（上面是原片那张脸，会把原脸带回来）。'
           : `- ⭐换人物（${modeBrief}）：每段生成**必须传 character_swap**（只写人物本身，例：「必须把视频里的人物换成参考图中的人物：脸必须换成参考图里的人，不是保持原人物${characterMode === 'full_person' ? '；发型/肤色/手部/服装也以参考图为准' : ''}」）；`
             + (characterMode === 'face_wardrobe'
-              ? '⛔ 换脸+换服装：服装配饰按 wardrobe_swap 换；发型、肤色、手部、动作、镜头、节奏保持原片；'
+              ? '⛔ 换脸+换服装：服装配饰按 wardrobe_swap 换；动作、镜头、节奏保持原片；'
               : characterMode === 'full_person'
                 ? '⛔ 换整个人：脸、发型、肤色、手部、身材、服装配饰全部以人物参考为准；动作、镜头、节奏保持原片；'
                 : '⛔ 换人物只换脸：服装、配饰、动作、镜头、节奏全部保持原片，⛔ 不换装；')
@@ -2312,9 +2312,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
 
   /* ⭐O501：换人物 4 模式（勾选卡片 + 派发文案共用同一份定义，⛔ 不在两处各写一遍）。 */
   const CHARACTER_MODE_OPTIONS: ReadonlyArray<{ mode: CharacterMode; title: string; desc: string }> = [
-    { mode: 'face_only', title: '只换脸', desc: '脸换成参考人物；发型、肤色、手部、服装配饰保持原片' },
+    { mode: 'face_only', title: '只换脸', desc: '脸（五官、脸型、发型）换成参考人物；服装配饰、动作、镜头保持原片' },
     { mode: 'wardrobe_only', title: '只换服装', desc: '只把衣服/配饰换成新服装；脸、发型、肤色、手部保持原片' },
-    { mode: 'face_wardrobe', title: '换脸 + 换服装', desc: '脸换成参考人物 + 服装配饰换成新服装；发型、肤色、手部保持原片' },
+    { mode: 'face_wardrobe', title: '换脸 + 换服装', desc: '脸（五官、脸型、发型）换成参考人物 + 服装配饰换成新服装；动作、镜头保持原片' },
     { mode: 'full_person', title: '换整个人', desc: '脸、发型、肤色、手部、身材、服装配饰全部换成参考人物' },
   ]
 
