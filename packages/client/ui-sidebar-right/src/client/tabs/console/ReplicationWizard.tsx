@@ -1011,6 +1011,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     /* ⭐O175z/y：换产品时**禁止**说「保留原片文案」——那句话会让模型逐字照抄
      * 竞品品牌名与原产品独有卖点（实测事故见 requestCopyDraft 注释）。
      * 换产品一律要求「结构保留、内容替换」。 */
+    if (sourceFacts.known === true && !sourceFacts.hasSubtitle) {
+      /* ⭐O499（1215 实测）：原片无字幕时 scene.subtitle 可能写成字符串 "none" ——
+       * 那是占位符，不是字幕。⛔ 不要把它当台词画进画面。 */
+      req.push('- 字幕：本片原片**无字幕**——⛔ 不要把任何文字/字幕/占位符（如 none）写进 prompt，⛔ 不要让 H3 画任何字。')
+    }
     if (contractView.copy === 'none') {
       /* ⭐⭐O498：原片无口播（bgm_only/silent）→ 契约 copy=none：
        * ⛔ 不起草任何文案、⛔ 不把任何文字写进 prompt、⛔ 不做口播/口型/TTS。 */
@@ -1077,14 +1082,20 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       req.push('- ⛔ 用户选择了「用我的资产声音」但还没选具体声音资产——请停止并提示用户去「选声音」屏选一个声音。')
     }
     const characterSwapLine = changes.character
-      ? characterAsset !== null
-        ? `- ⭐换人物（只换脸，用户已选资产人物「${characterAsset.name}」）：每段生成传 character_swap（只写人物本身），`
-          + '人物参考按下面传参：'
-          + (characterAsset.videoUrl !== null ? ' video_urls（人物参考视频）' : ' 人物关键帧 image_urls')
+      ? (characterAsset !== null
+        ? `- ⭐换人物（只换脸，用户已选资产人物「${characterAsset.name}」）：每段生成**必须传 character_swap**（只写人物本身，`
+          + `例：「必须把视频里的人物换成参考图中的人物「${characterAsset.name}」：脸必须换成参考图里的人，不是保持原人物；发型与参考图一致」），`
+          + '并把下列**人物参考**原样传参：'
+          + (repMode === 'pixel'
+            ? ' 人物关键帧 `image_urls=[3 张人物关键帧]`（换脸只认参考图；人物克隆视频在像素复刻下会被自动丢弃，不必传）'
+            : (characterAsset.videoUrl !== null ? ' video_urls（人物参考视频）' : ' 人物关键帧 image_urls'))
           + '；⛔ 不要附加人物克隆视频（attach_pref_assets=false）；'
-          + '⛔ 换人物只换脸：服装、配饰、动作、镜头、节奏全部保持原片，⛔ 不换装。'
-        : '- ⭐换人物（只换脸）：每段生成传 character_swap（只写人物本身，如「换成参考人物，脸与发型与参考图一致」）；'
-          + '⛔ 换人物只换脸：服装、配饰、动作、镜头、节奏全部保持原片，⛔ 不换装。'
+          + '⛔ **换人物只换脸**：服装、配饰、动作、镜头、节奏全部保持原片，⛔ 不换装。'
+          + '⛔ **原片首/末帧不得作为参考**：换人物时上一段接力只能用「生成段的末帧」（*_gen_last.png，已换脸），'
+          + '⛔ 不能用原片分段的末帧 `segs/seg_01-lastframe.png`（上面是原片那张脸，会把原脸带回来）。'
+        : '- ⭐换人物（只换脸）：每段生成**必须传 character_swap**（只写人物本身，例：「必须把视频里的人物换成参考图中的人物：脸必须换成参考图里的人，不是保持原人物；发型与参考图一致」）；'
+          + '⛔ 换人物只换脸：服装、配饰、动作、镜头、节奏全部保持原片，⛔ 不换装；'
+          + '⛔ 原片分段的末帧（`seg_*` 抽帧）不得作为下一段参考（会把原脸带回来），只能用生成段末帧。')
       : ''
     const voiceLine = voiceLayer === 'keep_original'
       ? hasSpeech
@@ -1217,7 +1228,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         ? [
           '- 复刻方式：像素复刻（1:1 主体替换）——**rea-video 的 V2V 编辑方法论**：',
           '  · 原片按分镜切点分段（ffmpeg，落盘工作区），逐段调 heightlab_video_generate 时**必须**传 video_paths=[该段原片分段]',
-          '  · 上一段末帧作为下一段 image_paths 首图压跳变',
+          '  · 接力参考：下一段 image_paths 首图用**上一段生成视频的末帧**（已复刻画面）；换人物时⛔ 不许用原片分段的末帧（带原脸）',
           '  · ⭐**只替换用户勾选的图层**（人物/产品/场景，见下方 markers），其余全部保留：',
           '    - 保留：动作、表情、口型、手势',
           '    - 保留：镜头运动（推/拉/摇/移）、景别、机位、构图',
@@ -1391,7 +1402,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         ? '    · 本次换产品 → 传 `product_swap`：只描述产品本身（例：「红色纵条纹果皮、乳白果肉、切面湿润、果核很小」）'
         : '    · 本次不换产品 → ⛔ 不要传 `product_swap`',
       changes.character
-        ? '    · 本次换人物 → 传 `character_swap`：只描述人物本身（例：「换成参考人物，脸与发型与参考图一致」）'
+        ? '    · 本次换人物 → 传 `character_swap`：只描述人物本身（例：「必须把视频里的人物换成参考图中的人物：脸必须换成参考图里的人，不是保持原人物；发型与参考图一致」）；⛔ 里面不要写「参考视频」两个字（唯一的参考视频是原片段，上面是原片那张脸）'
         : '    · 本次不换人物 → ⛔ 不要传 `character_swap`',
       '  · 为什么：景别/机位/运镜/节奏/字幕样式/动效位置由**代码从 scene_manifest 逐字搬运**，',
       '    你手写一整段 prompt 会把机位和运镜一起改写 → 1:1 复刻被破坏（1214 实测：模型自认「第 3、5 段和原片不是一一对应的」）；',
