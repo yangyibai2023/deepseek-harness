@@ -117,8 +117,12 @@ type Screen =
   | 'topic' | 'style' | 'duration'
   /* ⭐O326：specs（确认文案）**前移到视觉/声音选择之前** —— 见 BASE_ORDER 注释 */
   | 'specs' | 'figure' | 'scene' | 'mood' | 'voice'
+  /* ⭐O506：动效包装（选风格+微调，从分镜屏拆出——一屏一个问句）。 */
+  | 'motion'
   /* ⭐O352：分镜确认（每段 1 张静帧 + 3 列分镜板，逐张确认才放行）。 */
   | 'storyboard'
+  /* ⭐O506：5 秒试演（从分镜屏拆出——先看一版再量产）。 */
+  | 'pilot'
   /* ⭐O326 新增：付费闸。所有选择汇总 + 唯一扣费入口，恒在末位。 */
   | 'ready'
   | 'planning' | 'generating' | 'failed' | 'result'
@@ -132,7 +136,9 @@ const LABELS: Partial<Record<Screen, string>> = {
   scene: '在哪讲',
   mood: '什么调性',
   voice: '什么声音',
+  motion: '动效包装',
   storyboard: '分镜确认',
+  pilot: '5 秒试演',
   ready: '开拍确认',
   planning: '生成文案',
   generating: '生成中',
@@ -1653,6 +1659,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
   /* ── ⭐O380：我的口播模板（保存白名单参数，第①步一键套用，只改主题即可开做）── */
   const [presets, setPresets] = useState<KouboPresetItem[]>([])
+  /* ⭐O506：第 1 步模板货架默认折叠（1214 审计：主题屏混了「选模板」和「写主题」两件事）。
+   * 折叠后主题屏只回答一个问句「这条口播讲什么」；要套模板点一下展开。 */
+  const [presetsOpen, setPresetsOpen] = useState(false)
   const [activePresetId, setActivePresetId] = useState('')
   const [presetWarning, setPresetWarning] = useState('')
   const [savePresetOpen, setSavePresetOpen] = useState(false)
@@ -2196,7 +2205,15 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     'topic', 'style', 'duration',
     'specs',
     'figure', 'scene', 'mood', 'voice',
-    'storyboard', 'ready', 'result',
+    /* ⭐O506（1215 用户拍板，UI 治理「一屏一个问句」）：
+     * 分镜屏原塞了 动效包装风格 + 分镜静帧 + B-roll + 逐段确认 + 5 秒试演 五个决策，
+     * 违反 §一「每屏只回答一个问句」（1214 审计已登记待议，本轮拆出）。拆为三屏：
+     *   motion     动效包装（风格 + 位置/字号/主色，同一问句「字幕/关键句怎么动」）
+     *   storyboard 分镜静帧（分镜板 + 逐段确认 + B-roll 配图，同一问句「每段第一帧定了吗」）
+     *   pilot      5 秒试演（先看一版，可选）
+     * 总屏数 11 → 13（1214 审计判据优先于 O321 的「步数少」——拆出的多为确认/可选屏，可快过）。 */
+    'motion', 'storyboard', 'pilot',
+    'ready', 'result',
   ]
   const isApplicable = (s: Screen): boolean => {
     /* ⛔⛔ 爆款复刻既有规范（O176g，用户本次再次强调）：
@@ -3181,39 +3198,52 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       {/* ⭐O380：我的口播模板货架（一键套用白名单参数，只填主题即可开做；失效资产标黄不静默换人） */}
       {presets.length > 0 ? (
         <div style={{ marginBottom: 12 }}>
-          <div className={css.wizFieldLabel}>我的模板（点一下套用，只需改主题）</div>
-          <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
-            {presets.map((p) => {
-              const sid = typeof p.values.subStyleId === 'string' ? p.values.subStyleId : 'word-pop-knowledge'
-              const cname = typeof p.values.characterAssetName === 'string' ? p.values.characterAssetName : ''
-              const on = activePresetId === p.id
-              return (
-                <div key={p.id} style={{
-                  flex: '0 0 auto', width: 132, borderRadius: 10, overflow: 'hidden', cursor: 'pointer',
-                  border: on ? '2px solid #2563eb' : '1px solid rgba(128,128,128,0.25)', background: 'rgba(128,128,128,0.06)',
-                }}>
-                  <div onClick={() => { void applyPreset(p) }} style={{ position: 'relative' }}>
-                    <img src={`/hl/motion-style-thumb?id=${encodeURIComponent(sid)}`} alt={p.name}
-                      style={{ width: '100%', height: 66, objectFit: 'cover', display: 'block', background: '#111' }} />
-                    <button type="button" title="删除模板"
-                      onClick={(e) => { e.stopPropagation(); void deletePreset(p.id) }}
-                      style={{
-                        position: 'absolute', top: 3, right: 3, width: 20, height: 20, borderRadius: 10, border: 'none',
-                        background: 'rgba(0,0,0,0.55)', color: '#fff', fontSize: 12, cursor: 'pointer', lineHeight: '20px', padding: 0,
-                      }}>×</button>
-                    {p.isDefault ? <span style={{
-                      position: 'absolute', left: 4, bottom: 4, fontSize: 10, padding: '1px 5px', borderRadius: 4,
-                      background: 'rgba(37,99,235,0.9)', color: '#fff',
-                    }}>默认</span> : null}
+          <button type="button"
+            onClick={() => setPresetsOpen(o => !o)}
+            style={{
+              width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(128,128,128,0.22)',
+              background: 'rgba(128,128,128,0.06)', cursor: 'pointer', font: 'inherit', textAlign: 'left',
+            }}>
+            <span className={css.wizFieldLabel} style={{ margin: 0 }}>
+              我的口播模板（{String(presets.length)} 套 · 点开套用，只需改主题）
+            </span>
+            <span style={{ fontSize: 12, color: '#8a9097' }}>{presetsOpen ? '收起 ▴' : '展开 ▾'}</span>
+          </button>
+          {presetsOpen ? (
+            <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
+              {presets.map((p) => {
+                const sid = typeof p.values.subStyleId === 'string' ? p.values.subStyleId : 'word-pop-knowledge'
+                const cname = typeof p.values.characterAssetName === 'string' ? p.values.characterAssetName : ''
+                const on = activePresetId === p.id
+                return (
+                  <div key={p.id} style={{
+                    flex: '0 0 auto', width: 132, borderRadius: 10, overflow: 'hidden', cursor: 'pointer',
+                    border: on ? '2px solid #2563eb' : '1px solid rgba(128,128,128,0.25)', background: 'rgba(128,128,128,0.06)',
+                  }}>
+                    <div onClick={() => { void applyPreset(p) }} style={{ position: 'relative' }}>
+                      <img src={`/hl/motion-style-thumb?id=${encodeURIComponent(sid)}`} alt={p.name}
+                        style={{ width: '100%', height: 66, objectFit: 'cover', display: 'block', background: '#111' }} />
+                      <button type="button" title="删除模板"
+                        onClick={(e) => { e.stopPropagation(); void deletePreset(p.id) }}
+                        style={{
+                          position: 'absolute', top: 3, right: 3, width: 20, height: 20, borderRadius: 10, border: 'none',
+                          background: 'rgba(0,0,0,0.55)', color: '#fff', fontSize: 12, cursor: 'pointer', lineHeight: '20px', padding: 0,
+                        }}>×</button>
+                      {p.isDefault ? <span style={{
+                        position: 'absolute', left: 4, bottom: 4, fontSize: 10, padding: '1px 5px', borderRadius: 4,
+                        background: 'rgba(37,99,235,0.9)', color: '#fff',
+                      }}>默认</span> : null}
+                    </div>
+                    <div onClick={() => { void applyPreset(p) }} style={{ padding: '5px 7px' }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</div>
+                      <div style={{ fontSize: 11, opacity: 0.65, marginTop: 1 }}>{cname || 'AI 形象'}{presetBusy && on ? ' · 套用中…' : ''}</div>
+                    </div>
                   </div>
-                  <div onClick={() => { void applyPreset(p) }} style={{ padding: '5px 7px' }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</div>
-                    <div style={{ fontSize: 11, opacity: 0.65, marginTop: 1 }}>{cname || 'AI 形象'}{presetBusy && on ? ' · 套用中…' : ''}</div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+                )
+              })}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {presetWarning !== '' ? (
@@ -3935,7 +3965,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         ))}
       </div>
       {cur !== undefined ? (
-        <div className={css.wizSub}>这里只定画面风格；字幕包装在第⑨步「分镜确认」里单独选。</div>
+        <div className={css.wizSub}>这里只定画面风格；字幕/关键句包装在第⑨步「动效包装」里单独选。</div>
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('mood')))}
@@ -4096,11 +4126,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    *   ③ 唯一扣费入口：「开始生成视频」
    * ⛔ 本屏不放任何可编辑控件——要改就回上一步（避免"在这里改一半"的混乱）。 */
 
-  /* ── ⭐O352/O355 第 9 步：分镜确认（先看板 → 逐段看/重出/确认 → 全部确认才放行）── */
-  if (screen === 'storyboard') {
-    const allConfirmed = canAdvanceFromImages('storyboard')
+  /* ── ⭐O506 第 9 步：动效包装（从分镜屏拆出——一屏一个问句「字幕/关键句怎么动」）── */
+  if (screen === 'motion') {
     return shell(<>
-      <div className={css.wizTitle}>分镜确认（{segCount} 段 · 含动效包装预览）</div>
+      <div className={css.wizTitle}>动效包装</div>
+      <div className={css.wizSub}>字幕和关键句怎么动——试演与成片同款；先选风格，下一步再确认分镜静帧。</div>
       {subError !== '' ? <div className={css.wizSub} style={{ color: '#b91c1c' }}>⚠️ {subError}</div> : null}
       {subStyles.length > 0 ? (
         <div style={BOX}>
@@ -4111,11 +4141,26 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             onHover={setHoverSubId} />
           <MotionTuneBar tune={motionTune} disabled={subBusy} onChange={updateMotionTune} />
           {subBusy ? <div className={css.wizSub} style={{ marginTop: 6 }}>正在重套动效包装（不重新生成画面）…</div> : null}
-          {subError !== '' ? <div className={css.wizSub} style={{ marginTop: 4, color: '#b91c1c' }}>⚠️ {subError}</div> : null}
         </div>
       ) : null}
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('motion')))}
+        {primaryBtn('下一步', subBusy, () => goNext(nextFrom('motion')))}
+      </div>
+      {lightbox !== null ? (
+        <ImageLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />
+      ) : null}
+    </>)
+  }
+
+  /* ── ⭐O352/O355 第 10 步：分镜确认（先看板 → 逐段看/重出/确认 → 全部确认才放行）── */
+  if (screen === 'storyboard') {
+    const allConfirmed = canAdvanceFromImages('storyboard')
+    return shell(<>
+      <div className={css.wizTitle}>分镜确认（{segCount} 段）</div>
+      {subError !== '' ? <div className={css.wizSub} style={{ color: '#b91c1c' }}>⚠️ {subError}</div> : null}
       <div className={css.wizSub}>
-        先出每段首帧静帧并拼成一张分镜板（扣生图费用）。全部确认后才会进入付费开拍，且这些静帧会作为各段首帧。
+        先出每段首帧静帧并拼成分镜板（扣生图费用），这些静帧会作为各段首帧。
       </div>
       {storyboardSheet !== '' ? (
         <div>
@@ -4198,8 +4243,22 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </div>
         )
       })}
+      <div className={css.wizActions}>
+        {ghostBtn('上一步', () => goLook(prevFrom('storyboard')))}
+        {primaryBtn('全部确认，下一步', !allConfirmed, () => goNext(nextFrom('storyboard')))}
+      </div>
+      {lightbox !== null ? (
+        <ImageLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />
+      ) : null}
+    </>)
+  }
+
+  /* ── ⭐O506 第 11 步：5 秒试演（从分镜屏拆出——先看一版，可选；不通过可原地重出）── */
+  if (screen === 'pilot') {
+    return shell(<>
+      <div className={css.wizTitle}>5 秒试演</div>
+      <div className={css.wizSub}>只烧第 1 段 5 秒，先看人物/场景/声音/包装对不对（可选，可跳过直接去开拍确认）。</div>
       <div style={BOX}>
-        <div className={css.wizFieldLabel}>5 秒试演（可选 · 只烧第 1 段 5 秒，先看人物/场景/声音对不对）</div>
         {pilotVideo === '' ? (
           primaryBtn(pilotBusy ? '正在生成 5 秒试演…' : '先跑 5 秒试演（仅第 1 段）',
             !storyboardConfirmed.includes(1) || pilotBusy, () => { void dispatchPilot() })
@@ -4222,16 +4281,15 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             ) : null}
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               {primaryBtn(pilotApproved ? '✓ 试演已通过' : '通过，量产',
-                pilotApproved || subBusy, () => { setPilotApproved(true); goNext(nextFrom('storyboard')) })}
+                pilotApproved || subBusy, () => { setPilotApproved(true); goNext(nextFrom('pilot')) })}
               {ghostBtn('不通过，重出试演', () => { void dispatchPilot() })}
             </div>
           </>
         )}
       </div>
-
       <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook(prevFrom('storyboard')))}
-        {primaryBtn('全部确认，下一步', !allConfirmed, () => goNext(nextFrom('storyboard')))}
+        {ghostBtn('上一步', () => goLook(prevFrom('pilot')))}
+        {primaryBtn('下一步', false, () => goNext(nextFrom('pilot')))}
       </div>
       {lightbox !== null ? (
         <ImageLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />
