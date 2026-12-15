@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { KernelSignal, LoaderStatus } from './loader-status.ts'
 import { HeightLabAuthGate, HeightLabLoginPage } from './HeightLabAuth.tsx'
+import { HeightLabOnboarding, readOnboarding } from './HeightLabOnboarding.tsx'
 import { CapsuleLoader } from './capsule-loader.tsx'
 
 /** Tauri 桥（withGlobalTauri）的最小类型面，仅用于就绪信号。 */
@@ -62,6 +63,15 @@ export function AppRoot(props: AppRootProps) {
   // 登录门是否已给出结论（handleReady 已调用）。用独立 ref：phaseRef 会被
   // 每次渲染的 `phaseRef.current = phase` 覆盖，不能作为“门已完成”的依据。
   const gateDoneRef = useRef(false)
+  /* ⭐O291：首登三步引导。已完成的用户直接进主界面；未完成的登录后先看引导，
+   * 完成/跳过后才挂真实 UI（localStorage `hl-onboarding-v1`）。 */
+  const [onboardingNeeded, setOnboardingNeeded] = useState<boolean>(() => !readOnboarding().done)
+  const mountedRef = useRef(false)
+  const mountOnce = useCallback((): void => {
+    if (mountedRef.current) return
+    mountedRef.current = true
+    props.mountRealUI()
+  }, [props])
 
   useEffect(() => {
     // 只有登录门尚未给出结论时才进入 checking；门已完成则保持 bursting→done，
@@ -114,19 +124,19 @@ export function AppRoot(props: AppRootProps) {
     } catch {
       // 非 Tauri（纯浏览器预览）忽略
     }
-    if (target === 'signed-in' && settled) {
-      props.mountRealUI()
+    if (target === 'signed-in' && settled && !onboardingNeeded) {
+      mountOnce()
     }
-  }, [props, settled, target])
+  }, [props, settled, target, onboardingNeeded, mountOnce])
 
   // 登录成功时插件树可能还没 settled：burst 完成只会把 phase 设成 done 并
   // 停在胶囊。settled 后来翻成 true 时必须再挂真实 UI，否则例子页/主界面
   // 会永远转圈（Windows 登录后 Host 重启尤其容易踩中）。
   useEffect(() => {
-    if (phase === 'done' && target === 'signed-in' && settled) {
-      props.mountRealUI()
+    if (phase === 'done' && target === 'signed-in' && settled && !onboardingNeeded) {
+      mountOnce()
     }
-  }, [phase, target, settled, props])
+  }, [phase, target, settled, onboardingNeeded, mountOnce])
 
   // 兜底：页面只要挂载并渲染了首帧，就通知壳层关闭启动小框。
   // 即使认证门/胶囊动画因某种原因没走完，也保证主窗口能弹出来。
@@ -207,7 +217,13 @@ export function AppRoot(props: AppRootProps) {
   }
 
   // 散开完成后 mountRealUI() 已卸载本根并挂载真实 UI；此处仅为防御。
-  if (target === 'signed-in' && settled && phase === 'done') return null
+  if (target === 'signed-in' && settled && phase === 'done') {
+    /* ⭐O291：未完成新手引导 → 先引导，完成后（或跳过）再挂真实 UI。 */
+    if (onboardingNeeded) {
+      return <HeightLabOnboarding onDone={() => { setOnboardingNeeded(false) }} />
+    }
+    return null
+  }
   if (target === 'signed-in' && !settled) {
     // 登录成功但插件树还没就绪：保持胶囊，就绪后自动进入主界面。
     const progress = settled ? 1 : bootProgress
