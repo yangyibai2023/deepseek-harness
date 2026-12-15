@@ -1038,7 +1038,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     goNext('analyzing')
   }
 
-  const dispatchGenerate = (): void => {
+  const dispatchGenerate = (userRegenerate = false): void => {
     if (dispatchedRef.current === 'generate') return
     dispatchedRef.current = 'generate'
     setDispatched('generate')
@@ -1286,7 +1286,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '  · ⭐**台词读音规则（拉丁/数字逐字母）**：台词中的拉丁字母缩写（AE/AI/OC/UGC 等）在 prompt 里',
           '    用连字符逐字母标注（「AE」写「A-E」），并明确要求 H3 逐字母读出，⛔ 禁止连读成别的词',
           '    （真机实锤：「没开 AE」被读成「没开 AI」）；数字串同理（「0.4s」读「零点四秒」）；',
-          '    交付 ASR 验收必须**专项核对缩写读音**与原片一致，不符 → 只重跑该段；',
+          '    交付 ASR 验收必须**专项核对缩写读音**与原片一致——不符如实记录，⛔ 不自动重跑；',
           '  · ⭐⭐**时长必须留余量，不许压缩台词**（2026-12-06 用户实报：成片 5.175s vs 原片 5.441s，',
           '    台词被压 4.9% → 关键词丢字；字幕也因压缩跑在语音前面）：',
           '    - 调 `heightlab_video_generate` 时 **`duration` 传 `ceil(本段秒数)`**，',
@@ -1319,14 +1319,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
            * · `heightlab_video_compare` 仍然调，但**只用于验收**，不再是"挑一个"的裁判
            * · 只有验收不通过才重跑**那一段**（兜底），且重跑必须说明具体哪项不过
            * ⛔ 不许再引入"多候选""每段 N 次"这类规则。 */
-          '  · ⭐⭐⭐**一次做对，重跑只作兜底**：每段只提交 1 次。',
+          '  · ⭐⭐⭐**一次成片，一次 OK（O508 用户铁律）**：每段只提交 1 次，⛔ 绝不自动重跑。',
           '    · 生成前必须已定死：文案定稿 / 逐句时间轴 / 动作 / 字幕策略 / 产品特征处置——缺一项不许生成；',
           '    · 生成后调 `heightlab_video_compare` 是**验收打分**（不是挑最好的一个）；',
-          '    · ⛔ 只有验收不通过（对齐分 < 80 或有明确缺陷）才重跑**该段**，并在回报里写清哪一项不过；',
+          '    · ⛔ **即使验收不通过（对齐分 < 80 或有明确缺陷）也直接交付结果**，在回报里写清哪一项不过，把决定权交回用户；',
+          '    · ⛔ 绝不许自作主张重跑 / 换提示词再提交一次（生成守卫按段记账：同段第 2 次必须用户明确说「重做这一段」后由用户确认触发并传 user_requested_regenerate:true，每段最多重做 1 次）；',
           '    · ⛔ 禁止"为了保险多生成几个挑一个"——那是拿额度赌，不是做流程。',
           '  · ⭐⭐交付自检（逐段，缺一不可）：① **先调 `heightlab_video_compare` 出分**（不许只靠人工帧检），',
           '    再按 manifest `effects[]` 逐项核对——每项在其时间窗内抽帧验证**在位 + 位置/大小/样式与锚一致**，',
-          '    缺失或漂移 → 只重跑该段；',
+          '    缺失或漂移 → 如实记录并告诉用户（⛔ 不自动重跑；用户明确要求重做时才传 user_requested_regenerate:true 重做该段 1 次）；',
           '    ② 字幕带逐段核对（原片有→成片有且逐字；样式对照原片帧）；',
           '    ③ 版式小字逐字（卡片数字/计时器/水印）；④ **缩写读音核对**（台词中拉丁缩写与原片读音一致）；',
           '    ⑤ 基线六项（人脸/台词/版式/圆窗/字幕行为/时长画幅）。',
@@ -1571,6 +1572,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       /* O175 v16：交付时把可播放路径回传，右栏结果页靠它内嵌播放器。 */
       '- ⭐交付时必须调 workflow_stage（template=视频复刻，stage=交付，status=done）并在 detail 之外回传 `deliverable`（成片**绝对路径**）与 `source_video`（原片绝对路径）——右侧结果页直接用它们内嵌播放器；同时 present 这两个文件',
       ...req,
+      ...(userRegenerate
+        ? ['- ⭐**本次是用户明确点击「重试/重新生成」要求重做**：每段调 heightlab_video_generate 时必须传 `user_requested_regenerate: true`（生成守卫按段记账，允许用户要求的一次重做，每段最多 1 次）；⛔ 仍只重做一次、不许多次尝试。']
+        : []),
       ...markers,
     ].join('\n')
     void sendTask(text, '视频复刻 · 开始生成')
@@ -1785,7 +1789,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     void requestCopyDraft(copyMode === 'rewrite')
   }, [progressScreen, copyMode, copyDraft])
 
-  const dispatchPoster = async (): Promise<void> => {
+  const dispatchPoster = async (userRegenerate = false): Promise<void> => {
     if (posterLoading) return
     setPosterLoading(true)
     setPosterNote('')
@@ -1811,6 +1815,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '- ⭐交付硬令：调 workflow_stage（stage=交付，status=done）时必须回传 `poster_sets`：',
       '  poster_sets = [{"title":"标题文字","cover":"封面描述一句话","image":"封面图绝对路径"}]（3 组）',
       '- 漏传 poster_sets = 右侧向导拿不到封面，此调用为硬性要求。',
+      ...(userRegenerate
+        ? ['- ⭐本次是用户明确点「重新生成封面」要求重做：调 heightlab_image_generate 时传 `user_requested_regenerate: true`（每张最多重做 1 次）；⛔ 仍只做一次、不许多轮尝试。']
+        : ['- ⭐一次成片：每张封面只生成 1 次；不理想也直接把 3 张交付，⛔ 不自动重画（用户铁律 O508）。']),
     ].join('\n'), '复刻 · 生成标题封面')
     /* 25s 兜底：模型若没按期回传，明确告知用户而不是无限转圈。 */
     window.setTimeout(() => {
@@ -2729,7 +2736,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                 dispatchedRef.current = null
                 dispatchTimeRef.current = Date.now() - 5000
                 setGenerating(true)
-                dispatchGenerate()
+                dispatchGenerate(true)
                 goNext('generating')
               })}
             </>
@@ -3294,7 +3301,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             dispatchTimeRef.current = Date.now() - 5000
             setProg({ pct: 0, text: '' })
             setGenerating(true)
-            dispatchGenerate()
+            dispatchGenerate(true)
             goNext('generating')
           })}
         </div>
@@ -3427,7 +3434,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizActions}>
         {posterLoading
           ? <span className={css.wizSub}>封面生成中…</span>
-          : ghostBtn(posterSets.length > 0 ? '重新生成封面' : '生成标题封面', () => { void dispatchPoster() })}
+          : ghostBtn(posterSets.length > 0 ? '重新生成封面' : '生成标题封面', () => { void dispatchPoster(posterSets.length > 0) })}
         {/* O175s：交付后交接到运营面板去发布。
          * ⚠️ 4 平台自动发布是独立工程（平台自动化 + 登录态管理 + 逐个发布进度），
          * 已登记 BACKLOG O176，本屏先给出明确的**交接出口**而不是假装能发。 */}

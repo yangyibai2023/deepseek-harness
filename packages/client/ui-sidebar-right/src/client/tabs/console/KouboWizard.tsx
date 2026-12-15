@@ -2021,7 +2021,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       outfitLine,
       `动作设定：${characterAction.trim() || '自然口播讲解'}。`,
       '执行要求：',
-      '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard" 与 koubo_require_face_ref=' + String(figure !== 'none') + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
+      '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard"、segment_index=<段号> 与 koubo_require_face_ref=' + String(figure !== 'none') + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
+      ...(onlySegment !== undefined ? ['1.1 ⭐本次是用户主动点「重出这张」要求的重做：调 heightlab_image_generate 时传 `user_requested_regenerate: true`（同一张最多重做 1 次）。'] : []),
+      '1.2 ⭐⭐一次成片：每段静帧只提交 1 次。生成后即使有瑕疵也直接把结果回传，⛔ 不许自行重画/换提示词再生成一次（用户铁律：绝不自作主张多生成）。',
       ...brollTaskLines,
       activeMotionStyle !== undefined
         ? `2. 调 \`heightlab_koubo_storyboard\`（frames=[{segment, image_path, dialogue, duration}], output_dir=当前工作目录, motion_style="${subStyleId}") 合成分镜板 storyboard/sheet.jpg（动效风格「${activeMotionStyle.name}」将在试演与成片由 heightlab_motion_package 渲染）。`
@@ -2042,7 +2044,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   }
 
   /* ⭐O349 5 秒试演（mode: 'pilot' | 'full'）：只烧第 1 段 5 秒，用户点「通过，量产」才进全片。 */
-  const dispatchPilot = async (): Promise<void> => {
+  const dispatchPilot = async (userRegenerate = false): Promise<void> => {
     if (pilotBusy || !storyboardConfirmed.includes(1)) return
     setPilotBusy(true)
     setPilotVideo('')
@@ -2069,6 +2071,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       seg1 !== undefined ? `2. 首帧用已确认静帧 \`${seg1.image}\`（传 image_paths）。` : '',
       ...refLines,
       '3. 调 `heightlab_video_generate` 时必须传 `pilot: true`、`duration: 5`、`segment_index: 1`（工具会硬校验 1段×5秒）。',
+      ...(userRegenerate ? ['3.1 ⭐本次是用户明确点「重出试演」要求重做：调 `heightlab_video_generate` 时传 `user_requested_regenerate: true`（每项最多重做 1 次）。'] : ['3.2 ⭐一次成片：试演只提交 1 次，不理想也直接交付，⛔ 不自动重跑（用户铁律 O508）。']),
       activeMotionStyle !== undefined
         ? '4. ⭐**试演必须带完整动效包装**（用户要在试演里直接看到逐词字幕、关键词卡与配乐效果，⛔ 不许只回传裸画面）：\n'
           + `   a. 先调 \`heightlab_video_assemble(segments=["<刚生成的5秒裸片>"], ${ca !== null ? 'voice="segment"' : 'voice="file", audio_path="<voice_studio合成的5秒配音>", audio_speed=' + speed.toFixed(2)}`
@@ -2848,7 +2851,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   }
 
   /* ══ 派发②：开始生成（含用户改过的稿）══ */
-  const dispatchGenerate = async (): Promise<void> => {
+  const dispatchGenerate = async (userRegenerate = false): Promise<void> => {
     setBusy(true)
     setFailureNote('')
     dispatchTimeRef.current = Date.now() - 5000
@@ -3121,7 +3124,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         + 'deliverable="<带包装成片绝对路径>", clean_master="<无字幕干净母版绝对路径>")` —— 不传 deliverable 右侧永远拿不到视频。',
       '11. 生成完必须自检六项：口型同步 / 人物一致 / 声音一致 / **语速是否为 '
         + `${speed.toFixed(2)}×** / 文案每句都说出 / 音频与画面长度差 < 0.5 秒。`
-        + '有 FAIL 就**只重生成失败那一段**，不要重跑全部。',
+        + (userRegenerate
+          ? '本次是用户明确点击「重试」要求重做：每段调 heightlab_video_generate 时必须传 `user_requested_regenerate: true`（生成守卫按段记账，允许用户要求的一次重做，每段最多 1 次）；⛔ 仍只重做一次、不许多次尝试。'
+          : '有 FAIL **如实记录并直接交付**（⛔ 不自动重生成；用户铁律 O508：一次成片、一次 OK）。只有用户明确说「重做这一段」时才重做并传 `user_requested_regenerate: true`（每段最多 1 次）。'),
       '12. 任一环节失败：`workflow_stage(template=口播视频, status=blocked, detail="<人话原因+用户该做什么>")`，'
         + '⛔禁止静默降级。',
     ].filter(Boolean).join('\n')
@@ -4309,7 +4314,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               {primaryBtn(pilotApproved ? '✓ 试演已通过' : '通过，量产',
                 pilotApproved || subBusy, () => { setPilotApproved(true); goNext(nextFrom('pilot')) })}
-              {ghostBtn('不通过，重出试演', () => { void dispatchPilot() })}
+              {ghostBtn('不通过，重出试演', () => { void dispatchPilot(true) })}
             </div>
           </>
         )}
@@ -4552,7 +4557,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('ready'))}
-        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate() }) : null}
+        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate(true) }) : null}
       </div>
     </>)
   }
@@ -4565,7 +4570,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSub}>{note}</div>
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('ready'))}
-        {primaryBtn('重试', false, () => { void dispatchGenerate() })}
+        {primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
       </div>
     </>)
   }
@@ -4735,7 +4740,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
     <div className={css.wizActions}>
       {hasVideo ? ghostBtn('再做一条', () => { setPilotVideo(''); setPilotCleanPath(''); setPilotApproved(false); setStoryboardImages([]); setStoryboardConfirmed([]); setStoryboardSheet(''); setCleanMasterPath(''); goLook('topic') }) : ghostBtn('回去改参数', () => goLook('ready'))}
-      {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
+      {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
     </div>
   </>)
 }
