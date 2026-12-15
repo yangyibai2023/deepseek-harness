@@ -47,7 +47,7 @@
 export type FlowScreen =
   | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
   | 'product' | 'character' | 'scene'
-  | 'copyPreview' | 'copyVoice'
+  | 'copyPreview' | 'copyChoice' | 'copyVoice'
   | 'specs' | 'generating' | 'result' | 'cover' | 'analyzeFailed'
 
 /**
@@ -108,6 +108,7 @@ export interface WizardContractView {
   copy: 'none' | 'keep' | 'rewrite'
   voice: VoiceLayer
   copyPreview: boolean
+  copyChoice: boolean
   copyVoice: boolean
   /** ⭐O501：人物/服装层（与 mcp changeContract 逐项一致） */
   product: 'keep' | 'replace'
@@ -159,7 +160,7 @@ export function deriveWizardContract(input: {
   }
 
   return {
-    hasSpeech, copy, voice, copyPreview: hasSpeech, copyVoice: hasSpeech,
+    hasSpeech, copy, voice, copyPreview: hasSpeech, copyChoice: hasSpeech, copyVoice: hasSpeech,
     product: c.product ? 'replace' : 'keep',
     character: faceReplace ? 'replace' : 'keep',
     scene: c.scene ? 'replace' : 'keep',
@@ -252,6 +253,10 @@ export function buildWizardOrder(c: WizardChanges, source?: SourceFacts): FlowSc
   if (c.scene) order.push('scene')
   /* ⭐先确认文案（O175 v12 用户要求），再选声音（1214 O465 用户纠正顺序）。 */
   if (needsCopyPreview(c, source)) order.push('copyPreview')
+  /* ⭐O451（1216 0.6.0）：文案（怎么写）与声音（谁念）是**两个决策** →
+   * 拆成两屏：copyChoice（文案四选一）→ copyVoice（声音三档 + 音色卡片）。
+   * 「一屏一个决策」（UI 规范 §一）。 */
+  if (needsCopyVoice(c, source)) order.push('copyChoice')
   if (needsCopyVoice(c, source)) order.push('copyVoice')
   order.push('specs', 'generating', 'result', 'cover')
   return order

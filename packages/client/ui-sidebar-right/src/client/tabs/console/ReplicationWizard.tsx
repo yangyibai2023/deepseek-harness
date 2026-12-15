@@ -51,7 +51,7 @@ import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 
 type Screen =
   | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
-  | 'product' | 'character' | 'scene' | 'copyVoice'
+  | 'product' | 'character' | 'scene' | 'copyChoice' | 'copyVoice'
   | 'copyPreview' | 'specs' | 'generating' | 'result' | 'cover' | 'analyzeFailed'
 
 interface PickedFile {
@@ -202,7 +202,8 @@ const SCREEN_LABELS: Partial<Record<Screen, string>> = {
   product: '换产品',
   character: '换人物',
   scene: '换场景',
-  copyVoice: '文案与声音',
+  copyChoice: '怎么写文案',
+  copyVoice: '谁来讲',
   copyPreview: '文案预览',
   specs: '画面与规格',
   result: '结果',
@@ -578,7 +579,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   useEffect(() => {
     try {
       const s = sessionStorage.getItem('hl-wiz-demo-screen')
-      const valid: Screen[] = ['upload', 'analyzing', 'analyzeResult', 'select', 'product', 'character', 'scene', 'copyVoice', 'specs', 'generating', 'result']
+      const valid: Screen[] = ['upload', 'analyzing', 'analyzeResult', 'select', 'product', 'character', 'scene', 'copyChoice', 'copyVoice', 'specs', 'generating', 'result']
       if (s !== null && (valid as string[]).includes(s)) setScreen(s as Screen)
     } catch { /* 忽略 */ }
   }, [])
@@ -2299,7 +2300,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   useEffect(() => {
     if (!hydrated || sourceFacts.known !== true) return
     if (hasSpeech) return
-    if (screen === 'copyPreview' || screen === 'copyVoice') {
+    if (screen === 'copyPreview' || screen === 'copyChoice' || screen === 'copyVoice') {
       setScreen('select')
       setProgressScreen('select')
     }
@@ -2353,7 +2354,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * 旧实现另立 `seq = ['product','character','scene','copyVoice']` + `changes[selKey]`，
    * 与步序是两份条件 ⇒ 不一致就出灰点（1214 事故）。 */
   const firstSubAfterSelect = (): Screen => nextNavigable(order, 'select') as Screen
-  const nextAfter = (cur: 'product' | 'character' | 'scene' | 'copyVoice' | 'copyPreview'): Screen =>
+  const nextAfter = (cur: 'product' | 'character' | 'scene' | 'copyChoice' | 'copyVoice' | 'copyPreview'): Screen =>
     nextNavigable(order, cur) as Screen
 
   /* ⭐O501：换人物 4 模式（勾选卡片 + 派发文案共用同一份定义，⛔ 不在两处各写一遍）。 */
@@ -3029,25 +3030,17 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     && copyDraft.trim() !== ''
     && copyDraft.trim() !== initialCopyDraftRef.current
 
-  if (screen === 'copyVoice') {
-    /* ⭐⭐⭐O280：文案必变的两种情形——换产品（卖点不同必重写）/ 用户选了重写。
-     * 此时「保留原片文案」与「保留原片原声」在物理上不成立，硬禁用并给出原因。 */
-    /* ⭐O465：手改文案也算「文案必变」——此时「保留原片原声」在物理上不成立。 */
-    const copyMustChange = flowCopyMustChange(changes, copyEdited, sourceFacts) || copyMode === 'rewrite'
-    /* ⭐O498：界面选中的声音档只认契约收敛结果（无口播永远 keep；文案重写不得 keep）。 */
-    const voiceShown = resolveVoiceChoice({
-      changes, source: sourceFacts, voiceChoice: voiceMode, copyChoice: copyMode,
-      characterHasVoice: characterAsset?.audioUrl != null,
-    })
+  if (screen === 'copyChoice') {
+    /* ⭐O451 part2（1216 0.6.0）：文案（怎么写）与声音（谁念）拆成两屏——
+     * 一屏一个决策（UI 规范 §一）。本屏只问「文案怎么处理」。 */
     return shell(
       <>
-        <div className={css.wizTitle}>文案与声音</div>
-        <div className={css.wizSub}>两项各选一个，默认已帮你选好。</div>
+        <div className={css.wizTitle}>文案怎么处理？</div>
+        <div className={css.wizSub}>换产品时台词必须跟着产品换；没换产品可选保留或重写。</div>
         {changes.product
           ? (
             <div className={css.wizSub} style={{ color: 'var(--dsw-alias-label-secondary, #8a6d3b)' }}>
-              你选择了换产品：原片台词说的是原产品的卖点，必须按新产品重写，
-              因此「保留原片文案」与「保留原片原声」本次不可用。
+              你选择了换产品：原片台词说的是原产品的卖点，必须按新产品重写，「保留原片文案」本次不可用。
             </div>
           )
           : null}
@@ -3066,7 +3059,6 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             <span className={css.wizChoiceTitle}>按原片结构重写</span>
             <span className={css.wizChoiceDesc}>钩子保留，卖点按新产品重写（换了产品时用）</span>
           </button>
-          {/* ⭐O309：文案四选项（对应 rea-video 叙事角色方法论）*/}
           <button type="button" className={`${css.wizChoice} ${copyMode === 'keep_product' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('keep_product')}>
             <span className={css.wizChoiceTitle}>产品没变，文案不动</span>
             <span className={css.wizChoiceDesc}>只换了人或场景，文案保留</span>
@@ -3075,12 +3067,29 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             <span className={css.wizChoiceTitle}>全部重写</span>
             <span className={css.wizChoiceDesc}>叙事骨架照抄，内容全部换新（换方向时用）</span>
           </button>
-          {/* O175 v16（用户实测「每个细节都该有选项」+ 声音链路假成功）：
-           * 声音改成三档并列单选，语义互斥、成本递增，模型必须严格照做：
-           *   keep  保留原片原声 —— 直接沿用原片音轨（最稳、零额外成本）
-           *   ai    AI 生成人声 —— TTS 按定稿文案合成（不依赖原片音色）
-           *   asset 我的资产声音 —— 用户已配置音色（voice_reference 显式指定）
-           * 硬令：禁止用系统 TTS（say / 系统语音 / 本地朗读）冒充任何一档。 */}
+        </div>
+        <div className={css.wizActions}>
+          {primaryBtn('下一步', false, () => goNext(nextAfter('copyChoice')))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'copyVoice') {
+    /* ⭐⭐⭐O280：文案必变的两种情形——换产品（卖点不同必重写）/ 用户选了重写。
+     * 此时「保留原片原声」在物理上不成立，硬禁用并给出原因。 */
+    /* ⭐O465：手改文案也算「文案必变」——此时「保留原片原声」在物理上不成立。 */
+    const copyMustChange = flowCopyMustChange(changes, copyEdited, sourceFacts) || copyMode === 'rewrite'
+    /* ⭐O498：界面选中的声音档只认契约收敛结果（无口播永远 keep；文案重写不得 keep）。 */
+    const voiceShown = resolveVoiceChoice({
+      changes, source: sourceFacts, voiceChoice: voiceMode, copyChoice: copyMode,
+      characterHasVoice: characterAsset?.audioUrl != null,
+    })
+    return shell(
+      <>
+        <div className={css.wizTitle}>谁来讲？</div>
+        <div className={css.wizSub}>选一个声音来源，默认已帮你选好。</div>
+        <div className={css.wizChoices}>
           <button
             type="button"
             className={`${css.wizChoice} ${voiceShown === 'keep' && !copyMustChange ? css.wizChoiceOn : ''}`}
