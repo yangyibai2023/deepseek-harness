@@ -778,12 +778,14 @@ function MotionStyleCarousel(props: {
 /** ⭐O368b：字幕位置 / 字号 / 主色微调（真实写入 VisualScript v2 的 captionOffsetY / captionScale / theme.accent）。 */
 function MotionTuneBar(props: { tune: MotionTune; disabled?: boolean; onChange: (t: MotionTune) => void }): JSX.Element {
   const t = props.tune
-  /* ⭐O507：位置/字号/主色三组微调改规范 wizSegCtrl+wizSeg 胶囊分段（弃自造 chip 行）。
-   * 主色色块保留圆形色样（色值本身就是要展示的内容），但选中态改规范描边。 */
-  const segGroup = (label: string, options: Array<{ l: string; v: number | string }>, current: number | string, onPick: (v: number | string) => void, extra?: React.ReactNode): JSX.Element => (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <span style={{ fontSize: 12, color: '#8a9097' }}>{label}</span>
-      <span className={css.wizSegCtrl} style={{ display: 'inline-flex' }}>
+  /* ⭐O507 二轮（1216 用户实测「挤到一块儿/白圆点压字」）：wizSeg 是「整行等宽分段」设计
+   * （flex:1 + 无水平内边距，见 PosterWizard「每个尺寸几张」同款），行内塞标签会塌缩成
+   * 文字挤连 + 选中白底缩成圆点。改规范形态：wizFieldBlock（标签在上）+ 整行 wizSegCtrl 分段。
+   * 主色 = 胶囊「默认」chip + 圆形色样（色值本身就是要展示的内容），选中态走 wizSegOn。 */
+  const segBlock = (label: string, options: Array<{ l: string; v: number | string }>, current: number | string, onPick: (v: number | string) => void): JSX.Element => (
+    <div className={css.wizFieldBlock}>
+      <div className={css.wizFieldLabel}>{label}</div>
+      <div className={css.wizSegCtrl}>
         {options.map(o => (
           <button key={String(o.l)} type="button"
             className={`${css.wizSeg} ${current === o.v ? css.wizSegOn : ''}`}
@@ -791,22 +793,29 @@ function MotionTuneBar(props: { tune: MotionTune; disabled?: boolean; onChange: 
             style={props.disabled ? { opacity: 0.6, cursor: 'default' } : undefined}
             onClick={() => onPick(o.v)}>{o.l}</button>
         ))}
-        {extra ?? null}
-      </span>
-    </span>
+      </div>
+    </div>
   )
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 12px', alignItems: 'center', fontSize: 11, marginTop: 8, opacity: props.disabled ? 0.6 : 1 }}>
-      {segGroup('位置', [{ l: '偏上', v: -0.08 }, { l: '标准', v: 0 }, { l: '偏下', v: 0.06 }], t.offsetY, v => props.onChange({ ...t, offsetY: v as number }))}
-      {segGroup('字号', [{ l: '紧凑', v: 0.88 }, { l: '标准', v: 1 }, { l: '加大', v: 1.18 }], t.scale, v => props.onChange({ ...t, scale: v as number }))}
-      {segGroup('主色', [{ l: '默认', v: '' }], t.accent, () => props.onChange({ ...t, accent: '' }),
-        MOTION_ACCENTS.map(c => (
-          <button key={c} type="button" title={c} aria-label={`主色 ${c}`} disabled={props.disabled}
-            onClick={() => props.onChange({ ...t, accent: c })}
-            style={{ width: 16, height: 16, borderRadius: '50%', background: c, cursor: 'pointer',
-              border: t.accent === c ? '2px solid #fff' : '1px solid rgba(148,163,184,0.5)',
-              boxShadow: t.accent === c ? '0 0 0 2px #3b82f6' : 'none' }} />
-        )))}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10, opacity: props.disabled ? 0.6 : 1 }}>
+      {segBlock('位置', [{ l: '偏上', v: -0.08 }, { l: '标准', v: 0 }, { l: '偏下', v: 0.06 }], t.offsetY, v => props.onChange({ ...t, offsetY: v as number }))}
+      {segBlock('字号', [{ l: '紧凑', v: 0.88 }, { l: '标准', v: 1 }, { l: '加大', v: 1.18 }], t.scale, v => props.onChange({ ...t, scale: v as number }))}
+      <div className={css.wizFieldBlock}>
+        <div className={css.wizFieldLabel}>主色</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+          <button type="button" disabled={props.disabled}
+            className={`${css.wizSeg} ${t.accent === '' ? css.wizSegOn : ''}`}
+            style={{ flex: '0 0 auto', padding: '8px 24px', background: t.accent === '' ? undefined : 'rgba(127,127,127,0.10)' }}
+            onClick={() => props.onChange({ ...t, accent: '' })}>默认</button>
+          {MOTION_ACCENTS.map(c => (
+            <button key={c} type="button" title={c} aria-label={`主色 ${c}`} disabled={props.disabled}
+              onClick={() => props.onChange({ ...t, accent: c })}
+              style={{ width: 20, height: 20, borderRadius: '50%', background: c, cursor: 'pointer',
+                border: t.accent === c ? '2px solid #fff' : '1px solid rgba(148,163,184,0.5)',
+                boxShadow: t.accent === c ? '0 0 0 2px #3b82f6' : 'none' }} />
+          ))}
+        </div>
+      </div>
     </div>
   )
 }
@@ -4194,13 +4203,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </div>
         </div>
       ) : null}
-      {storyboardBusy ? <div className={css.wizSub}>正在生成静帧并拼分镜板…</div> : null}
+      {storyboardBusy ? <div className={css.wizSub} style={{ marginTop: 10 }}>正在生成静帧并拼分镜板…</div> : null}
       {Array.from({ length: segCount }, (_, i) => i + 1).map((seg) => {
         const item = storyboardImages.find(x => x.segment === seg)
         const confirmed = storyboardConfirmed.includes(seg)
         return (
           <div key={seg} style={BOX}>
-            <div className={css.wizFieldLabel}>段 {seg} · 台词：{(scriptLines[seg - 1] ?? '').slice(0, 24) || '（见确认文案）'}</div>
+            {/* ⭐O507 二轮：wizFieldLabel 无默认下边距，卡内标题/状态/按钮此前挤连（用户实测） */}
+            <div className={css.wizFieldLabel} style={{ marginBottom: 4 }}>段 {seg} · 台词：{(scriptLines[seg - 1] ?? '').slice(0, 24) || '（见确认文案）'}</div>
             {item !== undefined ? (
               <div style={{ position: 'relative', width: '100%', maxHeight: 220, borderRadius: 10, overflow: 'hidden', background: '#0f172a' }}>
                 <img src={item.image.startsWith('http') ? item.image : `/hl/local-media?path=${encodeURIComponent(item.image)}`}
@@ -4219,17 +4229,19 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
                   </span>
                 ) : null}
               </div>
-            ) : <div className={css.wizSub}>静帧生成中…</div>}
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            ) : <div className={css.wizSub} style={{ marginTop: 10 }}>静帧生成中…</div>}
+            {/* ⭐O507 二轮：wizSub 本体带 margin-top:-10px（为屏级标题收窄设计），卡内必须显式顶开 */}
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
               {item !== undefined ? (
-                <button type="button" className={css.wizBtn}
+                <button type="button" className={`${css.wizBtn} ${confirmed ? css.wizBtnPrimary : css.wizBtnGhost}`}
                   onClick={() => {
                     setStoryboardConfirmed(prev => prev.includes(seg) ? prev.filter(n => n !== seg) : [...prev, seg])
                   }}>
                   {confirmed ? '✓ 已确认（点击取消）' : '确认这张'}
                 </button>
               ) : null}
-              <button type="button" className={css.wizBtnGhost} disabled={storyboardBusy}
+              {/* ⭐O507 二轮：原只挂 wizBtnGhost（缺基类 wizBtn 的 padding/圆角）→ 渲染成系统原生锯齿按钮 */}
+              <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`} disabled={storyboardBusy}
                 onClick={() => {
                   setStoryboardConfirmed(prev => prev.filter(n => n !== seg))
                   void dispatchStoryboard(seg)
