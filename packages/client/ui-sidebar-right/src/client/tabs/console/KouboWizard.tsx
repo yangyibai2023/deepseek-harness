@@ -724,9 +724,11 @@ function MotionStyleCarousel(props: {
   const scrollBy = (dx: number): void => {
     trackRef.current?.scrollBy({ left: dx, behavior: 'smooth' })
   }
+  /* ⭐O507：箭头改规范 wizNavArrow 形态（灰底圆角 6 / 14px / #5b6167，弃自造深色大箭头）。
+   * 宽度收窄为 26px 仅因轮播轨道需要纵向拉伸，颜色/圆角/字号全部对齐规范。 */
   const arrowBtn: React.CSSProperties = {
-    flex: '0 0 auto', width: 26, alignSelf: 'stretch', border: '1px solid rgba(148,163,184,0.25)',
-    borderRadius: 8, background: 'rgba(15,23,42,0.55)', color: '#fff', fontSize: 18, cursor: 'pointer',
+    flex: '0 0 auto', width: 26, alignSelf: 'stretch', border: 'none',
+    borderRadius: 6, background: 'rgba(127,127,127,0.09)', color: '#5b6167', fontSize: 14, cursor: 'pointer',
   }
   return (
     <div>
@@ -776,36 +778,35 @@ function MotionStyleCarousel(props: {
 /** ⭐O368b：字幕位置 / 字号 / 主色微调（真实写入 VisualScript v2 的 captionOffsetY / captionScale / theme.accent）。 */
 function MotionTuneBar(props: { tune: MotionTune; disabled?: boolean; onChange: (t: MotionTune) => void }): JSX.Element {
   const t = props.tune
-  const chip = (active: boolean): React.CSSProperties => ({
-    padding: '2px 8px', fontSize: 11, borderRadius: 6, cursor: props.disabled ? 'default' : 'pointer',
-    border: `1px solid ${active ? '#3b82f6' : 'rgba(148,163,184,0.3)'}`,
-    background: active ? 'rgba(59,130,246,0.18)' : 'transparent', color: 'inherit',
-  })
+  /* ⭐O507：位置/字号/主色三组微调改规范 wizSegCtrl+wizSeg 胶囊分段（弃自造 chip 行）。
+   * 主色色块保留圆形色样（色值本身就是要展示的内容），但选中态改规范描边。 */
+  const segGroup = (label: string, options: Array<{ l: string; v: number | string }>, current: number | string, onPick: (v: number | string) => void, extra?: React.ReactNode): JSX.Element => (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <span style={{ fontSize: 12, color: '#8a9097' }}>{label}</span>
+      <span className={css.wizSegCtrl} style={{ display: 'inline-flex' }}>
+        {options.map(o => (
+          <button key={String(o.l)} type="button"
+            className={`${css.wizSeg} ${current === o.v ? css.wizSegOn : ''}`}
+            disabled={props.disabled}
+            style={props.disabled ? { opacity: 0.6, cursor: 'default' } : undefined}
+            onClick={() => onPick(o.v)}>{o.l}</button>
+        ))}
+        {extra ?? null}
+      </span>
+    </span>
+  )
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 12px', alignItems: 'center', fontSize: 11, marginTop: 8, opacity: props.disabled ? 0.6 : 1 }}>
-      <span>位置：
-        {[{ l: '偏上', v: -0.08 }, { l: '标准', v: 0 }, { l: '偏下', v: 0.06 }].map(o => (
-          <button key={o.l} type="button" style={chip(t.offsetY === o.v)} disabled={props.disabled}
-            onClick={() => props.onChange({ ...t, offsetY: o.v })}>{o.l}</button>
-        ))}
-      </span>
-      <span>字号：
-        {[{ l: '紧凑', v: 0.88 }, { l: '标准', v: 1 }, { l: '加大', v: 1.18 }].map(o => (
-          <button key={o.l} type="button" style={chip(t.scale === o.v)} disabled={props.disabled}
-            onClick={() => props.onChange({ ...t, scale: o.v })}>{o.l}</button>
-        ))}
-      </span>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>主色：
-        <button type="button" title="跟随风格默认色" style={{ ...chip(t.accent === ''), padding: '2px 6px' }} disabled={props.disabled}
-          onClick={() => props.onChange({ ...t, accent: '' })}>默认</button>
-        {MOTION_ACCENTS.map(c => (
+      {segGroup('位置', [{ l: '偏上', v: -0.08 }, { l: '标准', v: 0 }, { l: '偏下', v: 0.06 }], t.offsetY, v => props.onChange({ ...t, offsetY: v as number }))}
+      {segGroup('字号', [{ l: '紧凑', v: 0.88 }, { l: '标准', v: 1 }, { l: '加大', v: 1.18 }], t.scale, v => props.onChange({ ...t, scale: v as number }))}
+      {segGroup('主色', [{ l: '默认', v: '' }], t.accent, () => props.onChange({ ...t, accent: '' }),
+        MOTION_ACCENTS.map(c => (
           <button key={c} type="button" title={c} aria-label={`主色 ${c}`} disabled={props.disabled}
             onClick={() => props.onChange({ ...t, accent: c })}
             style={{ width: 16, height: 16, borderRadius: '50%', background: c, cursor: 'pointer',
               border: t.accent === c ? '2px solid #fff' : '1px solid rgba(148,163,184,0.5)',
               boxShadow: t.accent === c ? '0 0 0 2px #3b82f6' : 'none' }} />
-        ))}
-      </span>
+        )))}
     </div>
   )
 }
@@ -4171,9 +4172,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             onClick={() => setLightbox({ src: `/hl/local-media?path=${encodeURIComponent(storyboardSheet)}`, alt: `分镜板（${segCount} 段）` })} />
         </div>
       ) : null}
-      {storyboardImages.length === 0 && !storyboardBusy ? (
-        primaryBtn(`生成分镜静帧（${segCount} 段 × 1 张）`, false, () => { void dispatchStoryboard() })
-      ) : null}
+
       {storyboardImages.length > 0 ? (
         <div style={BOX}>
           <div className={css.wizFieldLabel}>B-roll 联动配图（已随分镜自动生成 · 讲到拆解/产品/数据时自动弹出）</div>
@@ -4191,9 +4190,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           ) : null}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {ghostBtn(brollBusy ? '正在自动生成 B-roll…' : brollAssets.length > 0 ? '重出 3 张 B-roll 配图' : '补生成 B-roll 配图', () => { void dispatchBroll() })}
-            <button type="button" className={css.wizBtn} onClick={() => setBrollEnabled(v => !v)}>
-              {brollEnabled ? '✓ 已启用 B-roll 联动' : '已关闭 B-roll 联动'}
-            </button>
+            {ghostBtn(brollEnabled ? '✓ 已启用 B-roll 联动（点一下关闭）' : '已关闭 B-roll 联动（点一下启用）', () => { setBrollEnabled(v => !v) })}
           </div>
         </div>
       ) : null}
@@ -4245,7 +4242,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       })}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('storyboard')))}
-        {primaryBtn('全部确认，下一步', !allConfirmed, () => goNext(nextFrom('storyboard')))}
+        {storyboardImages.length === 0 && !storyboardBusy
+          ? primaryBtn(`生成分镜静帧（${segCount} 段 × 1 张）`, false, () => { void dispatchStoryboard() })
+          : primaryBtn('全部确认，下一步', !allConfirmed, () => goNext(nextFrom('storyboard')))}
       </div>
       {lightbox !== null ? (
         <ImageLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />
