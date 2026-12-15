@@ -357,7 +357,7 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
   }
 
   /* ══ 派发②：出配图 ══ */
-  const dispatchGenerate = async (): Promise<void> => {
+  const dispatchGenerate = async (userRegenerate = false): Promise<void> => {
     setBusy(true)
     setFailureNote('')
     dispatchTimeRef.current = Date.now() - 5000
@@ -384,7 +384,10 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
         + '⛔ 首图文字不超过 12 字；⛔ 不放二维码/联系方式（违规）。',
       '4. 其余图要有**信息层次**：展开讲（步骤/对比/细节）→ 补充证明（场景/前后/参数/清单）。'
         + '⛔ 不要所有图都是产品图摆拍。',
-      '5. ⛔**合规**：不许出现未提供的价格/认证/销量/功效宣称；不许编造品牌与数据。',
+      '5. ⛔**合规**：不许出现未提供的价格/认证/销量/功效宣称；不许编造品牌与数据。'
+        + (userRegenerate
+          ? '本次是用户明确点击「重试」要求重做：每张调 `heightlab_image_generate` 时必须传 `user_requested_regenerate: true`（生成守卫按张记账，允许用户要求的一次重做，每张最多 1 次）；⛔ 仍只重做一次、不许多次尝试。'
+          : ''),
       '6. 每张出完调 `workflow_stage`（template=小红书图文, status=update, detail="第 N 张完成"）。',
       '7. ⭐**交付必须回传全部配图路径**：`workflow_stage(template=小红书图文, stage=交付, status=done, '
         + 'deliverable="<第1张路径>,<第2张路径>,...">` —— 多张用逗号分隔。'
@@ -555,7 +558,7 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('specs'))}
-        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate() }) : null}
+        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate(true) }) : null}
       </div>
     </>)
   }
@@ -568,7 +571,7 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSub}>{note}</div>
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('specs'))}
-        {primaryBtn('重试', false, () => { void dispatchGenerate() })}
+        {primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
       </div>
     </>)
   }
@@ -606,7 +609,7 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
       {hasImages ? ghostBtn('再写一篇', () => goLook('topic')) : ghostBtn('回去改参数', () => goLook('specs'))}
       {hasImages || copyDraft.trim() !== ''
         ? primaryBtn('完成', false, finish)
-        : primaryBtn('重试', false, () => { void dispatchGenerate() })}
+        : primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
     </div>
   </>)
 }

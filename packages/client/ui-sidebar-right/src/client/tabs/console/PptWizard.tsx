@@ -360,7 +360,7 @@ export function PptWizard(props: TemplateWizardProps): ReactNode {
   }
 
   /* ══ 派发②：逐页创作 + 交付 ══ */
-  const dispatchGenerate = async (): Promise<void> => {
+  const dispatchGenerate = async (userRegenerate = false): Promise<void> => {
     setBusy(true)
     setFailureNote('')
     dispatchTimeRef.current = Date.now() - 5000
@@ -394,7 +394,10 @@ export function PptWizard(props: TemplateWizardProps): ReactNode {
       '5. **版式硬要求**：正文 ≥24pt、标题 ≥40pt、每页尽量 ≤60 字；'
         + '⛔ 不要把要讲的整段话放到页面上（那是讲稿不是幻灯片）；'
         + '⛔ 不要小字号密集表格（投影后看不清）。',
-      '6. **事实只能来自材料**：⛔ 不许编造数据/引用/案例；材料没有的标「待补充」。',
+      '6. **事实只能来自材料**：⛔ 不许编造数据/引用/案例；材料没有的标「待补充」。'
+        + (userRegenerate
+          ? '本次是用户明确点击「重试」要求重做：过程中如需配图调 `heightlab_image_generate` 时必须传 `user_requested_regenerate: true`（每张最多重做 1 次）；⛔ 仍只重做一次、不许多次尝试。'
+          : ''),
       '7. 每页完成后调 `workflow_stage`（template=PPT生成, status=update, detail="第 N 页完成"）。',
       '8. **交付**：`build` 产出的 `演示文稿.html` 是**主产物**（自包含单文件，双击全屏播放）。'
         + '如需可编辑 PPTX，可试 `export-pptx`；**若环境缺转换组件，不要失败**——'
@@ -578,7 +581,7 @@ export function PptWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('回去看大纲', () => goLook('outline'))}
-        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate() }) : null}
+        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate(true) }) : null}
       </div>
     </>)
   }
@@ -591,7 +594,7 @@ export function PptWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSub}>{note}</div>
       <div className={css.wizActions}>
         {ghostBtn('回去看大纲', () => goLook('outline'))}
-        {primaryBtn('重试', false, () => { void dispatchGenerate() })}
+        {primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
       </div>
     </>)
   }
@@ -625,7 +628,7 @@ export function PptWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
     <div className={css.wizActions}>
       {hasFile ? ghostBtn('再做一份', () => goLook('brief')) : ghostBtn('回去改大纲', () => goLook('outline'))}
-      {hasFile ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
+      {hasFile ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
     </div>
   </>)
 }

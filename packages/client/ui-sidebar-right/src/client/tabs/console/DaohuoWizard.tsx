@@ -595,7 +595,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
   }, [cast, charactersVersion])
 
   /* ══ 派发②：开始生成（含用户改过的口播文案）══ */
-  const dispatchGenerate = async (): Promise<void> => {
+  const dispatchGenerate = async (userRegenerate = false): Promise<void> => {
     setBusy(true)
     setFailureNote('')
     await persistDaohuoCharacter()
@@ -644,8 +644,11 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
       '4. 每段生成完调 `workflow_stage`（template=带货视频, status=update, detail="第 N 段完成"）。',
       `5. 全部段落完成后调 \`heightlab_video_assemble\` 合成**无字幕干净母版**（含人声与 BGM；\`voice="${assetOwnsVoice ? 'segment' : cast === 'none' ? 'none' : 'file'}"\`${assetOwnsVoice ? '' : cast === 'none' ? '' : ', audio_path="<voice_studio 音频路径>"'}${bgmArg !== '' ? `, ${bgmArg}` : ''}, bgm_volume=0.15, trim_dead_tail=true, crossfade_ms=80\`），⛔ 不要手工拼 ffmpeg。`,
       `6. ⭐**默认必须带字幕包装**：调 \`heightlab_motion_package(action="render", master_path="<干净母版路径>", quality="final", output_dir=原目录/packaged, script={version:2, duration:<母版实际秒数>, styleId:"${motionStyleId}", aspect:"9:16", captions:[按确认口播稿逐字填写], audio:{bgmTrack:"none", loudnessTargetLufs:-14}}\`) 输出带单行字幕与卖点卡的包装成片。`,
-      '7. ⭐**交付前自检**：确认包装成片存在、字幕非空、音轨与时长合格（⛔ 禁止把未烧字幕的母版当包装成片交付），然后回传 `workflow_stage(template=带货视频, stage=交付, status=done, deliverable="<带包装成片绝对路径>", clean_master="<无字幕干净母版绝对路径>")`。',
-      '8. 任一环节失败：`workflow_stage(template=带货视频, status=blocked, detail="<人话原因+用户该做什么>")`，⛔禁止静默降级。',
+      (userRegenerate
+        ? '7. 本次是用户明确点击「重试」要求重做：每段调 `heightlab_video_generate` 时必须传 `user_requested_regenerate: true`（生成守卫按段记账，允许用户要求的一次重做，每段最多 1 次）；⛔ 仍只重做一次、不许多次尝试。'
+        : '7. ⛔ 不自动重生成：某段不达标也**如实记录并直接交付**（用户铁律 O508：一次成片、一次 OK），由用户决定是否重做（用户明确说「重做这一段」时才传 `user_requested_regenerate: true`，每段最多 1 次）。'),
+      '8. ⭐**交付前自检**：确认包装成片存在、字幕非空、音轨与时长合格（⛔ 禁止把未烧字幕的母版当包装成片交付），然后回传 `workflow_stage(template=带货视频, stage=交付, status=done, deliverable="<带包装成片绝对路径>", clean_master="<无字幕干净母版绝对路径>")`。',
+      '9. 任一环节失败：`workflow_stage(template=带货视频, status=blocked, detail="<人话原因+用户该做什么>")`，⛔禁止静默降级。',
     ].filter(Boolean).join('\n')
 
     try {
@@ -964,7 +967,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('specs'))}
-        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate() }) : null}
+        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate(true) }) : null}
       </div>
     </>)
   }
@@ -977,7 +980,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSub}>{note}</div>
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('specs'))}
-        {primaryBtn('重试', false, () => { void dispatchGenerate() })}
+        {primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
       </div>
     </>)
   }
@@ -1008,7 +1011,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
     <div className={css.wizActions}>
       {hasVideo ? ghostBtn('再做一条', () => goLook('selling')) : ghostBtn('回去改参数', () => goLook('specs'))}
-      {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
+      {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
     </div>
   </>)
 }

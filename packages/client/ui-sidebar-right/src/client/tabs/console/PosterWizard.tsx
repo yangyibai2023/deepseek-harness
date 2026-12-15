@@ -517,7 +517,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
   }
 
   /* ══ 派发：把任务交给左侧对话（隐藏注入通道，界面零提示词泄露）══ */
-  const dispatchGenerate = async (): Promise<void> => {
+  const dispatchGenerate = async (userRegenerate = false): Promise<void> => {
     setBusy(true)
     setFailureNote('')
     goNext('generating')
@@ -628,8 +628,10 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       '5. ⭐**每张生成完必须调 `heightlab_poster_check` 自检**'
         + '（expected_title 填主标题、original_prompt 填你刚才用的 prompt）。'
         + '它会把「标题错字 / 多余文字（价格/促销语/二维码/水印）/ 出现人物 / 截图残留 / 产品走形 / 主体不突出」逐项判出来。',
-      '5.1 有 FAIL 项时：**用返回的 repair_prompt 重生成一次**（最多一次），再调一次质检确认；'
-        + '⛔不要跳过质检直接交付——用户会看到错字和多余文字。',
+      (userRegenerate
+        ? '5.1 本次是用户明确点击「重试」要求重做：每张调 `heightlab_image_generate` 时必须传 `user_requested_regenerate: true`（生成守卫按张记账，允许用户要求的一次重做，每张最多 1 次）；⛔ 仍只重做一次、不许多次尝试，重做后再调一次质检确认。'
+        : '5.1 有 FAIL 项时：⛔ **不自动重生成**——把 FAIL 项与返回的 repair_prompt 原样告诉用户，由用户决定是否重做（用户明确说「重做那张」时才传 `user_requested_regenerate: true` 重做 1 次）。用户铁律 O508：一次成片、一次 OK。'
+        + '⛔不要跳过质检直接交付——用户会看到错字和多余文字。'),
       '6. 全部通过后用 workflow_stage 上报（**template=海报图片**, stage=交付, status=done），deliverable 填成品路径。',
       /* 同上：只有真的传了产品图，才存在「归一化失败」这条路径。 */
       productImgs.length > 0
@@ -1140,7 +1142,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('回到方案', () => goLook('specs'))}
-        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate() }) : null}
+        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate(true) }) : null}
       </div>
     </>)
   }
@@ -1155,7 +1157,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSub}>{note}</div>
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('specs'))}
-        {primaryBtn('重试', false, () => { void dispatchGenerate() })}
+        {primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
       </div>
     </>)
   }
@@ -1186,7 +1188,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
     <div className={css.wizActions}>
       {hasPosters ? ghostBtn('再做一张', () => goLook('style')) : ghostBtn('回去改参数', () => goLook('specs'))}
-      {hasPosters ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
+      {hasPosters ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
     </div>
   </>)
 }

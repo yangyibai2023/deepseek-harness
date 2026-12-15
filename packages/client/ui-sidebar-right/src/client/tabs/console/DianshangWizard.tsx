@@ -452,7 +452,7 @@ export function DianshangWizard(props: TemplateWizardProps): ReactNode {
   }
 
   /* ══ 派发②：开始生成 ══ */
-  const dispatchGenerate = async (): Promise<void> => {
+  const dispatchGenerate = async (userRegenerate = false): Promise<void> => {
     setBusy(true)
     setFailureNote('')
     dispatchTimeRef.current = Date.now() - 5000
@@ -485,7 +485,10 @@ export function DianshangWizard(props: TemplateWizardProps): ReactNode {
         + '功效宣称/成分参数/品牌商标/检测报告。画面上的字只能来自用户给的文案或图里能直接看到的客观特征。',
       '4. 每张生成完调 `workflow_stage`（template=电商图片, status=update, detail="第 N 张完成"）。',
       '5. 全部通过后调 `heightlab_poster_check` 逐张自检（标题文字准确/无多余文字/产品一致/主体突出/'
-        + '无界面残留）。有 FAIL **如实记录并直接交付**（⛔ 不自动重生成；用户铁律 O508：一次成片、一次 OK）。只有用户明确说「重做那张」时才用返工提示重做并传 `user_requested_regenerate: true`（最多 1 次）。',
+        + '无界面残留）。'
+        + (userRegenerate
+          ? '本次是用户明确点击「重试」要求重做：每张调 `heightlab_image_generate` 时必须传 `user_requested_regenerate: true`（生成守卫按张记账，允许用户要求的一次重做，每张最多 1 次）；⛔ 仍只重做一次、不许多次尝试。'
+          : '有 FAIL **如实记录并直接交付**（⛔ 不自动重生成；用户铁律 O508：一次成片、一次 OK）。只有用户明确说「重做那张」时才用返工提示重做并传 `user_requested_regenerate: true`（最多 1 次）。'),
       '6. ⭐**交付必须回传全部图片路径**：`workflow_stage(template=电商图片, stage=交付, status=done, '
         + 'deliverable="<第1张路径>,<第2张路径>,...">` —— 多张用逗号分隔。'
         + '⛔ 不传这一项，右侧结果页永远拿不到图。',
@@ -733,7 +736,7 @@ export function DianshangWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('specs'))}
-        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate() }) : null}
+        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate(true) }) : null}
       </div>
     </>)
   }
@@ -746,7 +749,7 @@ export function DianshangWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSub}>{note}</div>
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('specs'))}
-        {primaryBtn('重试', false, () => { void dispatchGenerate() })}
+        {primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
       </div>
     </>)
   }
@@ -778,7 +781,7 @@ export function DianshangWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
     <div className={css.wizActions}>
       {hasImages ? ghostBtn('再做一批', () => goLook('mode')) : ghostBtn('回去改参数', () => goLook('specs'))}
-      {hasImages ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
+      {hasImages ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
     </div>
   </>)
 }

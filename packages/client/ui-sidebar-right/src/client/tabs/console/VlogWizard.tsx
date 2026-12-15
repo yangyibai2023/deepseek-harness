@@ -364,7 +364,7 @@ export function VlogWizard(props: TemplateWizardProps): ReactNode {
   }
 
   /* ══ 派发②：开始生成 ══ */
-  const dispatchGenerate = async (): Promise<void> => {
+  const dispatchGenerate = async (userRegenerate = false): Promise<void> => {
     setBusy(true)
     setFailureNote('')
     dispatchTimeRef.current = Date.now() - 5000
@@ -396,7 +396,9 @@ export function VlogWizard(props: TemplateWizardProps): ReactNode {
         + 'deliverable="<成片绝对路径>")` —— 不传这一项，右侧结果页永远拿不到视频。',
       '8. 生成完必须自检五项：字段对应（原文/字数/时长/镜头/动作无遗漏）／动作不越界／'
         + '画面可读（≤5 个关键元素）／文字准确无臆造／音频与画面长度差 < 0.5 秒。'
-        + '有 FAIL **如实记录并直接交付**（⛔ 不自动重生成；用户铁律 O508：一次成片、一次 OK）。只有用户明确说「重做这一段」时才重做并传 `user_requested_regenerate: true`（每段最多 1 次）。',
+        + (userRegenerate
+          ? '本次是用户明确点击「重试」要求重做：每段调 `heightlab_video_generate` 时必须传 `user_requested_regenerate: true`（生成守卫按段记账，允许用户要求的一次重做，每段最多 1 次）；⛔ 仍只重做一次、不许多次尝试。'
+          : '有 FAIL **如实记录并直接交付**（⛔ 不自动重生成；用户铁律 O508：一次成片、一次 OK）。只有用户明确说「重做这一段」时才重做并传 `user_requested_regenerate: true`（每段最多 1 次）。'),
       '9. 任一环节失败：`workflow_stage(template=Vlog视频, status=blocked, detail="<人话原因+用户该做什么>")`，'
         + '⛔禁止静默降级。',
     ].filter(Boolean).join('\n')
@@ -570,7 +572,7 @@ export function VlogWizard(props: TemplateWizardProps): ReactNode {
       ) : null}
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('specs'))}
-        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate() }) : null}
+        {stalled !== null ? primaryBtn('重试', false, () => { void dispatchGenerate(true) }) : null}
       </div>
     </>)
   }
@@ -583,7 +585,7 @@ export function VlogWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizSub}>{note}</div>
       <div className={css.wizActions}>
         {ghostBtn('回去改参数', () => goLook('specs'))}
-        {primaryBtn('重试', false, () => { void dispatchGenerate() })}
+        {primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
       </div>
     </>)
   }
@@ -612,7 +614,7 @@ export function VlogWizard(props: TemplateWizardProps): ReactNode {
     ) : null}
     <div className={css.wizActions}>
       {hasVideo ? ghostBtn('再做一条', () => goLook('script')) : ghostBtn('回去改参数', () => goLook('specs'))}
-      {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate() })}
+      {hasVideo ? primaryBtn('完成', false, finish) : primaryBtn('重试', false, () => { void dispatchGenerate(true) })}
     </div>
   </>)
 }
