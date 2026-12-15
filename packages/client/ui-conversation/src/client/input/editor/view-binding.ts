@@ -66,7 +66,10 @@ export function installDraftWheel(scrollRef: RefObject<HTMLDivElement>): (() => 
   const el = scrollRef.current
   if (el === null) return
   const onWheel = (e: WheelEvent): void => {
+    /* ⭐O258：composerSeat 移出 scrollport 后，draft 的最近祖先不再是滚动体；
+     * 从会话内容区（[data-conversation-content]）里找它的直接滚动子项。 */
     const host = el.closest('[data-conversation-scroll]')
+      ?? el.closest('[data-conversation-content]')?.querySelector<HTMLElement>(':scope > [data-conversation-scroll]')
     if (!(host instanceof HTMLElement) || e.deltaY === 0) return
     const atTop = el.scrollTop <= 0
     const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 1

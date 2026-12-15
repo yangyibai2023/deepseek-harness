@@ -503,7 +503,7 @@ describe('ConversationRoot resident composer', () => {
     expect(b.lineageOwners.at(-1)?.openTitle).toBeUndefined()
   })
 
-  it('active phase: fixed header outside the scrollport; sticky composer seat inside it', () => {
+  it('active phase: fixed header outside the scrollport; composer seat is a flow sibling OUTSIDE it (O258)', () => {
     const b = mount(sessionSnapshotOf())
     const host = b.view.container.querySelector('[data-conversation-scroll]')
     const seat = b.view.container.querySelector('[data-composer-seat]')
@@ -512,9 +512,13 @@ describe('ConversationRoot resident composer', () => {
     expect(host).not.toBeNull()
     expect(seat).not.toBeNull()
     expect(header).not.toBeNull()
-    // Header is column chrome above the scrollport; the seat sticks inside it.
+    // Header is column chrome above the scrollport.
     expect(host?.contains(header)).toBe(false)
-    expect(host?.contains(seat)).toBe(true)
+    // ⭐O258：composerSeat 移出滚动体 → 是 [data-conversation-content] 的流内兄弟
+    // （天然不随滚动移动；sticky 弹簧感根治）。
+    expect(host?.contains(seat)).toBe(false)
+    expect(seat?.parentElement).toBe(host?.parentElement)
+    expect(host?.parentElement?.getAttribute('data-conversation-content')).toBe('')
     expect(seat?.contains(textarea)).toBe(true)
     expect(b.slotCalls).toContain('conversation.session.header.lineage')
     expect(b.slotCalls).toContain('conversation.header.leading')
@@ -523,7 +527,7 @@ describe('ConversationRoot resident composer', () => {
     expect(b.slotCalls).toContain('conversation.session.header.corner')
   })
 
-  it('sticky composer seat wraps the whole overlay chain, not only the fallback stack', () => {
+  it('composer seat wraps the whole overlay chain, not only the fallback stack', () => {
     const b = mount(sessionSnapshotOf(), undefined, undefined, { overlayTakeover: true })
     const seat = b.view.container.querySelector('[data-composer-seat]')
     const takeover = b.view.getByTestId('composer-takeover')
@@ -619,7 +623,7 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByRole('textbox')).toBeTruthy()
   })
 
-  it('same textarea DOM node survives the hero → active flip into the sticky scrollport', () => {
+  it('same textarea DOM node survives the hero → active flip (seat stays outside the scrollport, O258)', () => {
     const b = mount(sessionSnapshotOf({ blank: true }))
     const before = b.view.getByRole('textbox')
     act(() => { b.wiring.setDraft('kept across flip') })
@@ -632,7 +636,8 @@ describe('ConversationRoot resident composer', () => {
     expect(after).toBe(before)
     expect(b.wiring.snapshot.draft).toBe('kept across flip')
     expect(b.store.store.getSnapshot().draft).toEqual({ text: 'kept across flip', references: [] })
-    expect(b.view.container.querySelector('[data-conversation-scroll]')?.contains(after)).toBe(true)
+    expect(b.view.container.querySelector('[data-conversation-scroll]')?.contains(after)).toBe(false)
+    expect(b.view.container.querySelector('[data-conversation-content]')?.contains(after)).toBe(true)
     expect(b.view.queryByTestId('hero-headline')).toBeNull()
     expect(b.view.getByTestId('view-chat')).toBeTruthy()
   })

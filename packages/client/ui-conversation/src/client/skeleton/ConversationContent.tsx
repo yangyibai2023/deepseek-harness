@@ -395,6 +395,9 @@ export function ConversationContent(props: ConversationContentProps) {
   const seatResizeRef = useCallback((seat: HTMLDivElement | null): void => {
     seatObserver.current?.disconnect()
     seatObserver.current = null
+    /* ⭐O258：composerSeat 已移出 scrollBody，成为 .body（[data-conversation-content]）
+     * 的最后一个流内子项 → seat.parentElement = .body（不再是滚动体）。
+     * 变量仍发布在 .body 上；scrollBody 及其中的视图是它的后代，CSS 变量照常继承。 */
     const scroller = seat?.parentElement ?? null
     if (seat === null || scroller === null) return
     seatObserver.current = new ResizeObserver(() => {
@@ -693,10 +696,24 @@ export function ConversationContent(props: ConversationContentProps) {
           <QuotaNotice />
         </div>
       )}
+      {/*
+       * ⭐⭐⭐O258（2026-12-04 用户：「整个对话页面上下滑动时，输入框会像弹簧
+       * 一样跟着动，这是不对的，输入框应该不能跟着滑动」）——**结构性根治**：
+       *
+       * 旧结构把 composerSeat 放在 `.scrollBody`（overflow-y:auto 的滚动体）
+       * 内部，用 `position: sticky; bottom: 0` 假装固定。sticky 的元素平时在
+       * 流内，滚动/惯性/回弹时先跟内容走一小段才粘住 → 被放大成「弹簧感」
+       * （O257 曾改 absolute 导致旧对话输入框滚出视野，已回滚）。
+       *
+       * 现在：composerSeat 是 `.scrollBody` 的**兄弟**（.body flex 列的最后一
+       * 行）——滚动体只装 Views，seat 天然不参与滚动，不需要 sticky/absolute。
+       * hero 态 scrollBody 为空（Views 为 null）→ CSS 里 `display:none`，
+       * seat 仍以 margin-top 定位在原落点（几何不变）。
+       */}
       <div className={css.scrollBody} data-conversation-scroll="">
         {sessionId === undefined ? null : <Views />}
-        {composerSeat}
       </div>
+      {composerSeat}
       <WidthControls container={body} phase={phase} />
     </div>
   )

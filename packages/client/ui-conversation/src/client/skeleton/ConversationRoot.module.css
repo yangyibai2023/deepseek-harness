@@ -638,13 +638,13 @@
    * ⛔ 在那之前，先回滚到 sticky 保证可用（弹簧感是体验问题，
    *    输入框消失是可用性问题 —— 后者绝不可接受）。
    */
-  position: sticky;
-  bottom: 0;
-  /* 2026-10-19 用户实测（团队模式点 BOT）：空会话（active 但没有任何消息）
-   * 时 viewArea 高度为 0，sticky 元素的静态位置就在容器顶部——输入框因此
-   * 贴在页面最上方、下方全空白。margin-top:auto 在内容不足时吸收剩余空间
-   * 把 seat 推到底部；有消息时它解析为 0，不影响正常滚动。 */
-  margin-top: auto;
+  /* ⭐⭐⭐O258（2026-12-16 用户：「输入框会像弹簧一样跟着动，应该不能跟着
+   * 滑动」）——**结构性根治**：composerSeat 已移出 `.scrollBody`（见
+   * ConversationContent.tsx JSX），成为 `.body` flex 列的最后一个流内兄弟。
+   * 滚动体只装 Views → seat 天然不参与滚动，不需要 sticky（弹簧感来源）也不需要
+   * absolute（O257 失败案：旧对话输入框滚出视野）。⛔ 不要再给它加 position 定位。
+   * padding/margin 对齐 scrollBody 的 2px 右偏移，保持输入卡与转写同轴。 */
+  margin-right: 2px;
   /* Above markdown CodeBlock sticky banners (z-index 6) so the footer never
    * paints under a sticking code header while scrolling. */
   z-index: 7;
@@ -694,7 +694,9 @@
   overflow: hidden;
 }
 
-.scrollBody:has([data-conversation-composer-overlay]) > .composerSeat {
+/* ⭐O258：seat 已不在 scrollBody 内（是 .body 的直接子项）→ 覆盖态改为挂
+   .body（它 position:relative）。视图仍是 scrollBody 里全高自滚（见上一条）。 */
+.body:has([data-conversation-composer-overlay]) > .composerSeat {
   position: absolute;
   /* Chat's seat rides this box's content box, which its own scrolling shortens
      by the bar's width; the overlay seat is against the padding box, so it
@@ -748,15 +750,11 @@
   min-width: 0;
 }
 
-/* Hero: the composer sits inside the session scroll body; center there so
-   the tree seat matches active (sticky footer) without a Root remount.
-   HeightLab 2026-09-15：hero 页整体固定，不因模板浮层出现滚动条/滚动，
-   避免输入框在模板收起展开时晃动（模板内容由内部 .scroll 自行滚动）。
-   迁移时此处被误改成 overflow-y: auto → 首页可滚动，按稳定线归位为 hidden。 */
+/* ⭐O258：hero 态 scrollBody 里没有任何内容（Views 为空；composerSeat 已
+   移到 .body 直接子项）——隐藏它，让 seat 直接按 margin-top 落在原坐标
+   （与旧「scrollBody flex 列 justify-start + 内含 seat」几何一致）。 */
 .root[data-phase='hero'] .scrollBody {
-  justify-content: center;
-  overflow-x: hidden;
-  overflow-y: hidden;
+  display: none;
 }
 
 /* HeightLab：新会话页整体上移（中心从 50% → 30%，即上移 20% 视口高度），

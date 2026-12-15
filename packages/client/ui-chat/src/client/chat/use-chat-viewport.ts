@@ -70,7 +70,10 @@ export class ChatViewport {
   attach(list: HTMLElement, column: HTMLElement): void {
     this.detach()
     const scroller = list.closest<HTMLElement>('[data-conversation-scroll]') ?? list
-    const composer = scroller.querySelector<HTMLElement>('[data-composer-seat]')
+    /* ⭐O258：composerSeat 已移出 scrollport（是 [data-conversation-content] 的直接子项），
+     * 先在同级找；兼容旧结构再退回 scroller 内部查。 */
+    const composer = scroller.parentElement?.querySelector<HTMLElement>(':scope > [data-composer-seat]')
+      ?? scroller.querySelector<HTMLElement>('[data-composer-seat]')
     const spacer = list.querySelector<HTMLElement>('[data-chat-turn-spacer]')
     const elements = { list, column, scroller, composer, spacer }
     this.elements = elements
