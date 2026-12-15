@@ -1138,7 +1138,7 @@
 
 .wizFileState { color: #8a9097; flex-shrink: 0; }
 
-.wizFileOk { color: #0a8f4b; flex-shrink: 0; font-weight: 600; }
+.wizFileOk { color: var(--dsw-alias-text-primary, #111); flex-shrink: 0; font-weight: 600; } /* O511：黑白灰，禁绿 */
 
 .wizFileBtn {
   border: none;
@@ -1209,16 +1209,89 @@
   color: var(--dsw-alias-text-secondary, #595959);
 }
 
-.wizStatRow { display: flex; gap: 8px; }
-
-.wizStatChip {
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(127, 127, 127, 0.07);
+/* ⭐O511（1216 用户令）：设计风格只是黑白灰——绿色的「脚本 ✓/分镜 ✓/钩子 ✓」
+ * 状态药丸删除，换成拆解结果全量卡（统计瓦片/分镜卡/信息行/物件标签）。 */
+.wizStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.wizStat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 10px;
+  border-radius: 12px;
+  background: rgba(127, 127, 127, 0.06);
+  min-width: 0;
+}
+.wizStatValue {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-text-primary, #111);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wizStatLabel {
+  font-size: 11px;
+  color: #8a9097;
+}
+.wizSectionTitle {
   font-size: 12px;
   font-weight: 600;
-  color: #0a8f4b;
+  color: #8a9097;
+  letter-spacing: 0.02em;
 }
+.wizShotList { display: flex; flex-direction: column; gap: 8px; }
+.wizShotCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(127, 127, 127, 0.06);
+  min-width: 0;
+}
+.wizShotHead { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.wizShotIdx {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: #111;
+  border-radius: 999px;
+  padding: 1px 8px;
+  flex-shrink: 0;
+}
+.wizShotTime { font-size: 12px; color: #8a9097; flex-shrink: 0; }
+.wizShotKind {
+  font-size: 12px;
+  color: #595959;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.wizShotAction {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-text-primary, #1f1f1f);
+}
+.wizShotMeta { display: flex; gap: 6px; font-size: 12px; line-height: 18px; color: #8a9097; }
+.wizShotMetaLabel { color: #a8aeb5; flex-shrink: 0; }
+.wizTagRow { display: flex; flex-wrap: wrap; gap: 5px; }
+.wizTag {
+  font-size: 11px;
+  line-height: 16px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.09);
+  color: #595959;
+}
+.wizKvList { display: flex; flex-direction: column; gap: 6px; }
+.wizKvRow { display: flex; gap: 8px; font-size: 12px; line-height: 18px; }
+.wizKvKey { color: #a8aeb5; flex-shrink: 0; width: 34px; }
+.wizKvVal { color: #595959; min-width: 0; }
 
 /* 选择大卡：默认灰底圆角，选中黑底白字（无边框）。 */
 .wizChoices {
@@ -1289,7 +1362,7 @@
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
 }
-.wizImgOk { color: #7dffb2; }
+.wizImgOk { color: rgba(255, 255, 255, 0.78); } /* O511：黑白灰，禁绿 */
 
 .wizImgRemove {
   position: absolute;
@@ -1440,7 +1513,7 @@
 }
 
 /* O175 v5：链接识别实时反馈（提取到=绿，未检测到=灰底明示原因）。 */
-.wizLinkHintOk { color: #0a8f4b; font-size: 12px; }
+.wizLinkHintOk { color: var(--dsw-alias-text-primary, #111); font-size: 12px; } /* O511：黑白灰，禁绿 */
 .wizLinkHintBad {
   color: var(--dsw-alias-text-secondary, #595959);
   font-size: 12px;

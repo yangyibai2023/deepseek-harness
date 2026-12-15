@@ -303,6 +303,55 @@ interface WizardTodo {
 }
 
 /**
+ * ⭐O511（1216 用户实测「拆解完成时页面只有几个标签是不对的，其实拆解出了很多信息」）：
+ * 拆解结果全量摘要——来自宿主 `/hl/scene-summary`（整理 taskDir/scene_manifest.json）。
+ * 展示用，字段全部可空（manifest 缺/旧版就跳过那一行，⛔ 不编造）。
+ */
+interface SceneSummaryScene {
+  id: number
+  start: number | null
+  end: number | null
+  shot: string
+  action: string
+  camera: string
+  causality: string
+  emotion: string
+  subtitle: string
+  hasPerson: boolean | null
+  faceVisible: boolean | null
+  objects: string[]
+  physics: Record<string, string>
+}
+interface SceneSummaryEffect {
+  start: number | null
+  end: number | null
+  desc: string
+  pos: string
+  size: string
+  style: string
+}
+interface SceneSummary {
+  duration: number | null
+  width: number | null
+  height: number | null
+  fps: number | null
+  ratio: string
+  takeType: string
+  shotCount: number | null
+  note: string
+  hook: string
+  style: string
+  audio: string
+  smallText: string
+  subtitleFull: string
+  subtitleStyle: string
+  subtitlePosition: string
+  effects: SceneSummaryEffect[]
+  scenes: SceneSummaryScene[]
+  profile: { audioKind: string; shots: Array<{ shotId: number | null; subtitleMode: string }> } | null
+}
+
+/**
  * ⭐O175az：**模板 Agent 向导的 props 契约**（所有模板向导必须同构）。
  *
  * 抽成导出类型的原因：`ConsoleBody` 的 `AGENT_WIZARDS` 表要求所有向导组件
@@ -419,6 +468,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
+  /* ⭐O511：拆解结果全量摘要（拆解完成屏用；null=未加载/旧任务无 manifest）。 */
+  const [sceneSummary, setSceneSummary] = useState<SceneSummary | null>(null)
   /* ⭐O417：上传槽类型提示（图片槽收到视频/非图片时明确告知，不再静默吞掉）。 */
   const [uploadNote, setUploadNote] = useState('')
   /* O175aq：失败提示独立存放（只给失败屏用），不与会画在「拆解完成」/「完成了」屏的
@@ -504,6 +555,23 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           known: true,
         })
       } catch { /* 宿主不在线：保持保守默认 */ }
+    })()
+    return () => { cancelled = true }
+  }, [hydrated, sessionId, screen])
+  /* ⭐O511：拆解完成屏加载**拆解全量摘要**（逐镜动作/机位/物件/物理/动效/钩子/风格/声音）。
+   * 只在 analyzeResult 屏拉一次；失败/无 manifest → sceneSummary=null（退回旧摘要文案）。 */
+  useEffect(() => {
+    if (!hydrated || sessionId === '') return
+    if (screen !== 'analyzeResult') return
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch(`/hl/scene-summary?session=${encodeURIComponent(sessionId)}`)
+        const j = (await res.json()) as { ok?: boolean; known?: boolean; summary?: SceneSummary }
+        if (cancelled) return
+        if (j?.known === true && j.summary !== undefined && j.summary !== null) setSceneSummary(j.summary)
+        else setSceneSummary(null)
+      } catch { /* 宿主不在线：保持旧摘要 */ }
     })()
     return () => { cancelled = true }
   }, [hydrated, sessionId, screen])
@@ -2758,20 +2826,138 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   }
 
   if (screen === 'analyzeResult') {
+    /* ⭐⭐⭐O511（1216 用户实测）：「点击拆解完成时，页面只有几个标签是不对的。
+     * 它其实拆解出了很多信息，应该用符合我们右侧边栏 UI 规范的形式，把拆解的内容
+     * 在侧边栏里也展示出来，让用户觉得我们很高级。」
+     * 「那个绿色的对勾也不应该出现，因为我们的设计风格只是黑白灰。」
+     *
+     * 数据 = 宿主 `/hl/scene-summary`（整理 taskDir/scene_manifest.json + media_profile）。
+     * 版式 = 全黑白灰：统计瓦片（时长/画幅/镜数/分辨率）→ 钩子卡 → 分镜卡列表
+     * （镜号胶囊 + 时间区间 + 景别/机位运镜 + 动作 + 物件标签 + 情绪）→ 原片信息
+     * （风格/声音/字幕/小字）→ 瞬态动效（有才显示）。⛔ 无绿勾、无彩色。 */
+    const sum = sceneSummary
+    const fmtSec = (v: number | null): string => (v === null ? '' : `${v.toFixed(v % 1 === 0 ? 0 : 2)}s`)
+    const stats: Array<{ label: string; value: string }> = []
+    if (sum !== null) {
+      if (sum.duration !== null) stats.push({ label: '时长', value: `${sum.duration.toFixed(2)}s` })
+      if (sum.ratio !== '') stats.push({ label: '画幅', value: sum.ratio })
+      const sc = sum.shotCount ?? (sum.scenes.length > 0 ? sum.scenes.length : null)
+      if (sc !== null) stats.push({ label: '分镜', value: `${String(sc)} 镜` })
+      if (sum.width !== null && sum.height !== null) stats.push({ label: '分辨率', value: `${String(sum.width)}×${String(sum.height)}` })
+    }
+    const infoRows: Array<{ key: string; val: string }> = []
+    if (sum !== null) {
+      if (sum.style !== '') infoRows.push({ key: '风格', val: sum.style })
+      if (sum.audio !== '') infoRows.push({ key: '声音', val: sum.audio })
+      const subParts = [sum.subtitleFull, sum.subtitleStyle, sum.subtitlePosition].filter(x => x !== '')
+      if (subParts.length > 0) infoRows.push({ key: '字幕', val: subParts.join('；') })
+      if (sum.smallText !== '') infoRows.push({ key: '小字', val: sum.smallText })
+      if (sum.fps !== null) infoRows.push({ key: '帧率', val: `${String(sum.fps)}fps` })
+      if (sum.note !== '') infoRows.push({ key: '镜头', val: sum.note })
+    }
     return shell(
       <>
         <div className={css.wizTitle}>拆解完成</div>
         <div className={css.wizSub}>原片的脚本、分镜与钩子已提取完毕，确认无误后开始改造。</div>
-        <div className={css.wizSummary}>
-          {safeNote(resultNote) !== '' ? safeNote(resultNote) : '拆解摘要已在左侧对话生成（时长 / 分镜 / 钩子），可直接进入下一步。'}
-        </div>
-        <div className={css.wizStatRow}>
-          <span className={css.wizStatChip}>脚本 ✓</span>
-          <span className={css.wizStatChip}>分镜 ✓</span>
-          <span className={css.wizStatChip}>钩子 ✓</span>
-        </div>
+        {sum !== null ? (
+          <>
+            {stats.length > 0 ? (
+              <div className={css.wizStats}>
+                {stats.map(st => (
+                  <div key={st.label} className={css.wizStat}>
+                    <span className={css.wizStatValue}>{st.value}</span>
+                    <span className={css.wizStatLabel}>{st.label}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {sum.hook !== '' ? (
+              <div className={css.wizSummary}>
+                <span className={css.wizKvKey} style={{ display: 'block', marginBottom: 4, width: 'auto' }}>开头钩子</span>
+                {sum.hook}
+              </div>
+            ) : null}
+            {sum.scenes.length > 0 ? (
+              <>
+                <div className={css.wizSectionTitle}>分镜</div>
+                <div className={css.wizShotList}>
+                  {sum.scenes.map(sc => (
+                    <div key={`shot-${String(sc.id)}`} className={css.wizShotCard}>
+                      <div className={css.wizShotHead}>
+                        <span className={css.wizShotIdx}>镜 {sc.id}</span>
+                        {sc.start !== null && sc.end !== null ? (
+                          <span className={css.wizShotTime}>{fmtSec(sc.start)} – {fmtSec(sc.end)}</span>
+                        ) : null}
+                        {sc.shot !== '' ? <span className={css.wizShotKind}>{sc.shot}</span> : null}
+                      </div>
+                      {sc.action !== '' ? <div className={css.wizShotAction}>{sc.action}</div> : null}
+                      {sc.camera !== '' ? (
+                        <div className={css.wizShotMeta}>
+                          <span className={css.wizShotMetaLabel}>机位</span>
+                          <span>{sc.camera}</span>
+                        </div>
+                      ) : null}
+                      {sc.emotion !== '' ? (
+                        <div className={css.wizShotMeta}>
+                          <span className={css.wizShotMetaLabel}>情绪</span>
+                          <span>{sc.emotion}</span>
+                        </div>
+                      ) : null}
+                      {sc.objects.length > 0 ? (
+                        <div className={css.wizTagRow}>
+                          {sc.objects.map(o => <span key={o} className={css.wizTag}>{o}</span>)}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            {infoRows.length > 0 ? (
+              <>
+                <div className={css.wizSectionTitle}>原片信息</div>
+                <div className={css.wizKvList}>
+                  {infoRows.map(r => (
+                    <div key={r.key} className={css.wizKvRow}>
+                      <span className={css.wizKvKey}>{r.key}</span>
+                      <span className={css.wizKvVal}>{r.val}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            {sum.effects.length > 0 ? (
+              <>
+                <div className={css.wizSectionTitle}>瞬态动效</div>
+                <div className={css.wizShotList}>
+                  {sum.effects.map((ef, i) => (
+                    <div key={`ef-${String(i)}`} className={css.wizShotCard}>
+                      <div className={css.wizShotHead}>
+                        <span className={css.wizShotTime}>
+                          {ef.start !== null && ef.end !== null ? `${fmtSec(ef.start)} – ${fmtSec(ef.end)}` : ''}
+                        </span>
+                        {ef.style !== '' ? <span className={css.wizShotKind}>{ef.style}</span> : null}
+                      </div>
+                      <div className={css.wizShotAction}>{ef.desc}</div>
+                      {ef.pos !== '' || ef.size !== '' ? (
+                        <div className={css.wizShotMeta}>
+                          <span className={css.wizShotMetaLabel}>位置</span>
+                          <span>{[ef.pos, ef.size].filter(x => x !== '').join(' · ')}</span>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </>
+        ) : (
+          <div className={css.wizSummary}>
+            {safeNote(resultNote) !== '' ? safeNote(resultNote) : '拆解摘要已在左侧对话生成（时长 / 分镜 / 钩子），可直接进入下一步。'}
+          </div>
+        )}
         <div className={css.wizActions}>
-          {ghostBtn('重新分析一遍', () => { setResultNote(''); dispatchTimeRef.current = Date.now() - 5000; dispatchAnalyze(); goNext('analyzing') })}
+          {ghostBtn('重新分析一遍', () => { setResultNote(''); setSceneSummary(null); dispatchTimeRef.current = Date.now() - 5000; dispatchAnalyze(); goNext('analyzing') })}
           {primaryBtn('下一步', false, () => goNext('select'))}
         </div>
       </>,
@@ -3131,7 +3317,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                 ? <div className={css.wizSub}>还没有声音资产——去「资产空间 → 形象与声音」新建一个。</div>
                 : (
                   <div className={css.wizChoices}>
-                    {assetList.map(a => {
+                    {assetList.map((a) => {
                       const on = voiceAsset?.id === a.id
                       return (
                         <button
