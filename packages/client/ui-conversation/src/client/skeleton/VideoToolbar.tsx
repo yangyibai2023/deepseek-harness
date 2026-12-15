@@ -479,7 +479,16 @@ export function VideoToolbar() {
       const res = await fetch('/hl/voices', { method: 'POST', body: form })
       const data = await res.json() as Record<string, unknown>
       const ref = data.voice_reference
-      if (!res.ok || typeof ref !== 'string') return
+      /* ⭐O334（1216 0.6.0）：克隆失败原来是**静默 return**（用户看不到任何原因）。
+       * 宿主已返回人话 message（如「声音服务暂时不可用，请稍后重试。」）→ 原样透给用户，
+       * 不再裸错误码、也不再无声失败。 */
+      if (!res.ok || typeof ref !== 'string') {
+        const msg = typeof data.message === 'string' && data.message !== ''
+          ? data.message
+          : '声音克隆没有成功，请稍后重试；若持续失败请检查登录状态或账户额度。'
+        window.alert(msg)
+        return
+      }
       for (let i = 0; i < 30; i++) {
         await new Promise(r => setTimeout(r, 8000))
         try {

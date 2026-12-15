@@ -1176,6 +1176,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   /* ⭐O323 N1：自定义秒数的输入值（字符串，用户可能正在敲中间态）。 */
   const [customSeconds, setCustomSeconds] = useState(CUSTOM_SECONDS_DEFAULT)
   const [ratio, setRatio] = useState<AspectRatioId>('9:16')
+  /* ⭐O87（1216 0.6.0）：清晰度选择——默认 768P，用户主动选 2K 才按 2K 计费
+   * （会员档位单价生效后 2K 与 768P 价格不同 ×1.667）。 */
+  const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   /* ⭐O321 新增状态（第 ②/④/⑤/③ 步）。默认值即「最稳的那一档」：
    * 写法定「推荐型」之外更中性的是「解题型」→ 但罗根演示选的是推荐型；
    * 我们取「解题型」作默认（通用性最强，且不暗示"卖东西"）。
@@ -1690,7 +1693,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const buildPresetValues = (): Record<string, unknown> => {
     const src: Record<string, unknown> = {
       copyFromUser,
-      subStyleId, motionTune, brollEnabled, ratio, duration, customSeconds,
+      subStyleId, motionTune, brollEnabled, ratio, resolution, duration, customSeconds,
       writeStyle, persona, copyMode, tone, speed, figure,
       characterAssetRef: characterAsset?.ref ?? '',
       characterAssetName: characterAsset?.name ?? '',
@@ -1721,6 +1724,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       if (v.motionTune && typeof v.motionTune === 'object') setMotionTune({ ...DEFAULT_MOTION_TUNE, ...(v.motionTune as Partial<MotionTune>) })
       if (typeof v.brollEnabled === 'boolean') setBrollEnabled(v.brollEnabled)
       if (strOf('ratio') === '16:9' || strOf('ratio') === '1:1' || strOf('ratio') === '9:16') setRatio(strOf('ratio') as AspectRatioId)
+      if (strOf('resolution') === '768P' || strOf('resolution') === '2K') setResolution(strOf('resolution') as '768P' | '2K')
       if (strOf('duration') !== '') setDuration(strOf('duration') as DurationId)
       if (typeof v.customSeconds === 'number' || typeof v.customSeconds === 'string') setCustomSeconds(String(v.customSeconds))
       if (strOf('writeStyle') !== '') setWriteStyle(strOf('writeStyle') as WriteStyleId)
@@ -2931,6 +2935,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '',
       `总时长：**${durName}**｜画幅：**${ratio}**｜出镜：**${figName}**｜声音：**${vcName}**`,
       '（每段调用 `heightlab_video_generate` 时必须显式传 `ratio="' + ratio + '"`，⛔ 不许用工具默认画幅。）',
+      `清晰度：**${resolution}**${resolution === '2K' ? '（高清 2K，费用高于 768P）' : '（标准 768P）'}——每段调用 \`heightlab_video_generate\` 时必须显式传 \`quality="${resolution}"\`。`,
       /* ⭐O324：语速是**合成期参数**，必须在生成任务文本里，否则 assemble 拿不到。 */
       voice !== 'none'
         ? `语速：**${speed.toFixed(2)}×**（${speedLabel(speed)}）——真实变速，见下方第 8 条`
@@ -3495,6 +3500,17 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       {/* ⭐O431：时长 + 语速同屏——它们共同决定能说多少字，属"同一个决策"。 */}
       <div className={css.wizTitle}>做多长、说多快？</div>
       <div className={css.wizSub}>时长和语速一起决定稿子字数——我会按算出来的字数写，不多不少。</div>
+      {/* ⭐O87（1216）：清晰度选择（默认 768P；主动选 2K 才按 2K 计费） */}
+      <div className={css.wizFieldBlock}>
+        <div className={css.wizFieldLabel}>清晰度</div>
+        <div className={css.wizSegCtrl}>
+          {([['768P', '标准 768P'], ['2K', '高清 2K']] as const).map(([v, l]) => (
+            <button key={v} type="button"
+              className={`${css.wizSeg} ${resolution === v ? css.wizSegOn : ''}`}
+              onClick={() => setResolution(v)}>{l}</button>
+          ))}
+        </div>
+      </div>
       <div className={css.wizChoices}>
         {DURATIONS.map(d => (
           <button key={d.id} type="button"

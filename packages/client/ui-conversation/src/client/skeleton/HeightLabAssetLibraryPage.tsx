@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { RemoteThumb } from './RemoteThumb'
 /* O238：原菜单视图用的 css module 已无引用（三个 Manager 全用内联样式）。 */
 
 interface FaceItem {
@@ -1176,9 +1177,7 @@ function AssetOverview({ onManage }: { onManage: (view: View) => void }) {
               const hasVoice = typeof c.audio_url === 'string' && c.audio_url !== ''
               return (
                 <div key={c.character_reference} style={tileStyle}>
-                  {cover !== null
-                    ? <img src={cover} alt="" style={thumbStyle} />
-                    : <div style={thumbStyle} />}
+                  <RemoteThumb src={cover} style={thumbStyle} emptyText="无图" />
                   <div style={{ fontSize: 13, fontWeight: 500 }}>{c.name ?? '未命名人物'}</div>
                   <span style={hintText}>{hasVoice ? '形象 + 声音' : '仅形象'}</span>
                   <div style={actionRowStyle}>
@@ -1214,9 +1213,7 @@ function AssetOverview({ onManage }: { onManage: (view: View) => void }) {
           <div style={gridStyle}>
             {faces.map(f => (
               <div key={f.face_reference} style={tileStyle}>
-                {typeof f.image_url === 'string' && f.image_url !== ''
-                  ? <img src={f.image_url} alt="" style={thumbStyle} />
-                  : <div style={thumbStyle} />}
+                <RemoteThumb src={typeof f.image_url === 'string' ? f.image_url : null} style={thumbStyle} emptyText="无图" />
                 <div style={{ fontSize: 13, fontWeight: 500 }}>{f.name ?? '未命名形象'}</div>
                 <span style={hintText}>仅外观（无声音）</span>
                 <div style={actionRowStyle}>

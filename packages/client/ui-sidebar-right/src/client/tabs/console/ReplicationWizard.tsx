@@ -418,6 +418,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
+  /* ⭐O417：上传槽类型提示（图片槽收到视频/非图片时明确告知，不再静默吞掉）。 */
+  const [uploadNote, setUploadNote] = useState('')
   /* O175aq：失败提示独立存放（只给失败屏用），不与会画在「拆解完成」/「完成了」屏的
    * `resultNote` 共用——共用就会出现「拆解完成」屏里写「生成这一步没能完成」。 */
   const [failureNote, setFailureNote] = useState('')
@@ -567,6 +569,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [dispatched, setDispatched] = useState<'analyze' | 'generate' | null>(null)
   /* O175 v6 终修：派发时刻——轮询只认此之后的完成汇报（旧汇报不误触发）。 */
   const dispatchTimeRef = useRef(0)
+  /* ⭐O414：轮询响应一致性校验——会话切走后旧请求的响应必须丢弃，不得污染新会话。 */
+  const sessionIdRef = useRef(sessionId)
+  sessionIdRef.current = sessionId
 
   /* O172 demo 专用导航（定稿时移除）：sessionStorage hl-wiz-demo-screen 跳屏，
    * 供逐屏预览与验收；正常用户路径不受影响（不设置即从 upload 开始）。 */
@@ -988,9 +993,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '  动效跨在拟切点上时，把切点移到动效结束之后（或开始之前），实在避不开就并段；',
       '  ⛔ 禁止把一个动效从中间切成两半分属两段',
       '⭐拆解首选工具：heightlab_video_decompose（rea-video 引擎，零 token、确定性、秒级）——',
-      '  调用：heightlab_video_decompose(video_path="<上面的本地路径>")',
+      '  调用：heightlab_video_decompose(video_path="<上面的本地路径>", want_vlm=true)',
       '  返回：分镜切点 + 每镜制作方式（实拍/AI/数字人/3D/代码渲染）+ 复刻方案（production_plan）+ 人声/配乐/音效分轨',
-      '  ⭐需要更精确的制作方式判断时加 want_vlm=true（走 luna，按次计费）',
+      '  ⭐want_vlm=true 已默认带上：它用视觉模型复核「实拍还是 AI / 有没有人 / 在做什么」（按次计费但已切 deepseek-flash 直连，只查关键镜）',
       '  降级：仅当工具返回「服务未就绪/不可用」时，才用旧方法（模型读帧推理，抽帧密度每 0.5 秒一帧（瞬态动效高发，采样不足会漏））',
       '- 摸清原片时长、分镜切点、脚本/口播文案、前 3 秒钩子结构、字幕与声音形态',
       '- 只做拆解，不生成任何画面；改造参数由向导后续步骤下发',
@@ -1702,12 +1707,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * ⛔不要退回 `?latest=1`：那是跨会话污染的源头。 */
   const previewSinceRef = useRef(0)
   useEffect(() => {
-    if (screen !== 'copyPreview') { previewSinceRef.current = 0; return }
-    /* 时间基准：本次进入预览屏的时刻。仅在「本会话派发过任务」时才用作窗口。 */
-    previewSinceRef.current = Date.now()
+    /* ⭐O414（1213 实测「点图开新标签回来 screen 被改、轮询停摆」）：
+     * 轮询只在结果屏停止——不再因 screen 短暂离开 copyPreview 就 return 并重置
+     * previewSinceRef（那会让回看/点图/切屏后草案轮询彻底停掉）。
+     * ⭐O415：时间窗判据用 dispatchTimeRef（它已含 5s 容差），不再二次减 5000。 */
+    if (screen === 'result') { previewSinceRef.current = 0; return }
+    if (previewSinceRef.current === 0) previewSinceRef.current = Date.now()
     const iv = window.setInterval(async () => {
       try {
         const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
+        if (sessionIdRef.current !== sessionId) return
         const raw = (await res.json()) as WfStateResponse & { copy_draft?: unknown }
         const w = (raw.workflow ?? raw) as { copy_draft?: unknown; updated_at?: unknown }
         const draft = raw.copy_draft ?? w.copy_draft
@@ -1715,7 +1724,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         /* 只在「本次派发过任务」时启用时间窗（防上一支视频的旧稿串台）。
          * 快照恢复场景（dispatchTimeRef=0）不设窗——同一会话的历史草案合法。 */
         const dispatched = dispatchTimeRef.current > 0
-        if (dispatched && Number.isFinite(updatedAt) && updatedAt < dispatchTimeRef.current - 5000) return
+        if (dispatched && Number.isFinite(updatedAt) && updatedAt < dispatchTimeRef.current) return
         if (typeof draft === 'string' && draft.trim() !== '' && draft !== copyDraft) {
           /* ⭐O279：用户手动编辑过 → AI 草案只是建议，绝不覆盖（原 bug：2.5s 轮询
            * 把用户编辑冲掉，「不管怎么编辑还是会恢复」）。加载态仍要清，否则
@@ -1975,10 +1984,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
          * latest** 与之配对（经典控制台同款）。钉会话由任务文本「禁止 new_chat」
          * 承担；updated_at ≥ 派发时刻-5s 作时间窗，旧汇报不误触发。 */
         const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
+        if (sessionIdRef.current !== sessionId) return
         const raw = (await res.json()) as WfStateResponse
         const w = raw.workflow ?? raw
         const updatedAt = Date.parse(raw.updated_at ?? w.updated_at ?? '')
-        if (Number.isFinite(updatedAt) && updatedAt < dispatchTimeRef.current - 5000) return
+        if (Number.isFinite(updatedAt) && updatedAt < dispatchTimeRef.current) return
         /* O175 v7（用户实测「拆解失败却显示成功」）：失败必须显性呈现——
          * blocked → 失败屏（原因+兜底动作），绝不假装成功。
          *
@@ -2216,13 +2226,37 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     }
   }
 
+  /* ⭐O417（1213 用户实测：上传 .png 实为 MP4，read_image 白耗一轮）：
+   * 按 magic bytes 嗅探真实文件类型——图片槽只接受 PNG/JPEG/GIF/WebP。
+   * 返回 null=是图片；返回原因串=不是图片（明确提示 + 不送上传，避免模型盲试）。 */
+  const sniffImageReject = async (file: File): Promise<string | null> => {
+    try {
+      const buf = new Uint8Array(await file.slice(0, 12).arrayBuffer())
+      const b = (i: number): number => buf[i] ?? 0
+      const png = b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47
+      const jpeg = b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff
+      const gif = b(0) === 0x47 && b(1) === 0x49 && b(2) === 0x46
+      const webp = b(0) === 0x52 && b(1) === 0x49 && b(2) === 0x46 && b(3) === 0x46
+        && b(8) === 0x57 && b(9) === 0x45 && b(10) === 0x42 && b(11) === 0x50
+      if (png || jpeg || gif || webp) return null
+      const ftyp = b(4) === 0x66 && b(5) === 0x74 && b(6) === 0x79 && b(7) === 0x70
+      if (ftyp || /\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(file.name)) {
+        return `「${file.name}」其实是视频，不是图片（已忽略）。图片槽只收 JPG/PNG/WebP——视频请改挂到「换要复刻的视频/换场景的视频」槽。`
+      }
+      return `「${file.name}」不是可识别的图片格式（已忽略）。请换 JPG / PNG / WebP 图片。`
+    } catch { return null }
+  }
+
   const pickImages = async (slot: 'product' | 'character' | 'scene' | 'wardrobe', files: FileList): Promise<void> => {
     const max = slot === 'product' ? 9 : 3
     const setter = slot === 'product' ? setProductImgs : slot === 'character' ? setCharacterImgs : slot === 'wardrobe' ? setWardrobeImgs : setSceneImgs
     const kind = slot === 'product' ? '产品' : slot === 'character' ? '人物' : slot === 'wardrobe' ? '服装' : '场景'
     const current = slot === 'product' ? productImgs : slot === 'character' ? characterImgs : slot === 'wardrobe' ? wardrobeImgs : sceneImgs
     const list = [...current]
+    setUploadNote('')
     for (const file of Array.from(files).slice(0, max - list.length)) {
+      const reject = await sniffImageReject(file)
+      if (reject !== null) { setUploadNote(reject); continue }
       const row: PickedFile = { name: file.name, size: file.size, uploading: true, localUrl: URL.createObjectURL(file) }
       list.push(row)
       setter([...list])
@@ -2437,6 +2471,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           <div style={{ fontSize: 11, opacity: 0.55, marginTop: 6, textAlign: 'center' }}>
             {list.length}/{max} · 点「+」继续添加，或直接 Cmd+V 粘贴图片
           </div>
+        ) : null}
+        {uploadNote !== '' ? (
+          <div style={{ fontSize: 12, color: '#b45309', marginTop: 6, textAlign: 'center' }} role="alert">{uploadNote}</div>
         ) : null}
       </div>
     )
@@ -2748,6 +2785,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       <>
         <div className={css.wizTitle}>想改哪些东西？</div>
         <div className={css.wizSub}>选中的会依次出现一页让你填；不选 = 完全保持原片。</div>
+        {/* ⭐O341（1216 0.6.0）：长视频/多镜非阻断提示——超过 15 秒或镜头多时告知
+         * 质量风险与建议（不阻断，用户仍可继续）。判定用拆解得到的原片时长。 */}
+        {sourceFacts.known === true && sourceFacts.durationSec > 15 ? (
+          <div className={css.wizSub} style={{ color: '#8a6d3b' }}>
+            这条原片约 {Math.round(sourceFacts.durationSec)} 秒（超过 15 秒）：多镜头长视频的逐镜一致性风险更高，
+            建议先试 5 秒试演或精简到 15 秒内再量产。
+          </div>
+        ) : null}
         <div className={css.wizChoices}>
           {item('character', '换人物', '换成你的形象或资产人物')}
           {item('product', '换产品', '把原片里的产品换成你的')}
@@ -3059,18 +3104,34 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             <span className={css.wizChoiceDesc}>从「形象与声音」里选一个</span>
           </button>
         </div>
+        {/* ⭐O451（1214 用户实测「声音选择框太丑了，不符合我们的 UI 规范」）：
+         * 去掉原生 <select>（规范第五节只认 wizLinkInput/wizSegCtrl/wizDrop + wizChoice
+         * 卡片单选），改成 wizChoice 卡片列表：名称 + 一行说明，选中态 wizChoiceOn。 */}
         {voiceShown === 'asset'
           ? (
-            <label className={css.field}>
-              <span>选择声音</span>
-              <select
-                value={voiceAsset?.id ?? ''}
-                onChange={e => setVoiceAsset(assetList.find(a => a.id === e.target.value) ?? null)}
-              >
-                <option value="">请选择声音资产</option>
-                {assetList.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            </label>
+            <div className={css.wizFieldBlock}>
+              <div className={css.wizFieldLabel}>选一个声音资产</div>
+              {assetList.length === 0
+                ? <div className={css.wizSub}>还没有声音资产——去「资产空间 → 形象与声音」新建一个。</div>
+                : (
+                  <div className={css.wizChoices}>
+                    {assetList.map(a => {
+                      const on = voiceAsset?.id === a.id
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
+                          onClick={() => setVoiceAsset(on ? null : a)}
+                        >
+                          <span className={css.wizChoiceTitle}>{a.name || '未命名声音'}{on ? ' ✓' : ''}</span>
+                          <span className={css.wizChoiceDesc}>{a.isCharacterVoice === true ? '人物自带声音' : '克隆音色'}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+            </div>
           )
           : null}
         <div className={css.wizActions}>

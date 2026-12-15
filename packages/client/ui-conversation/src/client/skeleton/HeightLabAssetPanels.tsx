@@ -22,6 +22,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { RemoteThumb } from './RemoteThumb'
 
 interface VoiceItem {
   voice_reference: string
@@ -892,10 +893,10 @@ export function FaceClonePanel() {
               <div key={item.face_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
                 <div style={rowStyle}>
                   {typeof item.image_url === 'string' && item.image_url !== '' && (
-                    <img
+                    <RemoteThumb
                       src={item.image_url}
-                      alt=""
                       style={{ width: '40px', height: '40px', borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover' }}
+                      emptyText="无图"
                     />
                   )}
                   <span style={{ fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }}>
@@ -1419,10 +1420,10 @@ export function CharacterClonePanel() {
               <div key={item.character_reference} style={{ ...rowStyle, justifyContent: 'space-between' }}>
                 <div style={rowStyle}>
                   {typeof poster === 'string' && poster !== '' && (
-                    <img
+                    <RemoteThumb
                       src={poster}
-                      alt=""
                       style={{ width: '40px', height: '40px', borderRadius: 'var(--dsw-radius-md, 8px)', objectFit: 'cover' }}
+                      emptyText="无图"
                     />
                   )}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
