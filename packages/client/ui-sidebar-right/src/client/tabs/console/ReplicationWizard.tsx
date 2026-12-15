@@ -31,6 +31,11 @@ import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 
 /** ⭐O405/O409：剥离带方括号标记的「替换清单」备注块，防混入文案框并被当台词念出/烧字幕。
  * 只认 `[替换清单]` / `【替换清单】` 标记，避免误删台词里正常出现的这四个字。 */
+/** ⭐O504：换脸类模式（face_only/face_wardrobe）已隐藏——恢复旧快照时归一到 full_person。 */
+function mapVisibleCharacterMode(mode: CharacterMode): CharacterMode {
+  return mode === 'face_only' || mode === 'face_wardrobe' ? 'full_person' : mode
+}
+
 function stripCopyReplacementNotes(raw: string): string {
   const MARK = '(?:\\[替换清单\\]|【替换清单】)'
   return raw
@@ -367,7 +372,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     copy: boolean
     characterMode: CharacterMode
   }>({
-    product: false, character: false, scene: false, copy: false, characterMode: 'face_only',
+    /* ⭐O504：换脸类模式已隐藏，默认改为「换整个人」（唯一验证过的身份替换路径）。 */
+    product: false, character: false, scene: false, copy: false, characterMode: 'full_person',
   })
   const [productName, setProductName] = useState('')
   const [productImgs, setProductImgs] = useState<PickedFile[]>([])
@@ -645,13 +651,19 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             character: c.character === true,
             scene: c.scene === true,
             copy: c.copy === true,
-            /* ⭐O501：旧快照没有 characterMode → 缺省 face_only（旧行为不变）。 */
-            characterMode: normalizeCharacterMode(
-              (snap.changes as { characterMode?: unknown } | undefined)?.characterMode ?? snap.characterMode,
+            /* ⭐O501/O504：旧快照没有 characterMode → 缺省；face_only/face_wardrobe 已隐藏，
+             * 归一到 full_person（唯一验证过的身份替换路径）。 */
+            characterMode: mapVisibleCharacterMode(
+              normalizeCharacterMode(
+                (snap.changes as { characterMode?: unknown } | undefined)?.characterMode ?? snap.characterMode,
+              ),
             ),
           })
         } else if (snap.characterMode !== undefined) {
-          setChanges(c => ({ ...c, characterMode: normalizeCharacterMode(snap.characterMode) }))
+          setChanges(c => ({
+            ...c,
+            characterMode: mapVisibleCharacterMode(normalizeCharacterMode(snap.characterMode)),
+          }))
         }
         if (typeof snap.wardrobeDesc === 'string') setWardrobeDesc(snap.wardrobeDesc)
         if (typeof snap.productName === 'string') setProductName(snap.productName)
@@ -2311,10 +2323,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     nextNavigable(order, cur) as Screen
 
   /* ⭐O501：换人物 4 模式（勾选卡片 + 派发文案共用同一份定义，⛔ 不在两处各写一遍）。 */
-  const CHARACTER_MODE_OPTIONS: ReadonlyArray<{ mode: CharacterMode; title: string; desc: string }> = [
-    { mode: 'face_only', title: '只换脸', desc: '脸（五官、脸型、发型）换成参考人物；服装配饰、动作、镜头保持原片' },
+  /* ⭐O504（1215 用户拍板「把换脸先隐藏了」）：经 5 次受控实验证实，H3 在视频参考在场时
+   * 无法做「只换脸」类身份移植（0/5，含官方 Ref2VA 标签与 [video editing] 框架）；
+   * 唯一稳定的身份替换路径是「换整个人」（3/3）。因此 UI 只暴露 换整个人 / 只换服装，
+   * face_only 与 face_wardrobe 标记 hidden 不再渲染（契约机制保留，旧快照归一到 full_person）。 */
+  const CHARACTER_MODE_OPTIONS: ReadonlyArray<{ mode: CharacterMode; title: string; desc: string; hidden?: boolean }> = [
+    { mode: 'face_only', title: '只换脸', desc: '脸（五官、脸型、发型）换成参考人物；服装配饰、动作、镜头保持原片（即将上线）', hidden: true },
     { mode: 'wardrobe_only', title: '只换服装', desc: '只把衣服/配饰换成新服装；脸、发型、肤色、手部保持原片' },
-    { mode: 'face_wardrobe', title: '换脸 + 换服装', desc: '脸（五官、脸型、发型）换成参考人物 + 服装配饰换成新服装；动作、镜头保持原片' },
+    { mode: 'face_wardrobe', title: '换脸 + 换服装', desc: '脸（五官、脸型、发型）换成参考人物 + 服装配饰换成新服装；动作、镜头保持原片（即将上线）', hidden: true },
     { mode: 'full_person', title: '换整个人', desc: '脸、发型、肤色、手部、身材、服装配饰全部换成参考人物' },
   ]
 
@@ -2752,7 +2768,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
               会绕开「文案确认 → 选声音」两屏（等于给了一条后门）。
               现在改成**沿步序走**（goNext(firstSubAfterSelect())），保证任何路径都经过声音屏。 */}
           {ghostBtn('全不选，保持原片', () => {
-            const next = { product: false, character: false, scene: false, copy: false, characterMode: 'face_only' as CharacterMode }
+            const next = { product: false, character: false, scene: false, copy: false, characterMode: 'full_person' as CharacterMode }
             setChanges(next)
             /* 步序依赖 changes，setState 是异步的 → 用 next 现算一次下一屏，
              * ⛔ 不能等重渲染后再读 changes（会拿到旧值）。 */
@@ -2822,7 +2838,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           先选要换哪一层（可点选切换）：
         </div>
         <div className={css.wizChoices}>
-          {CHARACTER_MODE_OPTIONS.map((opt) => {
+          {CHARACTER_MODE_OPTIONS.filter(o => !o.hidden).map((opt) => {
             const on = characterMode === opt.mode
             return (
               <button

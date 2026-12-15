@@ -57,7 +57,8 @@ export type FlowScreen =
  */
 export type CharacterMode = 'face_only' | 'wardrobe_only' | 'face_wardrobe' | 'full_person'
 export const CHARACTER_MODES: readonly CharacterMode[] = ['face_only', 'wardrobe_only', 'face_wardrobe', 'full_person']
-export const DEFAULT_CHARACTER_MODE: CharacterMode = 'face_only'
+/** ⭐O504：换脸类模式 UI 已隐藏，缺省改为换整个人（与 mcp changeContract 同步）。 */
+export const DEFAULT_CHARACTER_MODE: CharacterMode = 'full_person'
 
 export function normalizeCharacterMode(v: unknown): CharacterMode {
   return v === 'wardrobe_only' || v === 'face_wardrobe' || v === 'full_person' || v === 'face_only'
