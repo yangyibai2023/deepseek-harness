@@ -64,7 +64,7 @@ const searchWrap: CSSProperties = {
 }
 const searchInput: CSSProperties = {
   flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent',
-  fontSize: 13, color: 'var(--dsw-alias-label-primary)',
+  fontSize: 14, color: 'var(--dsw-alias-label-primary)',
 }
 
 const pillRow: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6 }
@@ -104,26 +104,28 @@ const coverImg: CSSProperties = {
 }
 const nameText: CSSProperties = {
   display: 'block',
-  fontSize: 13, fontWeight: 500, lineHeight: '20px',
+  /* ⭐O292：按 MiniMax 设计语言提取报告（2026-12-16）密度放大一档：
+   * body-small 14px（原 13px）——观感差异主因是字号阶梯而非字体（两侧都是苹方）。 */
+  fontSize: 14, fontWeight: 500, lineHeight: '20px',
   color: 'var(--dsw-alias-label-primary)',
   whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
 }
 const descText: CSSProperties = {
-  display: 'block', fontSize: 12, lineHeight: '16px', marginTop: 1,
+  display: 'block', fontSize: 13, lineHeight: '18px', marginTop: 1,
   color: 'var(--dsw-alias-label-secondary)',
   whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
 }
 const useBtn: CSSProperties = {
   flex: '0 0 auto', alignSelf: 'center', minHeight: 30, padding: '0 10px',
   display: 'inline-flex', alignItems: 'center',
-  borderRadius: 8, fontSize: 13, fontWeight: 500,
+  borderRadius: 8, fontSize: 14, fontWeight: 500,
   background: 'var(--dsw-alias-bg-secondary, rgba(0,0,0,0.05))',
   color: 'var(--dsw-alias-label-primary)',
 }
 const moreBtn: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4,
   padding: '4px 10px', border: 'none', borderRadius: 8, background: 'transparent',
-  fontSize: 13, color: 'var(--dsw-alias-label-secondary)', cursor: 'pointer',
+  fontSize: 14, color: 'var(--dsw-alias-label-secondary)', cursor: 'pointer',
 }
 
 /* ── 代码画的分类渐变图标（封面缺失时的兜底）────────────────────────────── */
