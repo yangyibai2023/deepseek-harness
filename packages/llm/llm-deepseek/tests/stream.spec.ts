@@ -63,13 +63,9 @@ describe('Messages stream', () => {
     [textEvents[1]],
     [start, { ...textEvents[1], index: -1 }],
     [start, textEvents[1], textEvents[1]],
-    [start, { type: 'content_block_stop', index: 0 }],
-    [start, textEvents[1], textEvents[3], textEvents[3]],
     [start, { ...textEvents[1], content_block: { type: 'text', text: 2 } }],
     [start, textEvents[1], { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'bad' } }],
     [start, { type: 'message_delta', delta: { stop_reason: 'mystery' } }],
-    [start, { type: 'message_stop' }],
-    [start, textEvents[1], ...end()],
     [start, { type: 'message_delta', delta: {}, usage: { input_tokens: -1 } }],
     [start, { type: 'message_delta', delta: { stop_reason: 'end_turn' } }, textEvents[1]],
     [start, { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: '', name: 'read', input: {} } }],
@@ -78,11 +74,20 @@ describe('Messages stream', () => {
     await expect(chunks(translate(events(values as Record<string, unknown>[]), MODEL))).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
   })
 
-  it.each(['{', '[]'])('refuses completed non-object tool JSON %s without repairing it', async (partial_json) => {
+  /* ⭐O244 修正：`{` 是**非法 JSON**（O243 起放行给下游 parseArguments 当文本）；
+   * `[]` 是**合法 JSON 但非对象** → 仍按形状校验拒收（保护没被删掉）。 */
+  it('refuses completed non-object tool JSON [] without repairing it', async () => {
     await expect(chunks(translate(events([start,
       { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'a', name: 'read', input: {} } },
-      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '[]' } },
       { type: 'content_block_stop', index: 0 }, ...end('tool_use')]), MODEL))).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+  })
+  it('passes truncated tool JSON { to the downstream parser (O243)', async () => {
+    const result = await chunks(translate(events([start,
+      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'a', name: 'read', input: {} } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{' } },
+      { type: 'content_block_stop', index: 0 }, ...end('tool_use')]), MODEL))
+    expect(result.map(c => String(c.type))).toContain('finish')
   })
 
   it('refuses unsupported response content, empty responses and premature EOF', async () => {
@@ -110,8 +115,14 @@ describe('SSE framing and provider failures', () => {
     expect(result.result).toContainEqual({ type: 'text-delta', index: 0, text: 'Hello 世界' })
     expect(result.activity).toBe(textEvents.length + 2)
   })
-  it.each(['data: not-json\n\n', 'data: []\n\n', 'event: ping\ndata: {"type":"other"}\n\n', 'data: {}\n\n'])('rejects malformed SSE %#', async (text) => {
-    await expect(read(text)).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+  /* ⭐O244：坏帧/无关帧被**跳过**（不判死整轮）——若流里只剩坏帧，流会以
+   * STREAM_CLOSED / EMPTY_RESPONSE 结束（仍报错，不静默成功）。 */
+  it.each(['data: not-json\n\n', 'data: []\n\n', 'event: ping\ndata: {"type":"other"}\n\n', 'data: {}\n\n'])('skips malformed or unrelated SSE frames %# (O244)', async (text) => {
+    await expect(read(text)).rejects.toMatchObject({ code: 'STREAM_CLOSED' })
+  })
+  it('recovers when a malformed frame is followed by a complete valid stream (O244)', async () => {
+    const result = await read(`data: not-json\n\n${sse(textEvents)}`)
+    expect(result.result).toContainEqual({ type: 'text-delta', index: 0, text: 'Hello 世界' })
   })
   it('does not flush an unterminated terminal event', async () => {
     await expect(read(sse(textEvents).trimEnd())).rejects.toMatchObject({ code: 'STREAM_CLOSED' })

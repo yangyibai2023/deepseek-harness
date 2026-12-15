@@ -131,7 +131,12 @@ export async function* translate(events: AsyncIterable<Record<string, unknown>>,
       }
     } else if (event.type === 'content_block_delta' || event.type === 'content_block_stop') {
       const block = blocks.get(indexOf(event))
-      if (block === undefined || block.closed) return malformed('delta/stop without an open block')
+      /* ⭐O244（1216「小流异常→整轮失败」同族三处之一）：**可恢复**——
+       * 上游偶发「重复 content_block_stop」或「块已关闭后迟到的 delta」时，
+       * 旧实现直接判死（malformed）→
+       * 整轮失败、重试同样失败。现在丢弃该孤儿事件并继续读流（已关闭块的内容
+       * 已经 emit 过，丢掉迟到 delta 不丢已产出内容；重复 stop 是幂等的）。 */
+      if (block === undefined || block.closed) continue
       if (event.type === 'content_block_delta') {
         const chunk = deltaChunk(block, event.delta)
         if (chunk !== undefined) yield chunk
@@ -145,7 +150,22 @@ export async function* translate(events: AsyncIterable<Record<string, unknown>>,
       if (delta.stop_reason != null) reason = stopReason(delta.stop_reason)
       if (event.usage !== undefined) updateUsage(usage, event.usage)
     } else {
-      if (reason === undefined || [...blocks.values()].some(block => !block.closed)) return malformed('message_stop without settled blocks and stop reason')
+      /* ⭐O244（同族第二处）：**可恢复**——
+       * 上游未发 content_block_stop 就 message_stop（块仍开着）、或没发
+       * message_delta 导致 stop_reason 缺失时，旧实现判死整轮。现在：
+       *   ① 把还开着的块自动收口（emit block-end，内容已累积在 block.content 上）；
+       *   ② stop_reason 缺失 → 按已产出内容推断（有 tool-call=tool-calls，否则 stop）；
+       *   ③ 真正的空响应（0 块 + stop）仍按原样 EMPTY_RESPONSE，不静默成功。 */
+      if (reason === undefined) {
+        const hasToolCall = [...blocks.values()].some(block => block.content.type === 'tool-call')
+        reason = hasToolCall ? { kind: 'tool-calls' } : { kind: 'stop' }
+      }
+      for (const block of blocks.values()) {
+        if (block.closed) continue
+        block.closed = true
+        if (block.content.type === 'tool-call' && block.json.length > 0) block.content.arguments = block.json
+        yield { type: 'block-end', index: block.index, block: { ...block.content } }
+      }
       if (blocks.size === 0 && reason.kind === 'stop') throw new LlmError('DeepSeek Messages returned no content', 'EMPTY_RESPONSE')
       /* ⭐⭐O243（1201 真实客户实证）—— 不再因单个工具参数 JSON 坏掉就判死整轮。
        *
