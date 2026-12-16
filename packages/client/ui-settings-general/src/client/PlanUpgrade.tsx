@@ -210,13 +210,12 @@ export function PlanUpgrade({ close }: PlanUpgradeProps) {
   /* ⭐O513（1217 用户纠偏）：2026 内容必须渲染在**升级套餐弹窗**里
    * （overlay/sheet/标题外壳），不能裸输出到积分页面里。 */
   if (catalog2026 !== undefined) {
+    /* ⭐O513（1217 用户令）：已经在订阅页里，去掉左上角重复的「升级套餐」标题，
+     * 只留右上角关闭按钮；同时顶部留白收紧，让整页内容上移。 */
     return (
-      <div className={css.overlay} role="dialog" aria-modal="true" aria-label="升级套餐">
+      <div className={`${css.overlay} ${css.overlay2026}`} role="dialog" aria-modal="true" aria-label="订阅会员">
         <div className={css.sheet}>
-          <header className={css.header}>
-            <h1 className={css.title}>升级套餐</h1>
-            <button type="button" className={css.close} aria-label="关闭" onClick={close}>×</button>
-          </header>
+          <button type="button" className={css.close2026} aria-label="关闭" onClick={close}>×</button>
           <PlanUpgrade2026 close={close} />
         </div>
       </div>

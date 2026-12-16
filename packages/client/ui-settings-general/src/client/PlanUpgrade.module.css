@@ -26,6 +26,33 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  position: relative;
+}
+
+/* ⭐O513（1217 用户令）：2026 订阅页去掉左上「升级套餐」标题 → 顶部不再需要
+ * 为透明标题栏的 macOS 三键让出 52px（标题在左会压住三键，现在只有居中的
+ * 「订阅会员」与右上角关闭按钮），顶部留白收紧到 20px，内容整体上移。 */
+.overlay2026 {
+  padding-top: 20px;
+}
+
+.close2026 {
+  position: absolute;
+  top: 0;
+  right: 0;
+  border: none;
+  background: transparent;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--dsw-alias-text-secondary, #71717a);
+  padding: 4px 8px;
+  border-radius: 8px;
+  z-index: 2;
+}
+
+.close2026:hover {
+  background: var(--dsw-alias-bg-secondary, #f4f4f5);
 }
 
 .header {
