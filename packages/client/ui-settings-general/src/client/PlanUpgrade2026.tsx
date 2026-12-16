@@ -1,18 +1,13 @@
 /**
- * ⭐⭐⭐O513（2026-12-16 用户定档，2026-12-17 按 HeightLab UI 规范重做）：2026 四档订阅页。
+ * ⭐⭐⭐O513（2026-12-16 定档；2026-12-17 按最终定档图逐项还原）：2026 四档订阅页。
  *
- * 内容/文案/结构以定档包 pricing_v11.html + HANDOVER_2026_pricing.md 为准：
- *   · 三 tab：个人版（单卡）/ 企业版（三卡并排，旗舰主推）/ 套餐对比（全字段表）；
- *   · APP 永久使用 ｜ 算力自购买之日起 365 天有效；加油包 100 元起充；
- *   · 视频只讲「最低 X 元/秒」+「最低 5 秒起」，不写积分/折扣；
- *   · 企业版专属（API Key/SOTA/服务群/客服/上手指导）只出现在企业版卡片与对比表；
- *     个人版无「团队共享空间协作」。
+ * 唯一内容/版式权威：用户提供的三张最终定档图（定档_个人版 / 定档_企业版 /
+ * 定档_套餐对比 1760px）与同源 pricing_v11.html（已入库 O513 交接目录）。
+ * 要点：四档四卡；企业三档普通权益 13 条（含团队共享空间协作）＋企业版专属 5 条；
+ * 个人版 12 条、无企业专属；对比表四组行；文案逐字不动（含「高品业务团队」）。
  *
- * 视觉遵循 HeightLab UI 规范（docs/70-PLANS/2026-11-29-HeightLab一级页设计规范.md）：
- *   无边框、灰底圆角、主数据大字号、黑白灰为主 + 克莱因蓝强调（暗色自动跟随变量）。
- *   ⛔ 全部样式在 PlanUpgrade2026.module.css，不在本文件写内联样式。
+ * 额外按用户 1217 口头指定：加油包单独成第 4 个 tab（个人版/企业版/套餐对比/加油包）。
  *
- * 数据源：/hl/plans 的 plans.tiers2026（服务端 PLANS_2026_ENABLED 下发）。
  * 结账：POST /hl/checkout（amount + planTier + planCycle）。
  */
 import { useCallback, useEffect, useState } from 'react'
@@ -54,25 +49,25 @@ export interface PlanCatalog2026 {
 
 type Tab = 'p' | 'e' | 'c' | 'b'
 
-function videoPriceText(t: PlanTier2026View): string {
-  return `最低 ${(t.videoCreditsPerSecond / 1000).toFixed(2)} 元/秒`
+function priceText(t: PlanTier2026View): string {
+  return (t.videoCreditsPerSecond / 1000).toFixed(2)
 }
 
-/** 对比表「图片额度」行（与定档表一致：约 X 张 / 不限量）。 */
+/** 对比表「图片额度」行（定档图：约 X 张 / 不限量）。 */
 function imageQuotaCell(t: PlanTier2026View): string {
   if (t.id === 'ef' || t.imageQuota.includes('不限量')) return '不限量'
   return t.imageQuota.replace('高清图', '')
 }
 
-/** 对比表「账号」行（定档表：个人版 1 个 / 企业版多账号不限量）。 */
+/** 对比表「账号」行（定档图：1 个 / 多账号不限量）。 */
 function accountCell(t: PlanTier2026View): string {
   return t.id === 'solo' ? '1 个' : t.accounts
 }
 
-/** 权益行：把「爆款视频 1:1 复刻 · …」这种「主标题 · 说明」的主标题加粗。 */
+/** 权益行：把「爆款视频 1:1 复刻 · …」这种「主标题 · 说明」的主标题加粗（定档图样式）。 */
 function FeatureLine({ text }: { text: string }): React.ReactElement {
   const idx = text.indexOf(' · ')
-  if (idx > 0 && idx <= 14) {
+  if (idx > 0 && idx <= 16) {
     return (
       <span>
         <span className={css.featureBold}>{text.slice(0, idx)}</span>
@@ -209,14 +204,17 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
     const busy = busyKey === `${t.id}:${String(t.amount)}`
     return (
       <div key={t.id} className={isHot ? `${css.card} ${css.cardHot}` : css.card}>
-        <span className={isHot ? `${css.badge} ${css.badgeHot}` : css.badge}>{t.badge}</span>
+        <div className={css.tagRow}>
+          <span className={css.badge}>{t.badge}</span>
+        </div>
         <div className={css.nameRow}>
           <span className={css.name}>{t.name}</span>
-          <span className={isHot ? `${css.nameEn} ${css.nameEnHot}` : css.nameEn}>{t.nameEn}</span>
+          <span className={css.nameEn}>{t.nameEn}</span>
         </div>
         <div className={css.positioning}>{t.positioning}</div>
         <div className={css.priceRow}>
-          <span className={isHot ? `${css.price} ${css.priceHot}` : css.price}>¥{t.amount.toLocaleString('zh-CN')}</span>
+          <span className={css.cur}>¥</span>
+          <span className={css.price}>{t.amount.toLocaleString('zh-CN')}</span>
           <span className={css.per}>／永久使用</span>
         </div>
         <button
@@ -225,62 +223,48 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
           disabled={busyKey !== undefined}
           onClick={() => { buyTier(t.id, t.amount) }}
         >{busy ? '正在创建订单…' : '立即开通'}</button>
-
+        <div className={css.line} />
         <div className={css.metrics}>
-          <div className={css.metricRow}>
+          <div className={css.metricItem}>
             <span className={css.metricLabel}>视频单价</span>
-            <span className={css.metricValue}>
-              {videoPriceText(t)}
-              <span className={css.metricSub}>最低 5 秒起</span>
-            </span>
+            <span className={css.metricValue}>最低 <span className={css.metricNum}>{priceText(t)}</span> 元/秒</span>
+            <span className={css.metricSub}>最低 5 秒起</span>
           </div>
-          <div className={css.metricRow}>
+          <div className={css.metricItem}>
             <span className={css.metricLabel}>图片额度</span>
             <span className={css.metricValue}>{t.imageQuota}</span>
           </div>
-          <div className={css.metricRow}>
+          <div className={css.metricItem}>
             <span className={css.metricLabel}>账号</span>
             <span className={css.metricValue}>{t.accounts}</span>
           </div>
         </div>
-
-        <div className={css.coreBox}>
-          <span className={css.coreTitle}>8 大核心功能</span>
+        <div className={css.line} />
+        <div className={css.core}>
+          <div className={css.coreTitle}>8 大核心功能</div>
           <div className={css.capsules}>
             {data.coreCapsules2026.map(text => (
               <span key={text} className={css.capsule}>{text}</span>
             ))}
           </div>
         </div>
-
         <ul className={css.features}>
           {t.features.map(f => (
-            <li key={f} className={css.feature}>
-              <span className={css.featureDot} aria-hidden />
-              <FeatureLine text={f} />
-            </li>
+            <li key={f} className={css.feature}><FeatureLine text={f} /></li>
           ))}
         </ul>
-
         {t.enterpriseExclusive.length > 0 && (
           <div className={css.duoBox}>
-            <span className={css.duoTitle}>企业版专属</span>
+            <div className={css.duoTitle}>企业版专属</div>
             {t.enterpriseExclusive.map(f => (
-              <span key={f} className={css.duoItem}>
-                <span className={css.featureDot} aria-hidden />
-                <span>{f}</span>
-              </span>
+              <div key={f} className={css.duoItem}>{f}</div>
             ))}
           </div>
         )}
-
-        <div className={css.fitRow}>
-          <span>适合</span>
-          <span className={css.fitValue}>{t.badge}</span>
-        </div>
-        <div className={css.topupNote}>
-          <span className={css.topupTitle}>加油包 · 随用随充</span>
-          额度用完随时加，100 元起充；加多少，还是你的会员单价。
+        <div className={css.fitRow}>适合<span className={css.fitValue}>{t.badge}</span></div>
+        <div className={css.topup}>
+          <div className={css.topupTitle}>加油包 · 随用随充</div>
+          <div className={css.topupDesc}>额度用完随时加，100 元起充；加多少，还是你的会员单价。</div>
         </div>
       </div>
     )
@@ -302,7 +286,13 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
 
   return (
     <div className={css.root}>
-      <div className={css.metaLine}>APP 永久使用 ｜ 算力自购买之日起 365 天有效</div>
+      <div className={css.hero}>
+        <h2 className={css.heroTitle}>订阅会员</h2>
+        <p className={css.heroSub}>
+          买一次，永久用。<span className={css.heroSubEm}>四个版本，功能全开</span>，按你的用量选一档。
+        </p>
+        <p className={css.heroNote}>APP 永久使用 ｜ 算力自购买之日起 365 天有效</p>
+      </div>
 
       <div className={css.tabs}>
         <div className={css.tabBox} role="tablist" aria-label="套餐分类">
@@ -349,7 +339,7 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
                 {groupRow('额度')}
                 {compareRow('价格', tiers.map(t => <span key={t.id}>¥{t.amount.toLocaleString('zh-CN')}</span>))}
                 {compareRow('使用期', tiers.map(t => <span key={t.id}>永久使用</span>))}
-                {compareRow('视频单价', tiers.map(t => <span key={t.id}>{videoPriceText(t)}</span>))}
+                {compareRow('视频单价', tiers.map(t => <span key={t.id}>最低 {priceText(t)} 元/秒</span>))}
                 {compareRow('计费起点', tiers.map(t => <span key={t.id}>最低 5 秒起</span>))}
                 {compareRow('图片额度', tiers.map(t => <span key={t.id}>{imageQuotaCell(t)}</span>))}
                 {groupRow('账号与模型')}
@@ -404,9 +394,10 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
             >充值</button>
           </div>
           {customError !== undefined && <div className={css.error}>{customError}</div>}
-          <div className={css.compareFoot}>加油包积分有效期：自购买起 365 天 ｜ 虚拟产品，一旦购买不支持退换。</div>
+          <div className={css.boosterNote}>加油包积分有效期：自购买起 365 天 ｜ 虚拟产品，一旦购买不支持退换。</div>
         </div>
       )}
+
       <label className={css.agreementRow}>
         <input
           type="checkbox" checked={agreementAccepted}
@@ -428,6 +419,7 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
           else setAgreementOpen(false)
         }} />
       )}
+      <div className={css.foot}>HEIGHTLAB 高能实验室 · 从想法到成品，一条龙</div>
     </div>
   )
 }
