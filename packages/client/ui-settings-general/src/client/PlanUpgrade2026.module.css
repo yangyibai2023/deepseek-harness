@@ -1,0 +1,551 @@
+/* ⭐O513（2026-12-17 按 HeightLab UI 规范重做）：2026 四档订阅页样式。
+ * 规范（docs/70-PLANS/2026-11-29-HeightLab一级页设计规范.md）：
+ *   · 无边框：卡片/区块一律无描边、无分割线，用灰底圆角（rgba(127,127,127,0.07) + 16px）区分层次
+ *   · 主数据突出：价格用大号字直接说话，不加灰底
+ *   · 黑白灰为主，克莱因蓝只做强调（主推卡 / 勾 / 角标），暗色主题自动跟随 CSS 变量
+ *   ⚠️ 禁止用 --dsw-alias-bg-l2 当灰底（浅色主题≈纯白，不可见）。
+ */
+
+.root {
+  --hl-kb: #002fa7;
+  --hl-on-kb: #ffffff;
+  --hl-kb-soft: rgba(0, 47, 167, 0.08);
+  --hl-fill: rgba(127, 127, 127, 0.07);
+  --hl-fill-strong: rgba(127, 127, 127, 0.12);
+  --hl-text: var(--dsw-alias-label-primary, #18181b);
+  --hl-text-2: var(--dsw-alias-label-secondary, #52525b);
+  --hl-text-3: var(--dsw-alias-label-tertiary, #a1a1aa);
+  color: var(--hl-text);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+:global(body[data-ds-dark-theme]) .root {
+  --hl-kb: #7c9bff;
+  --hl-on-kb: #0b1220;
+  --hl-kb-soft: rgba(124, 155, 255, 0.14);
+}
+
+.metaLine {
+  text-align: center;
+  font-size: 12px;
+  color: var(--hl-text-3);
+}
+
+/* ── 分组 tab（无边框，灰底胶囊）── */
+.tabs {
+  display: flex;
+  justify-content: center;
+}
+
+.tabBox {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--hl-fill);
+}
+
+.tab {
+  border: none;
+  background: transparent;
+  border-radius: 999px;
+  padding: 8px 24px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--hl-text-2);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.tab:hover {
+  color: var(--hl-text);
+}
+
+.tabOn {
+  background: var(--dsw-alias-button-primary-fill, #18181b);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  font-weight: 600;
+}
+
+/* ── 卡片 ── */
+.cardsRow {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.card {
+  flex: 1 1 330px;
+  max-width: 560px;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 22px 20px;
+  border-radius: 16px;
+  background: var(--hl-fill);
+  position: relative;
+}
+
+.cardHot {
+  background: var(--hl-kb-soft);
+}
+
+.badge {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--hl-fill-strong);
+  color: var(--hl-text-2);
+  white-space: nowrap;
+}
+
+.badgeHot {
+  background: var(--hl-kb);
+  color: var(--hl-on-kb);
+}
+
+.nameRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+  padding-right: 96px;
+}
+
+.name {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--hl-text);
+}
+
+.nameEn {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--hl-text-3);
+}
+
+.nameEnHot {
+  color: var(--hl-kb);
+}
+
+.positioning {
+  font-size: 13px;
+  color: var(--hl-text-2);
+  line-height: 1.5;
+  white-space: pre-line;
+  min-height: 20px;
+}
+
+.priceRow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.price {
+  font-size: 42px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--hl-text);
+}
+
+.priceHot {
+  color: var(--hl-kb);
+}
+
+.per {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--hl-text-2);
+}
+
+.cta {
+  width: 100%;
+  padding: 11px 0;
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--dsw-alias-button-primary-fill, #18181b);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  transition: opacity 0.15s ease;
+}
+
+.cta:hover {
+  opacity: 0.9;
+}
+
+.cta:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.ctaHot {
+  background: var(--hl-kb);
+  color: var(--hl-on-kb);
+}
+
+/* ── 关键指标 ── */
+.metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.metricRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.metricLabel {
+  color: var(--hl-text-3);
+  flex-shrink: 0;
+}
+
+.metricValue {
+  font-weight: 600;
+  color: var(--hl-text);
+  text-align: right;
+}
+
+.metricSub {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--hl-text-3);
+}
+
+/* ── 8 大核心功能 ── */
+.coreBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+}
+
+.coreTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hl-kb);
+}
+
+.capsules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.capsule {
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--hl-text-2);
+  background: var(--hl-fill);
+  white-space: nowrap;
+}
+
+/* ── 权益清单 ── */
+.features {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.feature {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--hl-text-2);
+}
+
+.featureDot {
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--hl-kb);
+  margin-top: 7px;
+}
+
+.featureBold {
+  color: var(--hl-text);
+  font-weight: 600;
+}
+
+/* ── 企业版专属 ── */
+.duoBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+}
+
+.duoTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hl-kb);
+}
+
+.duoItem {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--hl-text-2);
+}
+
+.fitRow {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--hl-text-3);
+}
+
+.fitValue {
+  color: var(--hl-text);
+  font-weight: 600;
+}
+
+.topupNote {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--hl-text-3);
+}
+
+.topupTitle {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hl-kb);
+  margin-bottom: 2px;
+}
+
+/* ── 套餐对比 ── */
+.compareCard {
+  border-radius: 16px;
+  background: var(--hl-fill);
+  padding: 20px 22px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.compareHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.compareTitle {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--hl-text);
+}
+
+.compareNote {
+  font-size: 12px;
+  color: var(--hl-text-3);
+}
+
+.compareScroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0 2px;
+  font-size: 13px;
+}
+
+.table th:first-child,
+.table td:first-child {
+  width: 28%;
+}
+
+.th {
+  padding: 8px 10px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--hl-text-2);
+}
+
+.thLabel {
+  text-align: left;
+  color: var(--hl-text-3);
+}
+
+.thHot {
+  color: var(--hl-kb);
+}
+
+.groupRow td {
+  padding: 10px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--hl-text-3);
+}
+
+.cell {
+  padding: 9px 10px;
+  text-align: center;
+  color: var(--hl-text);
+  font-weight: 500;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  border-radius: 8px;
+}
+
+.cellLabel {
+  text-align: left;
+  color: var(--hl-text-2);
+  font-weight: 500;
+  background: transparent;
+}
+
+.cellYes {
+  color: var(--hl-kb);
+  font-weight: 600;
+}
+
+.cellNo {
+  color: var(--hl-text-3);
+}
+
+.compareFoot {
+  font-size: 11px;
+  color: var(--hl-text-3);
+  line-height: 1.6;
+}
+
+/* ── 加油包 ── */
+.boosterCard {
+  border-radius: 16px;
+  background: var(--hl-fill);
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.boosterTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hl-text);
+}
+
+.boosterDesc {
+  font-size: 12px;
+  color: var(--hl-text-2);
+}
+
+.boosterRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.boosterBtn {
+  border: none;
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--dsw-alias-button-primary-fill, #18181b);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.boosterBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.boosterInput {
+  width: 176px;
+  height: 36px;
+  border: none;
+  border-radius: 10px;
+  padding: 0 12px;
+  font-size: 13px;
+  box-sizing: border-box;
+  outline: none;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  color: var(--hl-text);
+}
+
+.boosterInput::placeholder {
+  color: var(--hl-text-3);
+}
+
+.error {
+  font-size: 12px;
+  color: var(--dsw-alias-danger, #c0392b);
+}
+
+/* ── 底部协议 ── */
+.agreementRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--hl-text-3);
+  cursor: pointer;
+  user-select: none;
+  flex-wrap: wrap;
+}
+
+.agreementLink {
+  color: var(--hl-text-3);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.loading {
+  padding: 24px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--hl-text-3);
+}
+
+.loadError {
+  padding: 24px;
+  font-size: 13px;
+  color: var(--dsw-alias-danger, #c0392b);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
