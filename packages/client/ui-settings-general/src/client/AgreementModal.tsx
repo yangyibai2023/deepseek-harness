@@ -1,4 +1,10 @@
-/** 协议全文弹窗（2026-11-01）：支付前勾选的《会员订阅服务协议》点开即读。 */
+/** 协议全文弹窗（2026-11-01；1217 重做：Portal 到 body + 遮罩固定、仅协议正文内部滚动）。
+ * ⚠️ 必须 createPortal 到 document.body：调用方（PlanUpgrade overlay）带
+ * backdrop-filter:blur，会让后代 position:fixed 退化为相对该 overlay 的内容定位 →
+ * 遮罩跟着页面滚、弹窗被截断（1217 用户实测「黑底能滑动/显示一半」根因）。 */
+import { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import css from './AgreementModal.module.css'
 import { MEMBER_AGREEMENT_BODY, MEMBER_AGREEMENT_TITLE } from './MemberAgreement.ts'
 
 export interface AgreementModalProps {
@@ -6,53 +12,59 @@ export interface AgreementModalProps {
 }
 
 export function AgreementModal({ close }: AgreementModalProps): React.ReactElement {
-  return (
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+
+  /* 滚轮在遮罩/黑底上不得穿透到下层；仅协议正文内部可滚，滚到顶/底不传滚动链。 */
+  useEffect(() => {
+    const overlay = overlayRef.current
+    if (overlay === null) return
+    const onWheel = (event: WheelEvent): void => {
+      const body = bodyRef.current
+      const target = event.target as Node | null
+      if (body !== null && target !== null && body.contains(target)) {
+        const scrollable = body.scrollHeight > body.clientHeight + 1
+        if (!scrollable) { event.preventDefault(); return }
+        const atTop = body.scrollTop <= 0 && event.deltaY < 0
+        const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 1 && event.deltaY > 0
+        if (atTop || atBottom) event.preventDefault()
+        return
+      }
+      event.preventDefault()
+    }
+    overlay.addEventListener('wheel', onWheel, { passive: false })
+    return () => { overlay.removeEventListener('wheel', onWheel) }
+  }, [])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') close()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('keydown', onKey) }
+  }, [close])
+
+  return createPortal(
     <div
+      ref={overlayRef}
+      className={css.overlay}
+      data-agreement-overlay=""
       role="dialog"
       aria-modal="true"
       aria-label={MEMBER_AGREEMENT_TITLE}
       onClick={close}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 100000,
-        background: 'rgba(0,0,0,0.45)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}
     >
-      <div
-        onClick={(event) => { event.stopPropagation() }}
-        style={{
-          width: 'min(640px, 92vw)', maxHeight: '80vh',
-          background: 'var(--dsw-alias-surface-primary, #fff)',
-          color: 'var(--dsw-alias-label-primary, #111)',
-          borderRadius: 16, padding: '22px 26px',
-          display: 'flex', flexDirection: 'column', gap: 12,
-          boxShadow: '0 18px 50px rgba(0,0,0,0.25)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{MEMBER_AGREEMENT_TITLE}</h2>
-          <button
-            type="button"
-            aria-label="关闭"
-            onClick={close}
-            style={{ border: 'none', background: 'transparent', fontSize: 18, cursor: 'pointer', lineHeight: 1 }}
-          >×</button>
+      <div className={css.card} onClick={(event) => { event.stopPropagation() }}>
+        <div className={css.header}>
+          <h2 className={css.title}>{MEMBER_AGREEMENT_TITLE}</h2>
+          <button type="button" aria-label="关闭" className={css.close} onClick={close}>×</button>
         </div>
-        <div
-          style={{ overflow: 'auto', fontSize: 13, lineHeight: 1.8, whiteSpace: 'pre-wrap', paddingRight: 4 }}
-        >{MEMBER_AGREEMENT_BODY}</div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button
-            type="button"
-            onClick={close}
-            style={{
-              padding: '7px 20px', borderRadius: 8, border: 'none', cursor: 'pointer',
-              background: 'var(--dsw-alias-button-primary-fill, #111)',
-              color: 'var(--dsw-alias-label-primary-foreground, #fff)', fontSize: 13,
-            }}
-          >我已阅读</button>
+        <div ref={bodyRef} className={css.body} data-agreement-body="">{MEMBER_AGREEMENT_BODY}</div>
+        <div className={css.footer}>
+          <button type="button" className={css.readBtn} onClick={close}>我已阅读</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
