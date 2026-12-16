@@ -117,7 +117,7 @@ describe('TurnUsagePanel', () => {
     })
 
     it('拉到 /hl/turn-usage 真实扣费后标签替换为「本轮用量 N 积分」（挂载 2s 延迟落账窗口）', async () => {
-      const fetchMock = vi.fn(async () => ({
+      const fetchMock = vi.fn(async (_request: RequestInfo) => ({
         ok: true,
         json: async () => ({ ok: true, units: 833_300, credits: 2.5, creditsPerCny: 1000 }),
       }))
@@ -139,7 +139,7 @@ describe('TurnUsagePanel', () => {
     })
 
     it('拉取失败显式回退近似值，不静默假装真实口径', async () => {
-      const fetchMock = vi.fn(async () => ({ ok: false, status: 503 }))
+      const fetchMock = vi.fn(async (_request: RequestInfo) => ({ ok: false, status: 503 }))
       vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
       vi.useFakeTimers()
       try {
