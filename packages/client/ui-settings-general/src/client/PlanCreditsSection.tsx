@@ -393,9 +393,10 @@ export function PlanCreditsSection(): React.ReactElement {
                   >
                     <div style={{ minWidth: 0 }}>
                       <div>{row.model !== '' ? row.model : '模型调用'}</div>
+                      {/* O513-D1 追加拍板（1216 用户）：明细行 ⛔ 显示 token 数——
+                          用户只关心积分（「只显示积分就行了，把 Token 隐藏」）。 */}
                       <div style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>
                         {formatConsumptionTime(row.completedAt)}
-                        · 输入 {formatUnits(row.inputTokens)} / 输出 {formatUnits(row.outputTokens)} tokens
                       </div>
                     </div>
                     <div style={{ fontWeight: 600, flexShrink: 0 }}>
