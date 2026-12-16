@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import css from './PlanUpgrade.module.css'
 import { AgreementModal } from './AgreementModal.tsx'
+import { PlanUpgrade2026, type PlanCatalog2026 } from './PlanUpgrade2026.tsx'
 import { MEMBER_AGREEMENT_TITLE } from './MemberAgreement.ts'
 
 type PlanCycle = 'monthly' | 'yearly'
@@ -97,6 +98,7 @@ export interface PlanUpgradeProps {
 
 export function PlanUpgrade({ close }: PlanUpgradeProps) {
   const [catalog, setCatalog] = useState<PlanCatalogResponse['plans']>()
+  const [catalog2026, setCatalog2026] = useState<PlanCatalog2026>()
   const [cycle, setCycle] = useState<PlanCycle>('yearly')
   const [busyTier, setBusyTier] = useState<string>()
   const [error, setError] = useState<string>()
@@ -113,7 +115,12 @@ export function PlanUpgrade({ close }: PlanUpgradeProps) {
       try {
         const res = await fetch('/hl/plans', { signal: controller.signal })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = (await res.json()) as PlanCatalogResponse
+        const data = (await res.json()) as PlanCatalogResponse & { plans?: PlanCatalog2026 }
+        if (data.plans?.tiers2026 !== undefined) {
+          /* ⭐O513：服务端 2026 目录已启用 → 整页切换到四档订阅页（旧客户端不读本字段）。 */
+          setCatalog2026(data.plans)
+          return
+        }
         setCatalog(data.plans)
       } catch (err) {
         if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err))
@@ -121,6 +128,11 @@ export function PlanUpgrade({ close }: PlanUpgradeProps) {
     })()
     return () => { controller.abort() }
   }, [])
+
+  /* ⭐O513：2026 目录挂载时整页走四档订阅页（当前套餐卡/加油包照常由父级渲染）。 */
+  if (catalog2026 !== undefined) {
+    return <PlanUpgrade2026 close={close} />
+  }
 
   const tiers = catalog?.personal ?? []
   const team = catalog?.team
