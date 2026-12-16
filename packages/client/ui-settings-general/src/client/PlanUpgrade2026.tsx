@@ -52,7 +52,7 @@ export interface PlanCatalog2026 {
   coreCapsules2026: readonly string[]
 }
 
-type Tab = 'p' | 'e' | 'c'
+type Tab = 'p' | 'e' | 'c' | 'b'
 
 function videoPriceText(t: PlanTier2026View): string {
   return `最低 ${(t.videoCreditsPerSecond / 1000).toFixed(2)} 元/秒`
@@ -306,7 +306,7 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
 
       <div className={css.tabs}>
         <div className={css.tabBox} role="tablist" aria-label="套餐分类">
-          {([['p', '个人版'], ['e', '企业版'], ['c', '套餐对比']] as const).map(([key, label]) => (
+          {([['p', '个人版'], ['e', '企业版'], ['c', '套餐对比'], ['b', '加油包']] as const).map(([key, label]) => (
             <button
               key={key} type="button" role="tab" aria-selected={tab === key}
               className={tab === key ? `${css.tab} ${css.tabOn}` : css.tab}
@@ -375,37 +375,38 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
         </div>
       )}
 
-      <div className={css.boosterCard}>
-        <div>
-          <div className={css.boosterTitle}>加油包 · 随用随充</div>
-          <div className={css.boosterDesc}>额度用完随时加，100 元起充；加多少，还是你的会员单价。</div>
-        </div>
-        <div className={css.boosterRow}>
-          {data.boosters2026.map(b => (
+      {tab === 'b' && (
+        <div className={css.boosterCard}>
+          <div>
+            <div className={css.boosterTitle}>加油包 · 随用随充</div>
+            <div className={css.boosterDesc}>额度用完随时加，100 元起充；加多少，还是你的会员单价。</div>
+          </div>
+          <div className={css.boosterRow}>
+            {data.boosters2026.map(b => (
+              <button
+                key={b.id} type="button" className={css.boosterBtn}
+                disabled={busyKey !== undefined}
+                onClick={() => { buyBooster(b.amount) }}
+              >¥{b.amount} · {b.displayCredits.toLocaleString('zh-CN')} 积分</button>
+            ))}
+            <input
+              className={css.boosterInput}
+              value={customAmount}
+              placeholder="自定义（100 的整数倍）"
+              inputMode="numeric"
+              aria-label="自定义加油包金额"
+              onChange={(e) => { setCustomAmount(e.target.value.replace(/[^\d]/g, '')); setCustomError(undefined) }}
+            />
             <button
-              key={b.id} type="button" className={css.boosterBtn}
-              disabled={busyKey !== undefined}
-              onClick={() => { buyBooster(b.amount) }}
-            >¥{b.amount} · {b.displayCredits.toLocaleString('zh-CN')} 积分</button>
-          ))}
-          <input
-            className={css.boosterInput}
-            value={customAmount}
-            placeholder="自定义（100 的整数倍）"
-            inputMode="numeric"
-            aria-label="自定义加油包金额"
-            onChange={(e) => { setCustomAmount(e.target.value.replace(/[^\d]/g, '')); setCustomError(undefined) }}
-          />
-          <button
-            type="button" className={css.boosterBtn}
-            disabled={busyKey !== undefined || customAmount === ''}
-            onClick={submitCustom}
-          >充值</button>
+              type="button" className={css.boosterBtn}
+              disabled={busyKey !== undefined || customAmount === ''}
+              onClick={submitCustom}
+            >充值</button>
+          </div>
+          {customError !== undefined && <div className={css.error}>{customError}</div>}
+          <div className={css.compareFoot}>加油包积分有效期：自购买起 365 天 ｜ 虚拟产品，一旦购买不支持退换。</div>
         </div>
-        {customError !== undefined && <div className={css.error}>{customError}</div>}
-        <div className={css.compareFoot}>加油包积分有效期：自购买起 365 天 ｜ 虚拟产品，一旦购买不支持退换。</div>
-      </div>
-
+      )}
       <label className={css.agreementRow}>
         <input
           type="checkbox" checked={agreementAccepted}
