@@ -4,7 +4,7 @@
  * 唯一内容/版式权威：用户提供的三张最终定档图（定档_个人版 / 定档_企业版 /
  * 定档_套餐对比 1760px）与同源 pricing_v11.html（已入库 O513 交接目录）。
  * 要点：四档四卡；企业三档普通权益 13 条（含团队共享空间协作）＋企业版专属 5 条；
- * 个人版 12 条、无企业专属；对比表四组行；文案逐字不动（含「高品业务团队」）。
+ * 个人版 12 条、无企业专属；对比表四组行；旗舰角标「高频产出业务团队」（1217 用户改）。
  *
  * 额外按用户 1217 口头指定：加油包单独成第 4 个 tab（个人版/企业版/套餐对比/加油包）。
  *
@@ -89,6 +89,8 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
   const [pendingAction, setPendingAction] = useState<(() => void) | undefined>()
   const [customAmount, setCustomAmount] = useState('')
   const [customError, setCustomError] = useState<string>()
+  /* 1217 用户令：无默认选中（旗舰不再默认蓝框），用户点哪张选哪张。 */
+  const [selectedId, setSelectedId] = useState<string | undefined>()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -198,12 +200,15 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
   const tiers = data.tiers2026
   const solo = tiers.find(t => t.id === 'solo')
   const enterprise = tiers.filter(t => t.id !== 'solo')
-  const hotId = 'ef'
 
   const renderCard = (t: PlanTier2026View, isHot: boolean): React.ReactNode => {
     const busy = busyKey === `${t.id}:${String(t.amount)}`
     return (
-      <div key={t.id} className={isHot ? `${css.card} ${css.cardHot}` : css.card}>
+      <div
+        key={t.id}
+        className={isHot ? `${css.card} ${css.cardHot}` : css.card}
+        onClick={() => { setSelectedId(t.id) }}
+      >
         <div className={css.tagRow}>
           <span className={css.badge}>{t.badge}</span>
         </div>
@@ -228,7 +233,6 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
           <div className={css.metricItem}>
             <span className={css.metricLabel}>视频单价</span>
             <span className={css.metricValue}>最低 <span className={css.metricNum}>{priceText(t)}</span> 元/秒</span>
-            <span className={css.metricSub}>最低 5 秒起</span>
           </div>
           <div className={css.metricItem}>
             <span className={css.metricLabel}>图片额度</span>
@@ -309,12 +313,12 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
       {error !== undefined && <div className={css.error} role="alert">下单失败：{error}</div>}
 
       {tab === 'p' && solo !== undefined && (
-        <div className={css.cardsRow}>{renderCard(solo, false)}</div>
+        <div className={css.cardsRow}>{renderCard(solo, selectedId === solo.id)}</div>
       )}
 
       {tab === 'e' && (
         <div className={css.cardsRow}>
-          {enterprise.map(t => renderCard(t, t.id === hotId))}
+          {enterprise.map(t => renderCard(t, selectedId === t.id))}
         </div>
       )}
 
@@ -340,7 +344,6 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
                 {compareRow('价格', tiers.map(t => <span key={t.id}>¥{t.amount.toLocaleString('zh-CN')}</span>))}
                 {compareRow('使用期', tiers.map(t => <span key={t.id}>永久使用</span>))}
                 {compareRow('视频单价', tiers.map(t => <span key={t.id}>最低 {priceText(t)} 元/秒</span>))}
-                {compareRow('计费起点', tiers.map(t => <span key={t.id}>最低 5 秒起</span>))}
                 {compareRow('图片额度', tiers.map(t => <span key={t.id}>{imageQuotaCell(t)}</span>))}
                 {groupRow('账号与模型')}
                 {compareRow('账号', tiers.map(t => <span key={t.id}>{accountCell(t)}</span>))}

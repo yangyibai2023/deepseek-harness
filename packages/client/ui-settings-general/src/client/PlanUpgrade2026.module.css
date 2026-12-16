@@ -137,10 +137,13 @@
   border-radius: 18px;
   position: relative;
   box-sizing: border-box;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+/* 1217 用户令：选中态蓝框保留，线宽由 2px 减半到 1px（原线太粗）。 */
 .cardHot {
-  border: 2px solid var(--kb);
+  border: 1px solid var(--kb);
   box-shadow: 0 10px 34px rgba(0, 47, 167, 0.18);
 }
 
@@ -188,8 +191,7 @@
   font-weight: 700;
   color: var(--muted);
   line-height: 1.5;
-  min-height: 40px;
-  white-space: pre-line;
+  min-height: 20px;
 }
 
 .priceRow {
