@@ -129,11 +129,6 @@ export function PlanUpgrade({ close }: PlanUpgradeProps) {
     return () => { controller.abort() }
   }, [])
 
-  /* ⭐O513：2026 目录挂载时整页走四档订阅页（当前套餐卡/加油包照常由父级渲染）。 */
-  if (catalog2026 !== undefined) {
-    return <PlanUpgrade2026 close={close} />
-  }
-
   const tiers = catalog?.personal ?? []
   const team = catalog?.team
 
@@ -208,6 +203,25 @@ export function PlanUpgrade({ close }: PlanUpgradeProps) {
     ]
     return SHOW_MONTHLY_CYCLE ? options : []
   }, [])
+
+  /* ⭐O513：2026 目录挂载时整页走四档订阅页（当前套餐卡/加油包照常由父级渲染）。
+   * ⚠️ 必须放在全部 hooks 之后——早退跳过后面任何 hook = React hooks 顺序崩坏
+   *    （Rendered fewer hooks than expected → 生产 #300 空白，1216 实锤）。 */
+  /* ⭐O513（1217 用户纠偏）：2026 内容必须渲染在**升级套餐弹窗**里
+   * （overlay/sheet/标题外壳），不能裸输出到积分页面里。 */
+  if (catalog2026 !== undefined) {
+    return (
+      <div className={css.overlay} role="dialog" aria-modal="true" aria-label="升级套餐">
+        <div className={css.sheet}>
+          <header className={css.header}>
+            <h1 className={css.title}>升级套餐</h1>
+            <button type="button" className={css.close} aria-label="关闭" onClick={close}>×</button>
+          </header>
+          <PlanUpgrade2026 close={close} />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className={css.overlay} role="dialog" aria-modal="true" aria-label="升级套餐">
