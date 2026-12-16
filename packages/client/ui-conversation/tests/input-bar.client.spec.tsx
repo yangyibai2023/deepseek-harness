@@ -607,7 +607,7 @@ describe('image draft rail', () => {
     expect(result.view.getByRole('alert').textContent).toContain('只有桌面端支持添加文件夹')
   })
 
-  it('announces server attachment rejections as product copy, other codes as developer text', () => {
+  it('announces server attachment rejections as product copy, other codes as humanized text (O240)', () => {
     const attachmentError = (reason: string): SessionSnapshot['promptError'] => ({
       op: 'send',
       error: new RemoteError('session/attachment-invalid', 'raw wire text', { reason }),
@@ -616,7 +616,8 @@ describe('image draft rail', () => {
     expect(model.view.getByRole('alert').textContent).toContain('当前模型不支持图片，请切换支持图片的模型')
     cleanup()
     const unknown = bench({ promptError: attachmentError('ATTACHMENT_NOT_REFERENCED') })
-    expect(unknown.view.getByRole('alert').textContent).toContain('图片发送失败（ATTACHMENT_NOT_REFERENCED）')
+    /* O240：附件拒绝也走产品文案（不再带内部 reason 码）。 */
+    expect(unknown.view.getByRole('alert').textContent).toContain('图片发送失败，请重新添加图片后再试')
     cleanup()
     // A subagent refusal uses the same product copy for the same reason.
     const subagent = bench({
@@ -632,7 +633,9 @@ describe('image draft rail', () => {
     const other = bench({
       promptError: { op: 'send', error: new RemoteError('gateway/internal', 'boom', {}) },
     })
-    expect(other.view.getByRole('alert').textContent).toContain('boom (gateway/internal)')
+    /* ⭐O240：其他错误码/英文原文不再透出 `message (code)` —— 走人话兜底。 */
+    expect(other.view.getByRole('alert').textContent).toContain('发送失败，请稍后重试。')
+    expect(other.view.getByRole('alert').textContent).not.toContain('gateway/internal')
   })
 
   it('marks the attachment slot unavailable while the composer is locked', () => {
@@ -1751,7 +1754,7 @@ describe('strips and variants', () => {
       })
       // The toast body-portals (transformed ancestors must not trap it), so
       // queries go through the view's document-bound helpers.
-      expect(send.view.getByRole('alert').textContent).toContain('boom (session/agent-busy)')
+      expect(send.view.getByRole('alert').textContent).toContain('当前任务还在运行中，请等它结束后再发送。')
       expect(send.view.queryByRole('button', { name: 'Retry' })).toBeNull()
       act(() => { vi.advanceTimersByTime(4000) })
       expect(send.view.queryByRole('alert')).toBeNull()

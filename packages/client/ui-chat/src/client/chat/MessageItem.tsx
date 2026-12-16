@@ -9,7 +9,7 @@ import { CompactionItem } from './CompactionItem.tsx'
 import { CompactionWarnItem } from './CompactionWarnItem.tsx'
 import { ContextInjectionRow } from './ContextInjectionRow.tsx'
 import { MessageIconActions } from './MessageIconActions.tsx'
-import { HEIGHTLAB_UNKNOWN_BLOCK_TEXT, heightlabFriendlyErrorText } from './heightlab-friendly.ts'
+import { HEIGHTLAB_UNKNOWN_BLOCK_TEXT, heightlabFriendlyErrorCode, heightlabFriendlyErrorText } from './heightlab-friendly.ts'
 import { resolveTurnVerdict } from './turn-verdict.ts'
 import css from './MessageItem.module.css'
 
@@ -123,7 +123,11 @@ function failureMessage(
   if (code === 'ACCOUNT_SIGN_IN_REQUIRED') return t('message.failure.accountSignInRequired')
   if (code === 'QUOTA' || code === 'ACCOUNT_QUOTA') return t('message.failure.quota')
   if (code === 'MODEL_UNAVAILABLE') return t('message.failure.modelUnavailable')
-  return code === 'AUTH' ? t('message.failure.auth') : message
+  if (code === 'AUTH') return t('message.failure.auth')
+  /* ⭐O240（1216）：其余结构化失败码也按码出人话（不把上游英文原文给用户看）。 */
+  const byCode = heightlabFriendlyErrorCode(code)
+  if (byCode !== null) return byCode
+  return message
 }
 
 function ModelRetryItem({ node, active, t }: {

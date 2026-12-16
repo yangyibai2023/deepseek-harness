@@ -64,8 +64,49 @@ export function heightlabFriendlyErrorText(text: string): string {
   /* 上游欠费/渠道被自动禁用（New API auto_ban）也归到同一句——
    * 用户无从处理「上游余额」，暴露只会引起困惑与不信任。 */
   t = t.replace(/.*(?:insufficient[_ ]?(?:user[_ ])?quota|channel (?:disabled|banned)|auto[_ ]?ban|exceeded quota).*/i, '本轮遇到错误，请重试。')
+  /* ⭐⭐O240（1216）：**同族补全**——流层/适配器层的原始英文错误一律说人话。
+   * 这些消息直接来自 llm-deepseek / llm 适配器（translate.ts / sse.ts / adapter-failure.ts），
+   * 旧规则只覆盖了少量关键词，EMPTY_RESPONSE、UNSUPPORTED_CONTENT、malformed 细节
+   * （duplicate message_start / delta without open block / SSE mismatch …）会整段英文透出。
+   * 顺序：具体 → 泛化，放在 `\bError:` 替换之前。 */
+  t = t.replace(/.*DeepSeek Messages returned no content.*/i, '模型这次没有返回内容，请重新发送一次。')
+  t = t.replace(/.*DeepSeek Messages does not support response block.*/i, '这次返回的内容暂不支持展示，请重新发送一次。')
+  t = t.replace(/.*(?:DeepSeek Messages (?:stream|SSE|expected|request failed)|EMPTY_RESPONSE|UNSUPPORTED_CONTENT).*/i, '本轮遇到错误，请重试。')
+  t = t.replace(/.*(?:LLM adapter failed|no content blocks|empty response).*/i, '本轮遇到错误，请重试。')
   t = t.replace(/\bError:/gi, '失败：')
+  /* 最后一道：仍然没有中文、且看起来是技术英文错误 → 统一兜底（⛔ 不把英文栈原文给用户看）。 */
+  if (/^[\x00-\x7F]+$/.test(t) && /(?:error|failed|invalid|timeout|stream|json|sse|http|deepseek|llm|adapter|unknown)/i.test(t)) {
+    return '本轮遇到错误，请重试。'
+  }
   return t
+}
+
+/**
+ * ⭐O240：错误码 → 用户可读文案（单点映射）。
+ * 与 MessageItem.failureMessage 的码表配套：未命中返回 null，由调用方走文本翻译。
+ * ⛔ 文案只讲用户能做什么，不出现内部术语/供应商名/模型名/HTTP 状态码。
+ */
+export function heightlabFriendlyErrorCode(code: unknown): string | null {
+  switch (String(code ?? '').toUpperCase()) {
+    case 'RATE_LIMIT':
+    case 'RATE_LIMITED':
+    case 'UPSTREAM_RATE_LIMITED':
+      return '请求过于频繁，请稍后重试。'
+    case 'CONTEXT_WINDOW_EXCEEDED':
+      return '内容超出模型可处理范围，请精简后重试。'
+    case 'INVALID_REQUEST':
+      return '请求未完成，请检查输入后重试。'
+    case 'SERVER':
+    case 'INVALID_RESPONSE':
+      return '服务暂时不可用，请稍后重试。'
+    case 'EMPTY_RESPONSE':
+    case 'STREAM_CLOSED':
+    case 'MALFORMED_RESPONSE':
+    case 'UNSUPPORTED_CONTENT':
+      return '本轮遇到错误，请重试。'
+    default:
+      return null
+  }
 }
 
 /** 未知/内部内容块的展示占位，不暴露原始 JSON 与内部类型名。 */
