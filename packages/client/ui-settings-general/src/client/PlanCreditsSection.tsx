@@ -346,7 +346,8 @@ export function PlanCreditsSection(): React.ReactElement {
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', margin: '2px 0 6px' }}>
                     到期 {formatDate(bucket.expiresAt)}
-                    · 占总额 {bucket.unitsInitial > 0 ? Math.round(bucket.units / bucket.unitsInitial * 100) : 0}%
+                    · 已消耗 {bucket.unitsInitial > 0 ? Math.round((1 - bucket.units / bucket.unitsInitial) * 100) : 0}%
+                    · 剩余 {bucket.unitsInitial > 0 ? Math.round(bucket.units / bucket.unitsInitial * 100) : 0}%
                   </div>
                   <div style={{ height: 6, borderRadius: 3, background: 'var(--dsw-alias-bg-layer-2, rgba(0,0,0,0.05))' }}>
                     <div style={{
