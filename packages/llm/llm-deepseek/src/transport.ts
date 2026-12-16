@@ -39,7 +39,19 @@ export function providerError(raw: unknown, status: number | undefined, headers?
    * 中文「余额/额度不足」与英文 insufficient quota/balance/credits）。
    * 报文命中即 QUOTA；报文没线索才退回 AUTH（这是原先的本意）。
    * 401 同理先看报文——网关偶尔用 401 报余额。 */
-  if (isQuotaExceededError(detail) || status === 402) code = 'QUOTA'
+  /* ⭐⭐O240（1216 用户问「永远不要说上游没有钱，这个没说吧？」）：**402 双形态必须区分**。
+   * 同样是 402，有两种完全不同的主体：
+   *   ① **用户自己的余额不足** —— New API 预扣费闸门拒绝，报文是中文：
+   *      `预扣费额度失败, 用户剩余额度: ¥x, 需要预扣费额度: ¥y`（用户能解决 → QUOTA + 充值入口）。
+   *   ② **上游渠道（平台自己的 DeepSeek 账户）欠费** —— DeepSeek 官方原样 402：
+   *      `Insufficient Balance`（纯英文，带 request_id）。New API 原样转发给用户。
+   *      ⇒ 这时告诉用户「余额不足请充值」是**方向性误导**（充了也解决不了平台侧欠费），
+   *        且 1129 待办 B 已实锤发生过（`Insufficient Balance … status=402`，平台余额充足）。
+   * 判据：402 且报文**不含中文** = 上游原文 → 归 SERVER（稍后重试，零金钱字样）；
+   *       402 含中文（网关预扣费）或其它 quota 特征 → QUOTA（用户侧，可充值）。
+   * ⛔ 上游欠费的任何字样（余额/欠费/费用）永不进用户视野——用户铁律 2026-12-06。 */
+  if (status === 402 && !/[\u4e00-\u9fff]/.test(detail)) code = 'SERVER'
+  else if (isQuotaExceededError(detail) || status === 402) code = 'QUOTA'
   else if (status === 401 || status === 403 || ['authentication_error', 'permission_error'].includes(type)) code = 'AUTH'
   else if (status === 429 || type === 'rate_limit_error') code = 'RATE_LIMIT'
   else if (isContextWindowExceededError(detail)) code = 'CONTEXT_WINDOW_EXCEEDED'

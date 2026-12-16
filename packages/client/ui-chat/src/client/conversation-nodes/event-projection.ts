@@ -179,8 +179,20 @@ export function displayFailure(failure: unknown): DisplayFailure {
     + '|预扣费(?:额度)?失败|用户额度不足',
     'i',
   )
+  /* ⭐O240（1216）：rawCode 已经是**本仓结构化错误码**（全大写，transport/providerError
+   * 归一化产物）时，信任该码——不再用 message 反推。否则上游渠道欠费的
+   * `SERVER + "Insufficient Balance"` 会被这里的 QUOTA_TEXT_RE 重新改判成
+   * QUOTA → 用户看到「积分不足+充值」，而真实原因是平台侧欠费（充值解决不了，
+   * 且违反「永不向用户暴露上游金额问题」铁律——O240/1129 待办 B）。 */
+  const isHarnessCode = rawCode !== undefined && /^[A-Z][A-Z0-9_]*$/.test(rawCode)
+  /* 与 ui-chat heightlabFriendlyErrorCode 码表同步：有表义项清空原文。 */
+  const CODE_TABLE_CODES = new RegExp('^(?:' + [
+    'SERVER', 'INVALID_RESPONSE', 'EMPTY_RESPONSE', 'STREAM_CLOSED',
+    'MALFORMED_RESPONSE', 'UNSUPPORTED_CONTENT', 'CONTEXT_WINDOW_EXCEEDED',
+    'RATE_LIMIT', 'RATE_LIMITED', 'UPSTREAM_RATE_LIMITED',
+  ].join('|') + ')$')
   const looksQuota = (rawCode !== undefined && QUOTA_CODE_RE.test(rawCode))
-    || QUOTA_TEXT_RE.test(rawMessage)
+    || (!isHarnessCode && QUOTA_TEXT_RE.test(rawMessage))
     || rawCode === '402'
   if (looksQuota && rawCode !== 'QUOTA' && rawCode !== 'ACCOUNT_QUOTA') {
     return { code: 'QUOTA', message: '' }
@@ -192,6 +204,12 @@ export function displayFailure(failure: unknown): DisplayFailure {
   // 一律由 locale 按码出用户文案（余额提示条也依赖该码刷新）。
   if (code === 'AUTH' || code === 'QUOTA' || code === 'MODEL_UNAVAILABLE') {
     return { code, message: '' }
+  }
+  /* ⭐O240（1216）：其余**有码表文案**的结构化码同样清空原文——文案由码表统一出。
+   * 关键是 SERVER + "Insufficient Balance"（上游渠道欠费的原样英文 402）：
+   * 绝不能让原文进 UI（哪怕展示层会翻译），码表说「服务暂时不可用，请稍后重试」。 */
+  if (rawCode !== undefined && isHarnessCode && CODE_TABLE_CODES.test(rawCode)) {
+    return { code: rawCode, message: '' }
   }
   return {
     ...(code === undefined ? {} : { code }),

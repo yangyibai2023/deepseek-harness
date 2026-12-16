@@ -131,12 +131,16 @@ describe('SSE framing and provider failures', () => {
     await expect(read(sse([{ type: 'error', error: { type: 'overloaded_error', message: 'busy' } }]))).rejects.toMatchObject({ code: 'SERVER' })
   })
   it.each([
-    [401, {}, 'AUTH'], [403, {}, 'AUTH'], [402, {}, 'QUOTA'], [429, {}, 'RATE_LIMIT'],
+    [401, {}, 'AUTH'], [403, {}, 'AUTH'], [429, {}, 'RATE_LIMIT'],
     [400, {}, 'INVALID_REQUEST'], [413, {}, 'INVALID_REQUEST'], [503, {}, 'SERVER'], [404, {}, 'HTTP_404'],
     [undefined, { type: 'authentication_error' }, 'AUTH'], [undefined, { type: 'rate_limit_error' }, 'RATE_LIMIT'],
     [undefined, { type: 'invalid_request_error' }, 'INVALID_REQUEST'], [undefined, {}, 'SERVER'],
     [400, { message: 'maximum context length exceeded' }, 'CONTEXT_WINDOW_EXCEEDED'],
     [400, { message: 'insufficient balance' }, 'QUOTA'],
+    /* ⭐O240：402 双形态——上游渠道（平台 DeepSeek 账户）欠费的原样英文 402
+     * 归 SERVER（稍后重试，永不出现金钱字样）；用户自己的预扣费拒绝（中文）才是 QUOTA。 */
+    [402, { message: 'Insufficient Balance' }, 'SERVER'],
+    [402, { message: '预扣费额度失败, 用户剩余额度: ¥0.08, 需要预扣费额度: ¥0.15' }, 'QUOTA'],
   ])('classifies status %s and error %j', (status, error, code) => {
     expect(providerError({ error }, status)).toMatchObject({ code })
   })

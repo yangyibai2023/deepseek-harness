@@ -43,6 +43,11 @@ describe('toAssistantBlock', () => {
 
   it('redacts auth failures and presents the remaining durable values', () => {
     expect(displayFailure({ code: 'AUTH', message: 'secret' })).toEqual({ code: 'AUTH', message: '' })
+    /* ⭐O240：结构化 harness 码不被 message 反推改判——上游渠道欠费
+     * （SERVER + "Insufficient Balance"）必须保持 SERVER（服务不可用，稍后重试），
+     * 绝不改判成 QUOTA 让用户去充值（充值解决不了平台侧欠费）。 */
+    expect(displayFailure({ code: 'SERVER', message: 'Insufficient Balance' })).toEqual({ code: 'SERVER', message: '' })
+    expect(displayFailure({ code: 'HTTP_404', message: 'raw' })).toEqual({ code: 'HTTP_404', message: 'raw' })
     expect(displayFailure({ code: 'TRANSPORT', message: 'offline' }))
       .toEqual({ code: 'TRANSPORT', message: 'offline' })
     expect(displayFailure({ code: 'UNKNOWN' })).toEqual({ code: 'UNKNOWN', message: '{"code":"UNKNOWN"}' })
