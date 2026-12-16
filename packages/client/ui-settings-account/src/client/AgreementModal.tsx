@@ -9,9 +9,11 @@ import { MEMBER_AGREEMENT_BODY, MEMBER_AGREEMENT_TITLE } from './MemberAgreement
 
 export interface AgreementModalProps {
   close: () => void
+  /** 点「我已阅读并同意」：确认同意并关闭（未传时等同 close，兼容旧调用）。 */
+  onAccept?: () => void
 }
 
-export function AgreementModal({ close }: AgreementModalProps): React.ReactElement {
+export function AgreementModal({ close, onAccept }: AgreementModalProps): React.ReactElement {
   const overlayRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
 
@@ -61,7 +63,7 @@ export function AgreementModal({ close }: AgreementModalProps): React.ReactEleme
         </div>
         <div ref={bodyRef} className={css.body} data-agreement-body="">{MEMBER_AGREEMENT_BODY}</div>
         <div className={css.footer}>
-          <button type="button" className={css.readBtn} onClick={close}>我已阅读</button>
+          <button type="button" className={css.readBtn} onClick={onAccept ?? close}>我已阅读并同意</button>
         </div>
       </div>
     </div>,

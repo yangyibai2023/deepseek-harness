@@ -343,7 +343,7 @@ export function PlanUpgrade({ close }: PlanUpgradeProps) {
             >《{MEMBER_AGREEMENT_TITLE}》</a>
           </span>
         </label>
-        {agreementOpen && <AgreementModal close={() => { setAgreementOpen(false) }} />}
+        {agreementOpen && <AgreementModal close={() => { setAgreementOpen(false) }} onAccept={() => { setAgreementAccepted(true); setAgreementOpen(false) }} />}
       </div>
     </div>
   )

@@ -417,10 +417,18 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
         </span>
       </label>
       {agreementOpen && (
-        <AgreementModal close={() => {
-          if (pendingAction !== undefined) acceptAgreement()
-          else setAgreementOpen(false)
-        }} />
+        <AgreementModal
+          close={() => {
+            if (pendingAction !== undefined) acceptAgreement()
+            else setAgreementOpen(false)
+          }}
+          onAccept={() => {
+            /* ⭐1217 用户令：按钮叫「我已阅读并同意」→ 点击即自动勾选同意（并执行待购买）。 */
+            setAgreementAccepted(true)
+            if (pendingAction !== undefined) acceptAgreement()
+            else setAgreementOpen(false)
+          }}
+        />
       )}
       <div className={css.foot}>HEIGHTLAB 高能实验室 · 从想法到成品，一条龙</div>
     </div>

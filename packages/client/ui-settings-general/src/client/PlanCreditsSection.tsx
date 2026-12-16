@@ -489,7 +489,7 @@ export function PlanCreditsSection(): React.ReactElement {
       )}
 
       {planUpgradeOpen && <PlanUpgrade close={() => { setPlanUpgradeOpen(false) }} />}
-      {agreementOpen && <AgreementModal close={() => { setAgreementOpen(false) }} />}
+      {agreementOpen && <AgreementModal close={() => { setAgreementOpen(false) }} onAccept={() => { setAgreementAccepted(true); setAgreementOpen(false) }} />}
     </div>
   )
 }
