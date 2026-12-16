@@ -36,6 +36,19 @@ const ROWS = [
 ] as const
 
 /**
+ * O514（2026-12-16 用户拍板，对标 WorkBuddy 内容口径）：拆分行改**百分比简显**，
+ * ⛔ 不再显示绝对 token 数（用户原话「按百分比显示，不用显示太具体」）。
+ * 分母 = 三类合计（与色条分段同口径）；份额 >0 但四舍五入为 0 时显 `<0.1%`，
+ * 不谎报 0%。UI 样式不抄 WorkBuddy（黑白灰规范不变）。
+ */
+function formatBreakdownPercent(partTokens: number, totalTokens: number): string {
+  if (totalTokens <= 0 || partTokens <= 0) return '0%'
+  const share = partTokens / totalTokens * 100
+  const rounded = Math.round(share * 10) / 10
+  return rounded > 0 ? `${rounded}%` : '<0.1%'
+}
+
+/**
  * Format a token count for the compact context panel.
  * @param value - token count.
  * @param t - Conversation locale seat with shared compact-number templates.
@@ -351,7 +364,8 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
                         <span className={`${css.swatch} ${row.color}`} aria-hidden />
                         {t(row.label)}
                       </dt>
-                      <dd>{`~${formatTokens(breakdown[row.key], t)}`}</dd>
+                      {/* O514：拆分行按占上下文合计的百分比显示（不再显示绝对 token 数）。 */}
+                      <dd>{formatBreakdownPercent(breakdown[row.key], breakdownTotal)}</dd>
                     </div>
                   ))}
                 </dl>

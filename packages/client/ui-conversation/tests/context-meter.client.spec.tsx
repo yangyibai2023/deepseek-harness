@@ -57,9 +57,10 @@ describe('ContextMeter', () => {
     expect(panel.textContent).toContain('~32K / 128K')
     expect(panel.textContent).toContain('25%')
     expect(panel.textContent).toContain('上下文已用')
-    expect(panel.textContent).toContain('系统提示词~120')
-    expect(panel.textContent).toContain('工具定义~21.5K')
-    expect(panel.textContent).toContain('对话消息~477K')
+    // O514：拆分行改百分比简显（120/21,500/477,000 → 合计 498,620 → 0.02/4.3/95.7%）。
+    expect(panel.textContent).toContain('系统提示词<0.1%')
+    expect(panel.textContent).toContain('工具定义4.3%')
+    expect(panel.textContent).toContain('对话消息95.7%')
     // The occupancy bar splits into one colored segment per composition row.
     expect(panel.getElementsByClassName(segmentClass)).toHaveLength(3)
     // Clicking the trigger again toggles the panel shut.
@@ -76,12 +77,13 @@ describe('ContextMeter', () => {
     fireEvent.click(zhView.getByRole('button', { name: '上下文已用 25%' }))
     // The reading follows the label in Chinese and leads it in English; both
     // headers read as one sentence rather than a concatenated fragment.
+    // （2026-10-17 起弹层前置积分余额行，断言不再锚定面板开头，只锁词序。）
     expect(zhView.queryByRole('dialog')!.textContent)
-      .toMatch(/^上下文已用25%/)
+      .toMatch(/上下文已用25%/)
     const enView = meter(values, tEn)
     fireEvent.click(enView.getByRole('button', { name: '25% of context used' }))
     expect(enView.queryByRole('dialog', { name: 'of context used' })!.textContent)
-      .toMatch(/^25%of context used/)
+      .toMatch(/25%of context used/)
   })
 
   it('draws no bar segment at zero occupancy', () => {
@@ -131,15 +133,20 @@ describe('ContextMeter', () => {
 
     values = { contextPressure: { pressureTokens: 32_000 }, contextBreakdown: BREAKDOWN }
     view.rerender(<ContextMeter useProjection={(key: string) => values[key]} t={t} />)
-    expect(view.container.textContent).toBe('')
+    // 2026-10-17 余额收编后：context 消失时弹层保留（用户仍可看积分余额），
+    // 上下文区收起为空态提示——不再是旧口径「capacity 消失即关面板」。
+    const keptOpen = view.queryByRole('dialog')
+    expect(keptOpen).not.toBeNull()
+    expect(keptOpen!.textContent).toContain('积分余额')
+    expect(keptOpen!.textContent).toContain('首次对话后显示上下文占用与会话统计')
 
     values = {
       contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 },
       contextBreakdown: BREAKDOWN,
     }
     view.rerender(<ContextMeter useProjection={(key: string) => values[key]} t={t} />)
-    expect(view.getByRole('button', { name: '上下文已用 25%' }).getAttribute('aria-expanded')).toBe('false')
-    expect(view.queryByRole('dialog')).toBeNull()
+    expect(view.getByRole('button', { name: '上下文已用 25%' }).getAttribute('aria-expanded')).toBe('true')
+    expect(view.queryByRole('dialog')!.textContent).toContain('上下文已用')
   })
 
   it('closes on outside pointerdown and Escape — but not inside clicks', () => {
