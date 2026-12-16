@@ -39,6 +39,9 @@ export const TurnTailNodeView = memo(function TurnTailNodeView({
       (candidate.kind !== 'text' && candidate.kind !== 'reasoning') || candidate.text.trim() !== '') : undefined
     return block !== undefined && hasAssistantReplyContent([block])
   })
+  // O513-D2：本轮开始时间（turn/start 事件，unix ms）→ /hl/turn-usage 查询窗口起点。
+  // 历史会话 projection 未含 turn/start 时为 undefined → 单轮用量退回 token 近似。
+  const turnStartMs = useChat(snapshot => snapshot.timeline.turns.get(data.turn)?.start?.time)
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
     ? node.location.turn
     : undefined
@@ -71,7 +74,13 @@ export const TurnTailNodeView = memo(function TurnTailNodeView({
         className={css.actions}
         extraActions={assistantActions}
         usageAction={detailed && data.tokenUsage !== undefined
-          ? <TurnUsagePanel usage={data.tokenUsage} t={t} />
+          ? <TurnUsagePanel
+            usage={data.tokenUsage}
+            sinceSeconds={typeof turnStartMs === 'number' && turnStartMs > 0
+              ? Math.floor(turnStartMs / 1000)
+              : undefined}
+            t={t}
+          />
           : null}
         t={t}
       />

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
@@ -26,7 +26,8 @@ describe('TurnUsagePanel', () => {
     const view = render(<TurnUsagePanel usage={usage} t={t} />)
 
     const trigger = view.getByRole('button')
-    expect(trigger.textContent).toBe('Usage 15.8K tok')
+    // O513-D2 前置口径：未拉到真实扣费时显示 token÷1300 近似积分（15,800 → ≈12）。
+    expect(trigger.textContent).toBe('用量 ≈12 积分')
     expect(trigger.querySelector('svg')).not.toBeNull()
     expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
@@ -59,7 +60,7 @@ describe('TurnUsagePanel', () => {
     const view = render(<TurnUsagePanel usage={usage} t={t} />)
 
     const trigger = view.getByRole('button')
-    expect(trigger.textContent).toBe('Usage 150 tok')
+    expect(trigger.textContent).toBe('用量 ≈1 积分')
     fireEvent.click(trigger)
     expect(view.queryByText('Provider / model')).toBeNull()
     expect(view.queryByText('Cache hit')).toBeNull()
@@ -77,9 +78,9 @@ describe('TurnUsagePanel', () => {
     }
     const view = render(<TurnUsagePanel usage={usage} t={t} />)
     const trigger = view.getByRole('button')
-    // The pill carries the compact total; cache-hit rate and exact token
-    // counts stay in the dialog.
-    expect(trigger.textContent).toBe('Usage 1.1K tok')
+    // The pill carries the credits approximation (1,100 tok → ≈1 积分);
+    // cache-hit rate and exact token counts stay in the dialog.
+    expect(trigger.textContent).toBe('用量 ≈1 积分')
 
     fireEvent.click(trigger)
     const dialog = view.getByRole('dialog')
@@ -103,5 +104,52 @@ describe('TurnUsagePanel', () => {
     expect(view.queryByRole('dialog')).toBeTruthy()
     fireEvent.click(document.body)
     expect(view.queryByRole('dialog')).toBeNull()
+  })
+
+  describe('O513-D2 真实扣费口径', () => {
+    const usage: TurnTokenUsage = { uncachedInputTokens: 100, outputTokens: 50, totalTokens: 1_300_000 }
+
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    it('未提供 sinceSeconds 时保持近似标签（历史会话无 turn/start 兜底）', () => {
+      const view = render(<TurnUsagePanel usage={usage} t={t} />)
+      expect(view.getByRole('button').textContent).toBe('用量 ≈1,000 积分')
+    })
+
+    it('拉到 /hl/turn-usage 真实扣费后标签替换为「本轮用量 N 积分」（挂载 2s 延迟落账窗口）', async () => {
+      const fetchMock = vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ ok: true, units: 833_300, credits: 2.5, creditsPerCny: 1000 }),
+      }))
+      vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+      vi.useFakeTimers()
+      try {
+        const view = render(<TurnUsagePanel usage={usage} sinceSeconds={1_766_000_000} t={t} />)
+        expect(fetchMock).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        expect(fetchMock.mock.calls[0]?.[0]).toBe('/hl/turn-usage?since=1766000000')
+        expect(view.getByRole('button').textContent).toBe('本轮用量 2.50 积分')
+        // 打开详情面板立即重拉一次（轮结束时未落账的记录此时已 settled）。
+        fireEvent.click(view.getByRole('button'))
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('拉取失败显式回退近似值，不静默假装真实口径', async () => {
+      const fetchMock = vi.fn(async () => ({ ok: false, status: 503 }))
+      vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+      vi.useFakeTimers()
+      try {
+        const view = render(<TurnUsagePanel usage={usage} sinceSeconds={1_766_000_000} t={t} />)
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        expect(view.getByRole('button').textContent).toBe('用量 ≈1,000 积分')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 })

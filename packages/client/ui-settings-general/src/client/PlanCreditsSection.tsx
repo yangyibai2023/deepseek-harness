@@ -2,6 +2,12 @@
  * HeightLab「套餐与积分」section（2026-11-01，对标 WorkBuddy 信息结构）：
  * 当前套餐卡 → 积分总览（套餐基础/加油包与奖励）→ 积分明细（概览/消耗）→ 加油包购买。
  * 数据源：/hl/credits 桥代理（= 网关 /api/commercial/credits/overview，单一事实源）。
+ *
+ * ⭐⭐⭐O513-D1（2026-12-16 用户令「积分消耗显示明细以及真实消耗非常重要」）：
+ * 消耗明细改接 New API usage 真源（桥代理透传服务端 /credits/consumptions）。
+ * 旧实现读 commercialLedgerEntries——聊天/媒体扣费都发生在 New API 侧，
+ * ledger 生产从不写消耗行 ⇒ 明细永远空白（两账号实测「从未显示消耗」根因）。
+ * 展示积分一律消费服务端预换算字段（displayCredits/displayTotalUnits），⛔ 本地换算。
  */
 import { useCallback, useEffect, useState } from 'react'
 import { PlanUpgrade } from './PlanUpgrade.tsx'
@@ -17,12 +23,27 @@ interface CreditBucketView {
   displayUnits?: number
 }
 
-interface LedgerRow {
-  id: string
-  kind: string
+/** O513-D1：消耗明细行（New API usage 真源；displayCredits 服务端预换算）。 */
+interface ConsumptionRow {
+  completedAt: number
+  model: string
+  inputTokens: number
+  outputTokens: number
   units: number
-  modelId: string | null
-  createdAt: string | null
+  displayCredits: number
+}
+
+interface ConsumptionSummary {
+  days: number
+  units: number
+  displayCredits: number
+  truncated: boolean
+}
+
+interface ConsumptionPage {
+  items: ConsumptionRow[]
+  pagination: { page: number; pageSize: number; total: number }
+  summary: ConsumptionSummary | null
 }
 
 interface BoosterSkuView {
@@ -49,7 +70,6 @@ interface CreditsOverview {
   displayRewardUnits?: number
   buckets: CreditBucketView[]
   latestExpiry: number | null
-  ledger: LedgerRow[]
   boosters: BoosterSkuView[]
 }
 
@@ -86,26 +106,41 @@ const KIND_LABEL: Record<CreditBucketView['kind'], string> = {
   reward: '平台奖励积分',
 }
 
-const LEDGER_KIND: Record<string, string> = {
-  recharge: '充值到账',
-  consume: '消耗',
-  reserve: '预留',
-  release: '释放',
-  refund: '退款',
-  adjust: '调整',
+/* ── O513-D1：消耗明细（New API usage 真源）───────────────────────────── */
+
+const CONSUMPTION_PAGE_SIZE = 50
+
+function formatConsumedCredits(value: number): string {
+  if (!Number.isFinite(value)) return '—'
+  // 整数不带小数点，小额保留 2 位；负数（回冲）保留正负号语义由调用方处理。
+  return Number.isInteger(value) ? value.toLocaleString('zh-CN') : value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function formatConsumptionTime(completedAtSeconds: number): string {
+  if (!Number.isSafeInteger(completedAtSeconds) || completedAtSeconds <= 0) return '—'
+  return formatDate(completedAtSeconds * 1000)
 }
 
 /** 「套餐与积分」设置页：单一数据源 /hl/credits。 */
 export function PlanCreditsSection(): React.ReactElement {
   const [data, setData] = useState<CreditsOverview | null>(null)
   const [loadError, setLoadError] = useState<string>()
-  const [tab, setTab] = useState<'overview' | 'ledger'>('overview')
+  const [tab, setTab] = useState<'overview' | 'consumptions'>('overview')
   const [planUpgradeOpen, setPlanUpgradeOpen] = useState(false)
   const [agreementOpen, setAgreementOpen] = useState(false)
   const [agreementAccepted, setAgreementAccepted] = useState(true)
   const [selectedSku, setSelectedSku] = useState<string | null>(null)
   const [busySku, setBusySku] = useState<string | null>(null)
   const [buyError, setBuyError] = useState<string>()
+
+  /* O513-D1 消耗明细状态：真源分页 + 近 N 天合计。加载失败不拖垮整页
+   *（明细区独立提示），与 FIX-23「不显示误导信息」同一哲学。 */
+  const [consumptionRows, setConsumptionRows] = useState<ConsumptionRow[]>([])
+  const [consumptionSummary, setConsumptionSummary] = useState<ConsumptionSummary | null>(null)
+  const [consumptionPage, setConsumptionPage] = useState(1)
+  const [consumptionTotal, setConsumptionTotal] = useState(0)
+  const [consumptionLoading, setConsumptionLoading] = useState(false)
+  const [consumptionError, setConsumptionError] = useState<string>()
 
   /* FIX-23（0.5.5）：失败原因分因提示——与 FIX-7a「不显示误导信息」同一哲学。
    * 404 = 本地桥无 /hl/credits 路由 → runtime 过旧（混装/升级未完成），引导更新；
@@ -131,6 +166,40 @@ export function PlanCreditsSection(): React.ReactElement {
       })
   }, [])
   useEffect(() => { reload() }, [reload])
+
+  /* O513-D1：消耗明细加载（New API usage 真源，服务端预换算 displayCredits）。
+   * append=true 时为「加载更多」翻页；404 与 /hl/credits 同因（runtime 过旧）。 */
+  const loadConsumptions = useCallback((page: number, append: boolean): void => {
+    setConsumptionLoading(true)
+    setConsumptionError(undefined)
+    const withSummary = page === 1 ? '&withSummary=1' : ''
+    void fetch(`/hl/credits-consumptions?page=${String(page)}&pageSize=${String(CONSUMPTION_PAGE_SIZE)}${withSummary}`)
+      .then((res) => {
+        if (res.ok) return res.json() as Promise<ConsumptionPage>
+        if (res.status === 404) {
+          return Promise.reject(new Error('当前应用版本过旧，消耗明细不可用；请把 HeightLab 更新到最新版本。'))
+        }
+        if (res.status === 401 || res.status === 403) {
+          return Promise.reject(new Error('登录状态已失效，请重新登录后再查看消耗明细。'))
+        }
+        return Promise.reject(new Error(`消耗明细暂时不可用（HTTP ${res.status}），请稍后重试。`))
+      })
+      .then((json) => {
+        setConsumptionRows(prev => append ? [...prev, ...json.items] : json.items)
+        setConsumptionPage(page)
+        setConsumptionTotal(json.pagination?.total ?? 0)
+        if (json.summary !== null && json.summary !== undefined) setConsumptionSummary(json.summary)
+        setConsumptionError(undefined)
+      })
+      .catch((err) => {
+        const message = err instanceof Error ? err.message : String(err)
+        setConsumptionError(/failed to fetch|networkerror|load failed/i.test(message)
+          ? '网络连接不可用，请检查网络后重试。'
+          : message)
+      })
+      .finally(() => setConsumptionLoading(false))
+  }, [])
+  useEffect(() => { loadConsumptions(1, false) }, [loadConsumptions])
 
   const buyBooster = useCallback(async (skuId: string, amount: number) => {
     setBusySku(skuId)
@@ -215,6 +284,17 @@ export function PlanCreditsSection(): React.ReactElement {
               {formatUnits((data?.displayBoosterUnits ?? 0) + (data?.displayRewardUnits ?? 0))}
             </div>
           </div>
+          {/* O513-D4：已消耗直接给数，不让用户做减法。口径 = 近 30 天 New API
+           * usage 合计（服务端预换算），与消耗明细 tab 同一真源。 */}
+          {consumptionSummary !== null && (
+            <div>
+              <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }}>近 {consumptionSummary.days} 天已消耗</div>
+              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 2 }}>
+                {formatConsumedCredits(consumptionSummary.displayCredits)}
+                {consumptionSummary.truncated ? '+' : ''} 积分
+              </div>
+            </div>
+          )}
         </div>
         {data?.latestExpiry !== null && data?.latestExpiry !== undefined
           ? <div style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>最近一批积分到期：{formatDate(data.latestExpiry)}</div>
@@ -238,7 +318,7 @@ export function PlanCreditsSection(): React.ReactElement {
       {/* 积分明细（概览 / 消耗） */}
       <div style={{ ...cardStyle, gap: 12 }}>
         <div style={{ display: 'flex', gap: 6 }}>
-          {(['overview', 'ledger'] as const).map(key => (
+          {(['overview', 'consumptions'] as const).map(key => (
             <button
               key={key}
               type="button"
@@ -280,19 +360,62 @@ export function PlanCreditsSection(): React.ReactElement {
           </div>
         )}
 
-        {tab === 'ledger' && (
+        {tab === 'consumptions' && (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {(data?.ledger ?? []).length === 0
-              ? <div style={{ fontSize: 13, color: 'var(--dsw-alias-label-tertiary)' }}>暂无消耗记录。</div>
-              : (data?.ledger ?? []).map(row => (
-                <div key={row.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--dsw-alias-border-l2, rgba(0,0,0,0.05))', fontSize: 13 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div>{LEDGER_KIND[row.kind] ?? row.kind}{row.modelId !== null && row.modelId !== '' ? ` · ${row.modelId}` : ''}</div>
-                    <div style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>{row.createdAt !== null ? formatDate(new Date(row.createdAt).getTime()) : ''}</div>
-                  </div>
-                  <div style={{ fontWeight: 600, flexShrink: 0 }}>{row.units > 0 ? '+' : ''}{formatUnits(row.units)}</div>
+            {/* O513-D1：明细 = New API usage 真源（每条 = 一次真实扣费）。
+             * 口径说明固定在列头，负数（回冲）如实显示 +。 */}
+            {consumptionSummary !== null && (
+              <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', paddingBottom: 6 }}>
+                近 {consumptionSummary.days} 天已消耗 {formatConsumedCredits(consumptionSummary.displayCredits)}{consumptionSummary.truncated ? '+' : ''} 积分
+              </div>
+            )}
+            {consumptionError !== undefined
+              ? (
+                <div style={{ fontSize: 13, color: 'var(--dsw-alias-danger, #c0392b)', display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span>{consumptionError}</span>
+                  <button
+                    type="button"
+                    onClick={() => { loadConsumptions(1, false) }}
+                    style={{
+                      padding: '3px 12px', borderRadius: 8, fontSize: 12, cursor: 'pointer',
+                      border: '1px solid var(--dsw-alias-border-l2)', background: 'transparent',
+                      color: 'var(--dsw-alias-label-primary, #111)',
+                    }}
+                  >重试</button>
                 </div>
-              ))}
+              )
+              : consumptionRows.length === 0 && !consumptionLoading
+                ? <div style={{ fontSize: 13, color: 'var(--dsw-alias-label-tertiary)' }}>暂无消耗记录。</div>
+                : consumptionRows.map((row, index) => (
+                  <div
+                    key={`${String(row.completedAt)}-${row.model}-${String(index)}`}
+                    style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--dsw-alias-border-l2, rgba(0,0,0,0.05))', fontSize: 13 }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div>{row.model !== '' ? row.model : '模型调用'}</div>
+                      <div style={{ fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' }}>
+                        {formatConsumptionTime(row.completedAt)}
+                        · 输入 {formatUnits(row.inputTokens)} / 输出 {formatUnits(row.outputTokens)} tokens
+                      </div>
+                    </div>
+                    <div style={{ fontWeight: 600, flexShrink: 0 }}>
+                      {row.units < 0 ? '+' : '−'}{formatConsumedCredits(Math.abs(row.displayCredits))} 积分
+                    </div>
+                  </div>
+                ))}
+            {consumptionRows.length > 0 && consumptionRows.length < consumptionTotal && (
+              <button
+                type="button"
+                disabled={consumptionLoading}
+                onClick={() => { loadConsumptions(consumptionPage + 1, true) }}
+                style={{
+                  marginTop: 8, padding: '6px 14px', borderRadius: 999, fontSize: 12, cursor: consumptionLoading ? 'wait' : 'pointer',
+                  border: '1px solid var(--dsw-alias-border-l2)', background: 'transparent',
+                  color: 'var(--dsw-alias-label-primary, #111)', alignSelf: 'center',
+                  opacity: consumptionLoading ? 0.5 : 1,
+                }}
+              >{consumptionLoading ? '加载中…' : `加载更多（共 ${formatUnits(consumptionTotal)} 条）`}</button>
+            )}
           </div>
         )}
       </div>
@@ -334,7 +457,7 @@ export function PlanCreditsSection(): React.ReactElement {
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--dsw-alias-label-secondary)', cursor: 'pointer', userSelect: 'none' }}>
                 <input type="checkbox" checked={agreementAccepted} onChange={(event) => { setAgreementAccepted(event.target.checked) }} style={{ margin: 0, cursor: 'pointer' }} />
                 <span>
-                我已阅读并同意
+                  我已阅读并同意
                   <a
                     role="button"
                     tabIndex={0}
