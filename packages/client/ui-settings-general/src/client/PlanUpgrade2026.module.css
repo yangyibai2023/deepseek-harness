@@ -55,17 +55,17 @@
 }
 
 .heroTitle {
-  font-size: 36px;
-  font-weight: 900;
+  font-size: 20px;
+  font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--ink);
-  line-height: 1.15;
+  line-height: 1.4;
   margin: 0;
 }
 
 .heroSub {
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--muted-3);
   margin: 0;
 }
@@ -76,7 +76,7 @@
 
 .heroNote {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--muted-2);
   margin: 0;
 }
@@ -100,9 +100,9 @@
   border: none;
   background: transparent;
   border-radius: 999px;
-  padding: 9px 26px;
+  padding: 8px 22px;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--muted);
   cursor: pointer;
 }
@@ -110,7 +110,7 @@
 .tabOn {
   background: var(--ink);
   color: var(--card-bg);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 :global(body[data-ds-dark-theme]) .tabOn {
@@ -154,8 +154,8 @@
 }
 
 .badge {
-  font-size: 11px;
-  font-weight: 900;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.06em;
   padding: 4px 10px;
   border-radius: 999px;
@@ -172,15 +172,15 @@
 }
 
 .name {
-  font-size: 22px;
-  font-weight: 900;
+  font-size: 16px;
+  font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--ink);
 }
 
 .nameEn {
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 600;
   letter-spacing: 0.14em;
   color: var(--muted-3);
 }
@@ -188,7 +188,7 @@
 .positioning {
   margin-top: 6px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 400;
   color: var(--muted);
   line-height: 1.5;
   min-height: 20px;
@@ -203,21 +203,21 @@
 
 .cur {
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--ink);
 }
 
 .price {
-  font-size: 46px;
-  font-weight: 900;
+  font-size: 30px;
+  font-weight: 600;
   line-height: 1;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
 
 .per {
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 400;
   color: var(--muted-3);
 }
 
@@ -229,9 +229,9 @@
   border: none;
   background: var(--ink);
   color: var(--card-bg);
-  font-size: 15px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
   cursor: pointer;
 }
 
@@ -273,14 +273,14 @@
 
 .metricLabel {
   font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
+  font-weight: 500;
+  letter-spacing: 0.08em;
   color: var(--muted-2);
 }
 
 .metricValue {
-  font-size: 17px;
-  font-weight: 900;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--ink);
   line-height: 1.25;
 }
@@ -291,7 +291,7 @@
 
 .metricSub {
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 400;
   color: var(--muted-2);
 }
 
@@ -305,9 +305,9 @@
 }
 
 .coreTitle {
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.12em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   color: var(--kb);
   margin-bottom: 7px;
 }
@@ -319,8 +319,8 @@
 }
 
 .capsule {
-  font-size: 11.5px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--ink);
   background: var(--card-bg);
   border: 1px solid var(--capsule-line);
@@ -343,8 +343,8 @@
 .feature {
   position: relative;
   padding-left: 18px;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 400;
   color: var(--muted-3);
   line-height: 1.45;
 }
@@ -372,7 +372,7 @@
 }
 
 .featureBold {
-  font-weight: 900;
+  font-weight: 600;
   color: var(--ink);
 }
 
@@ -386,9 +386,9 @@
 }
 
 .duoTitle {
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   color: var(--kb);
   margin-bottom: 7px;
 }
@@ -396,8 +396,8 @@
 .duoItem {
   position: relative;
   padding-left: 14px;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 400;
   color: var(--muted-3);
   line-height: 1.45;
   margin-bottom: 5px;
@@ -417,7 +417,7 @@
 .fitRow {
   margin-top: 10px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 400;
   color: var(--muted);
 }
 
@@ -433,15 +433,15 @@
 }
 
 .topupTitle {
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--kb);
 }
 
 .topupDesc {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--muted);
   line-height: 1.5;
   margin-top: 3px;
@@ -465,15 +465,15 @@
 }
 
 .compareTitle {
-  font-size: 26px;
-  font-weight: 900;
+  font-size: 18px;
+  font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--ink);
 }
 
 .compareNote {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 400;
   color: var(--muted-2);
 }
 
@@ -494,14 +494,14 @@
   border-top: 1px solid var(--row-line);
   background: var(--th-bg);
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 600;
   color: var(--muted-3);
 }
 
 .thLabel {
   text-align: left;
   color: var(--muted-2);
-  font-weight: 800;
+  font-weight: 600;
   width: 24%;
 }
 
@@ -513,8 +513,8 @@
   padding: 8px 18px;
   background: var(--grp-bg);
   font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.16em;
+  font-weight: 600;
+  letter-spacing: 0.1em;
   color: var(--muted-2);
   border-top: 1px solid var(--row-line);
 }
@@ -523,31 +523,31 @@
   padding: 10px 18px;
   text-align: center;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 500;
   color: var(--ink);
   border-top: 1px solid var(--row-line);
 }
 
 .cellLabel {
   text-align: left;
-  font-weight: 700;
+  font-weight: 400;
   color: var(--muted-3);
 }
 
 .cellYes {
   color: var(--kb);
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .cellNo {
   color: #c4c9d4;
-  font-weight: 700;
+  font-weight: 400;
 }
 
 .compareFoot {
   padding: 12px 24px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--muted-2);
   background: var(--th-bg);
   border-top: 1px solid var(--row-line);
@@ -565,14 +565,14 @@
 }
 
 .boosterTitle {
-  font-size: 18px;
-  font-weight: 900;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--ink);
 }
 
 .boosterDesc {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 400;
   color: var(--muted);
   margin-top: 3px;
 }
@@ -589,7 +589,7 @@
   border-radius: 8px;
   padding: 10px 16px;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 500;
   cursor: pointer;
   background: var(--ink);
   color: var(--card-bg);
@@ -623,13 +623,13 @@
 
 .boosterNote {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--muted-2);
 }
 
 .error {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   color: #dc2626;
   text-align: center;
 }
@@ -673,7 +673,7 @@
 .foot {
   text-align: center;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 400;
   color: var(--muted-2);
   letter-spacing: 0.04em;
   padding-bottom: 4px;
