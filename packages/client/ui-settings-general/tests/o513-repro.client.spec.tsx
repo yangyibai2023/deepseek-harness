@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { fireEvent } from '@testing-library/react'
 import { PlanCreditsSection } from '../src/client/PlanCreditsSection.tsx'
-import { PlanUpgrade } from '../src/client/PlanUpgrade.tsx'
 
 describe('O513 复现', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals() })
