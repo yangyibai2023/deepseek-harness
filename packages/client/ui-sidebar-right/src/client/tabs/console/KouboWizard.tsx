@@ -2035,6 +2035,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       sceneLine,
       outfitLine,
       noPerson ? '画面设定：产品静物特写或操作演示（仅产品，不出现人物与手部）。' : `动作设定：${characterAction.trim() || '自然口播讲解'}。`,
+      /* ⭐O528d：首帧决定 H3 眼神与景别——必须近景胸像 + 直视镜头 + 自然眼神光。 */
+      ...(noPerson ? [] : ['构图与眼神（⛔ 每张人物分镜必须写进 prompt）：近景胸像（胸口以上），面部占画面高度约 35%–45%，头顶留白 ≤12%；双眼平视、瞳孔直视镜头正中心，上眼睑自然抬起、眼神明亮有自然眼神光，⛔ 不低头垂眼/斜视/半闭眼。']),
       '执行要求：',
       '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard"、segment_index=<段号> 与 koubo_require_face_ref=' + String(!noPerson) + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
       ...(onlySegment !== undefined ? ['1.1 ⭐本次是用户主动点「重出这张」要求的重做：调 heightlab_image_generate 时传 `user_requested_regenerate: true`（同一张最多重做 1 次）。'] : []),
