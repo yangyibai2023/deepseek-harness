@@ -457,7 +457,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * ⛔ 不再只看用户勾了什么。读不到 → 保守默认（按有口播处理，不静默跳屏）。 */
   const [sourceFacts, setSourceFacts] = useState<SourceFacts>(DEFAULT_SOURCE_FACTS)
   /* ⭐O498：统一契约视图（原片事实 + 用户选择）——所有屏/派发文本/按钮只读它。 */
-  const contractView = deriveWizardContract({ changes, source: sourceFacts, voiceChoice: voiceMode, copyChoice: copyMode })
+  /* ⭐⭐O531（1218 用户实测「选了小杨总却去调 TTS」）：此处此前漏传 characterHasVoice，
+   * 导致声音屏（3277 行传了 true）显示「用我的资产声音」，而派发契约把 asset 降级成 tts → voice_studio 失败。 */
+  const contractView = deriveWizardContract({
+    changes, source: sourceFacts, voiceChoice: voiceMode, copyChoice: copyMode,
+    characterHasVoice: characterAsset?.audioUrl != null,
+  })
   const hasSpeech = contractView.hasSpeech
   /* ⭐O501：换人物子模式（只换脸/只换服装/换脸+换服装/换整个人）——
    * 决定这一屏显示人物选择还是服装输入，以及派发文本。 */
@@ -3127,8 +3132,13 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                            * 只负责选中人物 + 把人物偏好落盘（下游读 video-pref.json）。 */
                           const next = on ? null : a
                           setCharacterAsset(next)
-                          if (next !== null && hasSpeech && contractView.copy === 'rewrite') {
+                          /* ⭐O531：选了自带原声的人物资产，默认就用他本人的声音（H3 原生 audio_urls，不走 TTS）；
+                           * 用户仍可在声音屏改选保留原声或其他音色。 */
+                          if (next !== null && hasSpeech && (contractView.copy === 'rewrite' || next.audioUrl !== null)) {
                             setVoiceMode('asset')
+                            setVoiceAsset(null)
+                          } else if (next === null && voiceMode === 'asset' && voiceAsset === null) {
+                            setVoiceMode('ai')
                           }
                           void persistCharacterPreference(next)
                         }}
