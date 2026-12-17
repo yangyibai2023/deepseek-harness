@@ -129,15 +129,10 @@ type Screen =
   | 'planning' | 'generating' | 'failed' | 'result'
 
 const LABELS: Partial<Record<Screen, string>> = {
-  topic: '讲什么',
-  style: '怎么写',
-  duration: '做多长',
+  topic: '讲什么·写稿',
   specs: '确认文案',
   figure: '谁来讲',
   scene: '在哪讲',
-  mood: '什么调性',
-  voice: '什么声音',
-  motion: '动效包装',
   storyboard: '分镜确认',
   pilot: '5 秒试演',
   ready: '开拍确认',
@@ -354,22 +349,22 @@ type WriteStyleId = (typeof WRITE_STYLES)[number]['id']
  * ⛔ 这是「一套定义同时管画面和字幕」的关键：用户选一次，画面和字幕同时变。 */
 const MOODS = [
   { id: 'clean',      name: '清爽口播', desc: '浅灰净背景，柔光正面',
-    prompt: '浅灰净色背景，柔光正面打亮，浅景深（背景轻微虚化），色彩低饱和干净',
+    prompt: '柔光正面打亮，浅景深（背景轻微虚化），色彩低饱和干净',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#3a3a3a', outline: 0 } },
   { id: 'pro',        name: '专业讲解', desc: '书房/办公室，侧窗自然光',
-    prompt: '书房或办公环境，侧窗自然光形成柔和侧光，背景有书架/桌面陈设但不抢戏，色调中性',
+    prompt: '侧窗自然光形成柔和侧光，色调中性、干净通透',
     subtitle: { position: 0.78, fontScale: 0.056, color: '#3a3a3a', outline: 0 } },
   { id: 'life',       name: '生活感', desc: '居家阳台，自然散射光',
     prompt: '居家或阳台环境，自然散射光，生活道具自然入画，色调温暖柔和',
     subtitle: { position: 0.78, fontScale: 0.062, color: '#ffffff', outline: 0.06 } },
   { id: 'store',      name: '门店实景', desc: '店铺/工厂环境，中景带景深',
-    prompt: '店铺或工厂真实环境，环境光为主，背景可辨识且适度虚化，真实工作氛围',
+    prompt: '环境光为主，背景适度虚化，真实自然氛围',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
   { id: 'dark',       name: '暗场聚光', desc: '深色背景，单点光打亮面部',
     prompt: '深色背景，单点定向光从侧上方打亮面部形成明暗对比，背景几乎全暗，电影感',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#ffffff', outline: 0 } },
   { id: 'night',      name: '城市夜色', desc: '夜景落地窗/霓虹，冷调',
-    prompt: '城市夜景落地窗或霓虹街景作背景，冷蓝色调，人物与背景层次分明，光斑虚化',
+    prompt: '冷蓝色调，背景光斑柔和虚化，人物与背景层次分明',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
   { id: 'premium',    name: '高级质感', desc: '低饱和，柔和阴影，电影调色',
     prompt: '低饱和电影感调色，柔和阴影与渐变过渡，浅景深，画面简洁克制，质感细腻',
@@ -384,7 +379,7 @@ const MOODS = [
     prompt: '纯色白墙背景，硬光形成清晰投影，极简干净，无多余元素',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#1a1a1a', outline: 0 } },
   { id: 'warm',       name: '暖调居家', desc: '暖光台灯，木质家具',
-    prompt: '暖色台灯照明，木质家具环境，温馨舒适氛围，暖橙色调',
+    prompt: '暖色台灯质感照明，温馨舒适氛围，暖橙色调',
     subtitle: { position: 0.78, fontScale: 0.062, color: '#fff8f0', outline: 0.06 } },
   { id: 'tech',       name: '科技冷静', desc: '冷蓝调，几何背景，硬朗光',
     prompt: '冷蓝色调，简洁几何背景，硬朗单向光，科技感与秩序感',
@@ -393,10 +388,10 @@ const MOODS = [
     prompt: '深色商务环境，稳重侧光，人物着装正式，画面克制有分量',
     subtitle: { position: 0.82, fontScale: 0.056, color: '#ffffff', outline: 0 } },
   { id: 'outdoor',    name: '户外自然', desc: '室外绿植阳光，逆光轮廓',
-    prompt: '室外绿植或开阔自然光环境，逆光形成轮廓光，空气感与通透度',
+    prompt: '开阔自然光，逆光形成柔和轮廓光，空气感与通透度',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
   { id: 'studio',     name: '棚拍专业', desc: '影棚纯背景，三点布光',
-    prompt: '影棚纯色背景，三点布光（主光/辅光/轮廓光），专业商业摄影质感',
+    prompt: '三点布光（主光/辅光/轮廓光），专业商业摄影质感',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#2a2a2a', outline: 0 } },
   { id: 'energy',     name: '快节奏高能', desc: '高对比，色彩饱和',
     prompt: '高对比度，色彩饱和鲜明，画面有动感张力',
@@ -411,7 +406,7 @@ const MOODS = [
     prompt: '侧光造型勾勒轮廓，时尚杂志质感',
     subtitle: { position: 0.22, fontScale: 0.054, color: '#1a1a1a', outline: 0 } },
   { id: 'workshop',   name: '工作室', desc: '灰背板/道具墙，柔光箱',
-    prompt: '灰色背板或道具墙，柔光箱均匀照明，工作室创作氛围',
+    prompt: '柔光箱均匀照明，干净专业的工作室光线',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#3a3a3a', outline: 0 } },
 ] as const
 type MoodId = (typeof MOODS)[number]['id']
@@ -431,18 +426,17 @@ type MoodId = (typeof MOODS)[number]['id']
  * ⛔ 若未来要加真 TTS 参数：必须先确认 fork 侧能否透传，否则出现假选项
  *   = 违反「禁止静默降级」。 */
 const TONES = [
-  /* 顺序与名称逐字对齐罗根界面（2 行 6 列：自然…高兴 / 伤心…轻声细语） */
-  { id: 'natural',  name: '自然',     desc: '默认，最饱满自然（罗根也推荐不确定就选它）', use: '通用' },
-  { id: 'disgust',  name: '嫌弃',     desc: '吐槽旧做法的那种嫌弃',                        use: '吐槽、同行对比' },
-  { id: 'calm',     name: '平静',     desc: '平稳克制，不带情绪起伏',                      use: '财经、健康、需要信任感' },
-  { id: 'angry',    name: '生气',     desc: '带火的指责感',                                use: '打假、维权、行业乱象' },
-  { id: 'question', name: '质问',     desc: '连续追问的压迫感',                            use: '揭露、反驳、追问真相' },
-  { id: 'happy',    name: '高兴',     desc: '轻快上扬',                                    use: '餐饮、促销、好消息' },
-  { id: 'sad',      name: '伤心',     desc: '低落、带叹气',                                use: '故事、情感、遗憾' },
-  { id: 'fear',     name: '害怕',     desc: '谨慎、警觉',                                  use: '风险提示、避坑' },
-  { id: 'excited',  name: '激动',     desc: '语速快、强调多',                              use: '重磅发布、限时活动' },
-  { id: 'teach',    name: '说教',     desc: '权威、有分量',                                use: '教育、培训、专业观点' },
-  { id: 'whisper',  name: '轻声细语', desc: '音量低、贴近感',                              use: '睡前、私密、关怀' },
+  { id: 'natural',  name: '自然',     desc: '像平时聊天一样，松弛不端着',                  use: '通用' },
+  { id: 'disgust',  name: '嫌弃',     desc: '带点吐槽感，适合指出常见误区',                use: '避坑、误区纠正' },
+  { id: 'calm',     name: '平静',     desc: '平稳克制，语速均匀',                          use: '财经、健康、知识讲解' },
+  { id: 'angry',    name: '生气',     desc: '语气加重，有态度',                            use: '观点评论、问题揭露' },
+  { id: 'question', name: '质问',     desc: '连续追问，引人思考',                          use: '提问互动、观点探讨' },
+  { id: 'happy',    name: '高兴',     desc: '轻快上扬，有感染力',                          use: '好物分享、好消息' },
+  { id: 'sad',      name: '伤心',     desc: '低沉缓慢，带一点感慨',                        use: '故事、情感分享' },
+  { id: 'fear',     name: '害怕',     desc: '谨慎提醒，引起注意',                          use: '风险提示、注意事项' },
+  { id: 'excited',  name: '激动',     desc: '节奏明快，情绪饱满',                          use: '新品发布、活动预告' },
+  { id: 'teach',    name: '专业',     desc: '清晰有条理，让人信服',                        use: '教程、培训、专业观点' },
+  { id: 'whisper',  name: '轻声细语', desc: '声音轻一些，拉近距离',                        use: '睡前、生活记录、关怀' },
 ] as const
 type ToneId = (typeof TONES)[number]['id']
 
@@ -546,7 +540,7 @@ function buildEntryDesignText(r: '9:16' | '16:9' | '1:1', d: EntryDesign): strin
     + `眼睛位于画面高度约 ${d.eyeLine.trim()} 处；人物位置（画面中下部）必须留出干净的空气，`
     + '头部正后方 1.5 米内不得有高亮点、屏幕、灯具或强边缘；'
     + `头部正后方区域：${d.headBackdrop.trim()}；`
-    + '⛔ 不得在此位置放置椅子背、桌面杂物、前景遮挡物。'
+    + '⛔ 不得在此位置放置椅子背、桌面杂物、前景遮挡物；⛔ 本图为纯空场景基准图：画面中不得出现任何人物、人脸、手部或人影。'
 }
 function totalSecondsOf(id: DurationId, customText: string, copyForSmart = '', speed = 1): number {
   if (id === SMART_DURATION_ID) {
@@ -1221,6 +1215,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [bgRefUploading, setBgRefUploading] = useState(false)
   const [entryDesign, setEntryDesign] = useState<EntryDesign>(DEFAULT_ENTRY_DESIGN)
   const [sceneImagePath, setSceneImagePath] = useState('')
+  /* ⭐O530：图片加载失败登记（破图不可选、已选破图立即失效） */
+  const [brokenImgs, setBrokenImgs] = useState<ReadonlySet<string>>(new Set())
   const [sceneCandidates, setSceneCandidates] = useState<Array<{ label: string; image: string }>>([])
   const [sceneBusy, setSceneBusy] = useState(false)
   const [storyboardImages, setStoryboardImages] = useState<Array<{ segment: number; image: string }>>([])
@@ -1895,45 +1891,46 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     if (bgMode === 'preset' && presetForScene === undefined) return
     setSceneBusy(true)
     setSceneImagePath('')
-    const entryText = buildEntryDesignText(ratio, entryDesign)
     const desc = bgMode === 'reference'
       ? (copyDraft.trim().slice(0, 40) || '口播主题')
       : bgMode === 'preset'
         ? (presetForScene?.prompt ?? '')
         : bgCustom.trim()
-    const refNote = bgMode === 'reference' ? `（参考图 image_source="${bgRefPath}"）` : ''
+    const presetProf = resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom })
+    const charRefForScene = figure === 'asset' && characterAsset !== null
+      ? (characterAsset.turnaroundUrl || outfitTaUrl || characterAsset.frameUrls[0] || '')
+      : ''
+    const sceneBatchId = `scene-${String(Date.now())}`
     const prompts = bgMode === 'reference'
       ? [
-        `A 原图还原：以这张图（image_source="${bgRefPath}"）为基础做无损还原：构图/机位/光位/色温/材质全部保持一致；只移除人物与文字水印。${entryText}`,
-        `B 同构变体 1：继承这张图的光位与空间关系${refNote}，替换家具与道具为「${desc}」同风格物件。${entryText}`,
-        `C 同构变体 2：继承这张图的光位与空间关系${refNote}，换一套不同材质与色彩的家具道具组合（主题：${desc}）。${entryText}`,
+        `A 原图还原：以这张图（image_source="${bgRefPath}"）为基础做无损还原：构图/机位/光位/色温/材质全部保持一致；只移除人物与文字水印。${buildEntryDesignText(ratio, entryDesign)}`,
+        `B 同构变体 1：继承这张图的光位与空间关系，替换家具与道具为「${desc}」同风格物件。${buildEntryDesignText(ratio, entryDesign)}`,
+        `C 同构变体 2：继承这张图的光位与空间关系，换一套不同材质与色彩的家具道具组合（主题：${desc}）。${buildEntryDesignText(ratio, entryDesign)}`,
       ]
-      : bgMode === 'preset'
+      : charRefForScene !== ''
         ? [
-          /* 预置场景：第 1 张按预置描述原样出（这是"最正"的那间屋子），
-           * 后两张是同空间的陈设变体，供用户挑一个更合意的。 */
-          `A 方案 1（按预置原样）：场景：${desc}。${entryText}`,
-          `B 方案 2（同空间换陈设）：场景：${desc}，家具与道具换成同风格的另一种搭配，光位、透视、景深层次保持不变。${entryText}`,
-          `C 方案 3（同空间换材质）：场景：${desc}，墙面与地面材质换成同色系的另一种，家具位置不变。${entryText}`,
+          `A 方案 1：以参考图（image_source="${charRefForScene}"）中的人物为主角，严格保持其面部身份、发型与服装，人物处在「${desc}」中，${presetProf.shotSize}构图，面部朝向镜头、眼神自然明亮有眼神光；背景中⛔ 不出现任何其他人物、人脸或手部。`,
+          `B 方案 2：同一人物（image_source="${charRefForScene}"，严格锁脸锁服）处在「${desc}」中，换一种同风格的空间陈设与道具搭配，光位与透视自然一致，${presetProf.shotSize}构图，面部朝向镜头、眼神自然；⛔ 背景无其他人物。`,
+          `C 方案 3：同一人物（image_source="${charRefForScene}"，严格锁脸锁服）处在「${desc}」中，换一种同色系背景材质与景深层次，人物姿态放松，${presetProf.shotSize}构图，面部朝向镜头、眼神自然；⛔ 背景无其他人物。`,
         ]
         : [
-          `A 方案 1：场景：${desc}。${entryText}`,
-          `B 方案 2：场景：${desc}（同空间另一组陈设与道具搭配，光位与透视不变）。${entryText}`,
-          `C 方案 3：场景：${desc}（同空间换一种背景材质与景深层次，光位方向不变）。${entryText}`,
+          `A 方案 1：纯空场景（⛔ 画面中没有任何人物、人脸或手部）：${desc}，自然光影，构图干净。`,
+          `B 方案 2：纯空场景（⛔ 无任何人物）：${desc}，同空间换一种陈设搭配，光位与透视不变。`,
+          `C 方案 3：纯空场景（⛔ 无任何人物）：${desc}，同空间换一种背景材质与景深层次，光位不变。`,
         ]
     const text = [
       '【模板创作任务】口播视频 · 生成场景候选',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
-      bgMode === 'reference' ? '先拆解参考截图的 6 项：画幅 / 景别 / 机位 / 光位 / 虚化 / 冷暖比；B/C 同构变体必须逐项继承光位、虚化、冷暖比、机位、景别，只换家具道具。' : '',
-      `画幅：${ratio}。先调 \`heightlab_koubo_prompt(action="scene", ratio="${ratio}", entry_design=${JSON.stringify({ ...entryDesign, ratio })}, ${bgMode === 'reference' ? `reference_image="${bgRefPath}", topic="${desc}"` : `description="${desc}"`})\` 编译并校验入画五问，拿到 3 条标准 prompt 后**逐字原样**出图（⛔ 不许一张张试、不许省略【入画设计】）。参考草案：`,
+      charRefForScene !== ''
+        ? '⛔ 本次已选定人物，直接按下面 3 条 prompt 调生图工具（每条都带 image_source 锁人物，不要调 action="scene" 的空场景模板）。'
+        : '⛔ 本次为纯空场景，直接按下面 3 条 prompt 调生图工具，画面中不得出现任何人物。',
+      `画幅：${ratio}。`,
       ...prompts.map(x => `- ${x}`),
-    ].filter(Boolean).concat([
       '执行要求：',
-      '1. 逐条调 `heightlab_image_generate`（带 image_source 的按图改图；ratio 传当前画幅；**必须传 `koubo_purpose: "scene"`**），共 3 张。',
-      '2. 生成后调 `workflow_stage(template=口播视频, stage=声音, status=wait_user, '
-        + "image_sets='<JSON: [{kind:\"scene\", label:\"原图还原\"|\"方案 1\", image:\"绝对路径\"}, …共3条]>'` 回传。",
-      '3. ⛔ 不许自己挑一张继续，⛔ 不要生成视频；在对话里只说一句「3 张背景候选好了，请在右侧挑一张」。',
-    ]).join('\n')
+      `1. 并行或依次调 3 次 \`heightlab_image_generate\`：都传 \`koubo_purpose: "scene"\`、\`ratio: "${ratio}"\`、\`batch_id: "${sceneBatchId}"\`，并分别传 \`candidate_index: 1\`、\`2\`、\`3\`（同一批 3 张不同候选可同轮出齐，⛔ 不要漏传 candidate_index）。`,
+      '2. 全部出完后一次性调 `workflow_stage(template=口播视频, stage=声音, status=wait_user, image_sets=[{kind:"scene", label:"方案 1", image:"绝对路径1"}, …共3条])` 回传。',
+      '3. ⛔ 不许自己挑一张继续，⛔ 不要生成视频；在对话里只说一句「3 张场景图好了，请在右侧挑一张」。',
+    ].join('\n')
     try {
       await fetch('/hl/wizard-task', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2075,6 +2072,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setPilotApproved(false)
     const seg1 = storyboardImages.find(x => x.segment === 1)
     const mode: 'pilot' | 'full' = 'pilot'
+    const pilotNativeAudio = voice !== 'none' && characterAsset !== null && characterAsset.audioUrl !== ''
+      && (characterRefMode === 'motion' || (voice === 'asset' && voiceAsset?.ref.startsWith('charvoice:')))
     const ca = characterRefMode === 'motion' && characterAsset !== null && characterAsset.videoUrl !== '' ? characterAsset : null
     const refLines = ca !== null
       ? [
@@ -2083,21 +2082,23 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ]
       : [
         faceRefForPilot(characterAsset?.frameUrls[0]),
-        '人物参考模式：face-only（只锁脸，声音走后期配音）。调 video_generate 传 character_ref_mode="face-only"、attach_pref_assets: false、attach_pref_voice: false。',
+        pilotNativeAudio
+          ? `人物参考模式：face-only（只锁脸 + 人物原声原生开口）。调 video_generate 传 character_ref_mode="face-only"、audio_urls=["${characterAsset?.audioUrl ?? ''}"]、attach_pref_assets: false、attach_pref_voice: true，⛔ 禁止调 voice_studio。`
+          : '人物参考模式：face-only（只锁脸，声音走后期配音）。调 video_generate 传 character_ref_mode="face-only"、attach_pref_assets: false、attach_pref_voice: false。',
       ]
     const task = [
       '【模板创作任务】口播视频 · 5秒试演',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
       `mode: '${mode}' —— ⛔ 只生成第 1 段 5 秒试演（duration=5, segment_index=1, pilot=true），⛔ 禁止量产其余段落。`,
       '0. 先调 `workflow_stage(template=口播视频, stage=生成, status=start, confirmed=true)` 解锁生成。',
-      `1. 调 \`heightlab_koubo_prompt(action="compile", segment_index=1, duration=5, ratio="${ratio}", reference_mode="${ca !== null ? 'motion' : 'face-only'}", ...\` 编译第 1 段前 5 秒台词（20–24 字）。`,
+      `1. 调 \`heightlab_koubo_prompt(action="compile", segment_index=1, duration=5, ratio="${ratio}", reference_mode="${ca !== null ? 'motion' : 'face-only'}", has_reference_audio="${ca !== null || pilotNativeAudio}", ...\` 编译第 1 段前 5 秒台词（20–24 字）。`,
       seg1 !== undefined ? `2. 首帧用已确认静帧 \`${seg1.image}\`（传 image_paths）。` : '',
       ...refLines,
       '3. 调 `heightlab_video_generate` 时必须传 `pilot: true`、`duration: 5`、`segment_index: 1`（工具会硬校验 1段×5秒）。',
       ...(userRegenerate ? ['3.1 ⭐本次是用户明确点「重出试演」要求重做：调 `heightlab_video_generate` 时传 `user_requested_regenerate: true`（每项最多重做 1 次）。'] : ['3.2 ⭐一次成片：试演只提交 1 次，不理想也直接交付，⛔ 不自动重跑（用户铁律 O508）。']),
       activeMotionStyle !== undefined
         ? '4. ⭐**试演必须带完整动效包装**（用户要在试演里直接看到逐词字幕、关键词卡与配乐效果，⛔ 不许只回传裸画面）：\n'
-          + `   a. 先调 \`heightlab_video_assemble(segments=["<刚生成的5秒裸片>"], ${ca !== null ? 'voice="segment"' : 'voice="file", audio_path="<voice_studio合成的5秒配音>", audio_speed=' + speed.toFixed(2)}`
+          + `   a. 先调 \`heightlab_video_assemble(segments=["<刚生成的5秒裸片>"], ${ca !== null || pilotNativeAudio ? 'voice="segment"' : 'voice="file", audio_path="<voice_studio合成的5秒配音>", audio_speed=' + speed.toFixed(2)}`
           + `${bgmTrack === 'upload' && bgmUploadPath !== '' ? `, bgm_path="${bgmUploadPath}"` : bgmTrack !== 'none' ? `, bgm_track="${bgmTrack}"` : ''}`
           + ', output_dir=原目录/pilot_clean, output_name="pilot_clean")` 合成**无字幕干净母版**（BGM 已在母版里，VisualScript 的 bgmTrack 必须填 none，⛔ 禁止叠两次 BGM）。\n'
           + `   b. 再调 \`heightlab_motion_package(action="render", master_path="<干净母版绝对路径>", quality="preview", output_dir=原目录/pilot_packaged${brollEnabled && brollAssets.length > 0 ? `, broll_assets=${JSON.stringify(brollAssets.map(b => ({ source: b.image, label: b.label, keywords: [b.label] })))}` : ''}, script=${JSON.stringify(buildKouboMotionScript({
@@ -2239,21 +2240,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * 点进去是空屏的死步）。所以 ORDER 必须动态计算，
    * 且 goNext 要能**跳过不适用屏**（见 nextFrom）。
    * ⛔ 不要改回写死数组——那会让条件屏变成死步。 */
+  /* ⭐O530：13 步 → 8 步（一屏一个核心任务，去掉重复的写法/调性/语气/声音/动效独立屏） */
   const BASE_ORDER: Screen[] = [
-    /* ⭐O326：specs 前移到 duration 之后（先给文案，再做视觉/声音选择）。
-     * ready 恒在末位 = 付费闸永远最后一步。 */
-    'topic', 'style', 'duration',
-    'specs',
-    'figure', 'scene', 'mood', 'voice',
-    /* ⭐O506（1215 用户拍板，UI 治理「一屏一个问句」）：
-     * 分镜屏原塞了 动效包装风格 + 分镜静帧 + B-roll + 逐段确认 + 5 秒试演 五个决策，
-     * 违反 §一「每屏只回答一个问句」（1214 审计已登记待议，本轮拆出）。拆为三屏：
-     *   motion     动效包装（风格 + 位置/字号/主色，同一问句「字幕/关键句怎么动」）
-     *   storyboard 分镜静帧（分镜板 + 逐段确认 + B-roll 配图，同一问句「每段第一帧定了吗」）
-     *   pilot      5 秒试演（先看一版，可选）
-     * 总屏数 11 → 13（1214 审计判据优先于 O321 的「步数少」——拆出的多为确认/可选屏，可快过）。 */
-    'motion', 'storyboard', 'pilot',
-    'ready', 'result',
+    'topic', 'specs', 'figure', 'scene', 'storyboard', 'pilot', 'ready', 'result',
   ]
   const isApplicable = (s: Screen): boolean => {
     /* ⛔⛔ 爆款复刻既有规范（O176g，用户本次再次强调）：
@@ -2553,9 +2542,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         const validVisited = Array.isArray(snap.visited)
           ? snap.visited.filter((sc): sc is Screen => ORDER.includes(sc))
           : []
-        const candidate = TRANSIENT.includes(snap.screen) || !ORDER.includes(snap.screen)
+        const legacyScreenMap: Partial<Record<Screen, Screen>> = { style: 'topic', duration: 'topic', mood: 'scene', voice: 'scene', motion: 'ready' }
+        const mappedSnapScreen = legacyScreenMap[snap.screen] ?? snap.screen
+        const candidate = TRANSIENT.includes(mappedSnapScreen) || !ORDER.includes(mappedSnapScreen)
           ? (validVisited.at(-1) ?? 'topic')
-          : snap.screen
+          : mappedSnapScreen
         /* 再校验一次适用性（例如 voice 屏在「人物自带声音」下不适用） */
         const restored = isApplicable(candidate) ? candidate : (validVisited.at(-1) ?? 'topic')
         /* ⭐O344：工作流状态里若已有成片（含 wait_user），恢复时优先落结果页，
@@ -2640,7 +2631,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * （与 `ReplicationWizard.tsx:1506-1520` 同一口径，不另造一套）。 */
   useEffect(() => {
     const pollsCover = screen === 'result' || coverScreenOpen
-    const pollsImages = screen === 'scene' || screen === 'storyboard'
+    const pollsImages = screen === 'scene' || screen === 'storyboard' || screen === 'pilot'
     if ((screen !== 'planning' && screen !== 'generating' && !pollsCover && !pollsImages) || sessionId === '') return
     let alive = true
     const tick = async (): Promise<void> => {
@@ -2749,6 +2740,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
         if (statusNow === 'blocked' && alive) {
           setBusy(false)
+          setPilotBusy(false)
+          setSceneBusy(false)
+          setStoryboardBusy(false)
+          setBrollBusy(false)
           setFailureNote(userFacingFailureMessage(screen === 'planning' ? 'analyze' : 'generate'))
           goNext('failed')
           return
@@ -2796,7 +2791,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
      * 稿子阶段按 **1.0×** 算字数（还不知道用户会选什么语速）。
      * `ready` 屏会在语速≠1.0 时显示「成片会比目标时长短/长约 N 秒」的诚实提示，
      * 并给出「回上一步改语速或改字数」的路径——不是默默算错。 */
-    const durInfo = resolveDuration(duration, customSeconds, SPEED_DEFAULT, topic)
+    const durInfo = resolveDuration(duration, customSeconds, speed, topic)
     const durName = durInfo.name
     const words = durInfo.words
     const styleObj = WRITE_STYLES.find(x => x.id === writeStyle)
@@ -2905,7 +2900,13 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
      * ⇒ 选了人物资产 → 声音来自人物本身（台词写进 prompt + 传 video_urls/audio_urls），
      *   **不走 voice_studio 单独合成**（那会让口型与声音两条链分开、极易错位）。
      *   这也是 voice 屏在那种情况下整屏不出现的原因。 */
-    const charOwnsVoice = figure === 'asset' && characterAsset !== null && characterRefMode === 'motion'
+    /* ⭐O530：画面参考模式与声音传输解耦——选了人物原声（charvoice:hlchar-*）时，face-only 也走 H3 原生 audio_urls，不调未接通的 TTS。 */
+    const nativeAudioUrl = voice !== 'none'
+      ? (voice === 'asset' && voiceAsset?.ref.startsWith('charvoice:') && typeof voiceAsset.audioUrl === 'string' && voiceAsset.audioUrl !== ''
+        ? voiceAsset.audioUrl
+        : (figure === 'asset' && characterRefMode === 'motion' ? (characterAsset?.audioUrl ?? '') : ''))
+      : ''
+    const charOwnsVoice = nativeAudioUrl !== ''
     const lipSyncRule = figure === 'none'
       ? '本次**没有人物**：画面只做产品展示与动作，口播全部走后期配音 + 字幕。'
         + '⛔ 不要生成任何人物面部，也不要让画面出现「有人在说话」的暗示。'
@@ -3020,7 +3021,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
               + `\n   - 人物参考模式：\`${characterRefMode}\`（调 \`heightlab_video_generate\` 必须显式传 \`character_ref_mode="${characterRefMode}"\`）`
               + (characterRefMode === 'face-only'
                 ? `\n   - 参考人脸帧（**必须**传 \`image_urls\`）：${characterAsset.frameUrls.map(u => `\`${u}\``).join('、') || '（⚠️ 该资产暂无关键帧）'}`
-                  + '\n   - ⛔ C1 硬约束：face-only 模式**禁止**传 `video_urls` / `video_paths`，且传 `attach_pref_assets: false`、`attach_pref_voice: false`（否则会把原姿态与原房间一起带进来，工具会拒发）。'
+                  + (nativeAudioUrl !== ''
+                    ? `\n   - 人物原声（H3 原生开口，⛔ 禁止调 voice_studio）：\`audio_urls=["${nativeAudioUrl}"]\`、\`attach_pref_assets: false\`、\`attach_pref_voice: true\`。`
+                    : '\n   - ⛔ C1 硬约束：face-only 模式**禁止**传 `video_urls` / `video_paths`，且传 `attach_pref_assets: false`、`attach_pref_voice: false`。')
                   + '\n   - 动作/服装/场景由下方用户指定项决定，⛔ 禁止写「复刻参考视频 / 延续原视频动作 / 保持原姿态」。'
                 : (characterAsset.videoUrl !== ''
                   ? `\n   - 参考视频（仅迁移人物动作与口型节奏；⛔ 不复制原片背景/房间）：\`${characterAsset.videoUrl}\``
@@ -3045,7 +3048,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '5. **少切镜**：口播忌讳频繁换机位——切镜就破口型的连续性。'
         + '尽量用**一个机位说完**；确实需要分段时，段与段之间保持同一机位与光线。'
         + '\n   　⭐⭐**每段生成前必须先调 `heightlab_koubo_prompt(action="compile")` 编译提示词**（O347）：'
-        + '传入 segment_index、duration(5/10/15)、ratio="' + ratio + '"、reference_mode、style_prompt、shots(每镜一句台词+动作)、'
+        + '传入 segment_index、duration(5/10/15)、ratio="' + ratio + '"、reference_mode、has_reference_audio=" + String(nativeAudioUrl !== "") + "、style_prompt、shots(每镜一句台词+动作)、'
         + 'micro_expression、end_state（末状态）、presentation_style="' + resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }).id + '"；**第 2 段起必须把上一段返回的 end_state 原样传给 prev_end_state**。'
         + '\n   　⭐**讲述方式（O529）**：' + resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }).defaultAction + '；镜头与视线按该讲述方式执行，⛔ 不要一律套固定胸像。'
         + '⛔ 校验不过（字数密度不在 4.0–4.9 / 单镜超 40 字 / 缺上段末状态 / 参考模式写外观 / 时长浪费>1秒）→ '
@@ -3239,6 +3242,255 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   /* ── 第 1 步：讲什么 ──
    * ⭐⭐⭐O327：顶部两档切换「按热点 / 自己写」（用户令）。
    * ⛔ 「自己写」= 原行为，一个字符都没改（textarea + 从爆款里挑一个 全保留）。 */
+
+  /* ── ⭐O530：13 步 → 8 步，把同主题字段块抽成渲染函数（一屏一个核心任务）── */
+  const localMediaSrc = (src: string): string => /^https?:\/\//.test(src) ? src : `/hl/local-media?path=${encodeURIComponent(src)}`
+  const renderStyleFields = (): JSX.Element => (
+    <>
+      {sourceTitle !== '' ? (
+        <>
+          <div className={css.wizFieldLabel}>基于《{sourceTitle.slice(0, 24)}》</div>
+          <div className={css.wizSegCtrl}>
+            <button type="button" className={`${css.wizSeg} ${copyMode === 'remix' ? css.wizSegOn : ''}`} onClick={() => setCopyMode('remix')}>仿写（保留结构）</button>
+            <button type="button" className={`${css.wizSeg} ${copyMode === 'original' ? css.wizSegOn : ''}`} onClick={() => setCopyMode('original')}>原创（只借选题）</button>
+          </div>
+        </>
+      ) : null}
+      <div className={css.wizFieldLabel}>写法</div>
+      <div className={css.wizChoices}>
+        {WRITE_STYLES.map(w => (
+          <button key={w.id} type="button" className={`${css.wizChoice} ${writeStyle === w.id ? css.wizChoiceOn : ''}`} onClick={() => setWriteStyle(w.id)}>
+            <div className={css.wizChoiceTitle}>{w.no} {w.name}</div>
+            <div className={css.wizChoiceDesc}>{w.desc}</div>
+          </button>
+        ))}
+      </div>
+      <div className={css.wizFieldLabel}>用谁的口吻（不填就是中性口吻）</div>
+      <div style={BOX}>
+        <input type="text" value={persona} placeholder="例：从事全屋定制 8 年，服务过 1000 多个家庭" onChange={e => setPersona(e.target.value)} style={INP} />
+      </div>
+    </>
+  )
+  const renderDurationFields = (): JSX.Element => {
+    const momentSmartSec = smartMatchSeconds(topic, MODEL_SPEECH_RATE, speed)
+    const dur = resolveDuration(duration, customSeconds, speed, topic)
+    const customNum = Number(customSeconds.trim())
+    const customBad = duration === CUSTOM_DURATION_ID
+      && (!Number.isFinite(customNum) || customNum < CUSTOM_SECONDS_MIN || customNum > CUSTOM_SECONDS_MAX)
+    return (
+      <>
+        <div className={css.wizFieldLabel}>做多长、说多快？（时长和语速一起决定稿子字数）</div>
+
+        {/* ⭐O87（1216）：清晰度选择（默认 768P；主动选 2K 才按 2K 计费） */}
+        <div className={css.wizFieldBlock}>
+          <div className={css.wizFieldLabel}>清晰度</div>
+          <div className={css.wizSegCtrl}>
+            {([['768P', '标准 768P'], ['2K', '高清 2K']] as const).map(([v, l]) => (
+              <button key={v} type="button"
+                className={`${css.wizSeg} ${resolution === v ? css.wizSegOn : ''}`}
+                onClick={() => setResolution(v)}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div className={css.wizChoices}>
+          {DURATIONS.map(d => (
+            <button key={d.id} type="button"
+              className={`${css.wizChoice} ${duration === d.id ? css.wizChoiceOn : ''}`}
+              onClick={() => setDuration(d.id)}>
+              <div className={css.wizChoiceTitle}>{d.name}</div>
+              <div className={css.wizChoiceDesc}>{d.desc}</div>
+            </button>
+          ))}
+          {/* ⭐O323 N1：自定义秒数卡。与前三张**同一个 grid**，因此天然等宽等高
+            （不是另起一行、不是不同尺寸的输入框）。 */}
+          {/* ⭐O426：智能匹配时长 —— 按你已填的文案反推需要多少秒 */}
+          <button type="button"
+            className={`${css.wizChoice} ${duration === SMART_DURATION_ID ? css.wizChoiceOn : ''}`}
+            onClick={() => setDuration(SMART_DURATION_ID)}>
+            <div className={css.wizChoiceTitle}>智能匹配</div>
+            <div className={css.wizChoiceDesc}>
+              {momentSmartSec === null ? '先填文案' : `按文案算 → ${String(momentSmartSec)} 秒`}
+            </div>
+          </button>
+          <button type="button"
+            className={`${css.wizChoice} ${duration === CUSTOM_DURATION_ID ? css.wizChoiceOn : ''}`}
+            onClick={() => setDuration(CUSTOM_DURATION_ID)}>
+            <div className={css.wizChoiceTitle}>自定义</div>
+            <div className={css.wizChoiceDesc}>
+              {duration === CUSTOM_DURATION_ID && !customBad ? `${String(customNum)} 秒` : '自己填秒数'}
+            </div>
+          </button>
+        </div>
+        {duration === CUSTOM_DURATION_ID ? (
+          <>
+            <div className={css.wizFieldLabel}>要多少秒？</div>
+            <div style={BOX}>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={CUSTOM_SECONDS_MIN}
+                max={CUSTOM_SECONDS_MAX}
+                value={customSeconds}
+                placeholder="例如 45"
+                onChange={e => setCustomSeconds(e.target.value)}
+                style={INP}
+              />
+            </div>
+            {customBad ? (
+              <div className={css.wizSub} style={{ color: '#b45309' }}>
+                请填 {String(CUSTOM_SECONDS_MIN)}–{String(CUSTOM_SECONDS_MAX)} 之间的秒数。
+              </div>
+            ) : (
+              <div className={css.wizSub}>按 {String(customNum)} 秒算 → 稿子会落在 {dur.words} 字。</div>
+            )}
+          </>
+        ) : duration === SMART_DURATION_ID && momentSmartSec === null ? (
+          <div className={css.wizSub} style={{ color: '#b45309' }}>
+            智能匹配要用你第 1 步填的文案来算秒数；现在还没填文案，先去第 1 步把文案贴进来，或改用下面的自定义秒数。
+          </div>
+        ) : (
+          <div className={css.wizSub}>选 {dur.name} → 稿子会落在 {dur.words} 字。</div>
+        )}
+        {/* ⭐⭐O431：语速滑杆放在这里（原在第 8 步声音屏）。
+       * 用户原话：「我的语速有时候是不一样的，如果卡得太死，是不是也会出问题？」
+       * → 对。语速快慢直接改变同一时长能说多少字，必须与时长同屏参与计算。 */}
+        <div className={css.wizFieldLabel}>说多快</div>
+        <div style={SPEED_WRAP}>
+          <div style={SPEED_HEAD}>
+            <span style={SPEED_VAL}>{speed.toFixed(2)}×</span>
+            <span style={SPEED_META}>{speedLabel(speed)} · {speedHint(speed)}</span>
+          </div>
+          <input
+            type="range"
+            min={SPEED_MIN}
+            max={SPEED_MAX}
+            step={SPEED_STEP}
+            value={speed}
+            onChange={e => setSpeed(Number(e.target.value))}
+            aria-label="语速倍速"
+            style={SPEED_RANGE}
+          />
+          <div style={SPEED_SCALE}>
+            <span>{SPEED_MIN.toFixed(1)}× 慢</span>
+            <span>1.0× 默认</span>
+            <span>快 {SPEED_MAX.toFixed(1)}×</span>
+          </div>
+        </div>
+
+        {/* ⭐O346：画幅选择（与时长同属「成片形态」，并入本屏不增步数） */}
+        <div className={css.wizFieldLabel}>画幅</div>
+        <div className={css.wizChoices}>
+          {RATIOS.map(r => (
+            <button key={r.id} type="button"
+              className={`${css.wizChoice} ${ratio === r.id ? css.wizChoiceOn : ''}`}
+              onClick={() => setRatio(r.id)}>
+              <div className={css.wizChoiceTitle}>{r.name}</div>
+              <div className={css.wizChoiceDesc}>{r.desc}</div>
+            </button>
+          ))}
+        </div>
+      </>
+    )
+  }
+  const renderToneField = (): JSX.Element => {
+    const toneCur = TONES.find(t => t.id === tone)
+    return (
+      <>
+        <div className={css.wizFieldLabel}>语气</div>
+        <div className={css.wizChoices}>
+          {TONES.map(t => (
+            <button key={t.id} type="button" className={`${css.wizChoice} ${tone === t.id ? css.wizChoiceOn : ''}`} onClick={() => setTone(t.id)}>
+              <div className={css.wizChoiceTitle}>{t.name}</div>
+              <div className={css.wizChoiceDesc}>{t.desc}</div>
+            </button>
+          ))}
+        </div>
+        {toneCur !== undefined ? <div className={css.wizSub}>适合：{toneCur.use}</div> : null}
+      </>
+    )
+  }
+  const renderVoiceFields = (): JSX.Element => {
+    const showVoiceSource = !(figure === 'asset' && characterAsset !== null && characterAsset.audioUrl !== '')
+    return (
+      <>
+        <div className={css.wizFieldLabel}>用什么声音？</div>
+        {!showVoiceSource ? (
+          <div className={css.wizSub} style={{ color: '#15803d' }}>✅ 默认使用「{characterAsset?.name}」自带原声（H3 原生开口，无需额外配音）。语速仍然可调：通过写稿字数与断句节奏落实，不是对已合成音轨做物理变速。</div>
+        ) : (
+          <div className={css.wizChoices}>
+            {VOICES.filter(v => v.id !== 'none' || figure === 'none').map(v => (
+              <button key={v.id} type="button" className={`${css.wizChoice} ${voice === v.id ? css.wizChoiceOn : ''}`} onClick={() => setVoice(v.id)}>
+                <div className={css.wizChoiceTitle}>{v.name}</div>
+                <div className={css.wizChoiceDesc}>{v.desc}</div>
+              </button>
+            ))}
+          </div>
+        )}
+        {voice === 'asset' && showVoiceSource ? (
+          !voiceLoaded ? <div className={css.wizSub}>正在读取音色资产…</div> : (
+            <div className={css.wizChoices}>
+              {voiceList.map((v) => {
+                const on = voiceAsset?.ref === v.ref
+                return (
+                  <button key={v.ref} type="button" className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`} onClick={() => setVoiceAsset(on ? null : v)}>
+                    <div className={css.wizChoiceTitle}>{v.name}</div>
+                    <div className={css.wizChoiceDesc}>{on ? '已选' : '人物/克隆音色'}</div>
+                  </button>
+                )
+              })}
+            </div>
+          )
+        ) : null}
+      </>
+    )
+  }
+  const renderMoodAndBgmFields = (): JSX.Element => (
+    <>
+      <div className={css.wizFieldLabel}>光线与色彩调性（只定光影质感，不改动场景）</div>
+      <div className={css.wizSub}>这里只定光影质感；字幕/关键句包装在「开拍确认」里选。</div>
+      <div className={css.wizChoices}>
+        {MOODS.map(m => (
+          <button key={m.id} type="button" className={`${css.wizChoice} ${mood === m.id ? css.wizChoiceOn : ''}`} onClick={() => setMood(m.id)}>
+            <div className={css.wizChoiceTitle}>{m.name}</div>
+            <div className={css.wizChoiceDesc}>{m.desc}</div>
+          </button>
+        ))}
+      </div>
+      <div className={css.wizFieldLabel}>背景音乐（可选 · 合成时自动压低不抢人声）</div>
+      <div className={css.wizChoices}>
+        {BGM_OPTIONS.map(b => (
+          <button key={b.id} type="button"
+            className={`${css.wizChoice} ${bgmTrack === b.id ? css.wizChoiceOn : ''}`}
+            onClick={() => setBgmTrack(b.id)}>
+            <div className={css.wizChoiceTitle}>{b.name}</div>
+            <div className={css.wizChoiceDesc}>{b.desc}</div>
+          </button>
+        ))}
+      </div>
+      <input type="file" accept="audio/*" style={{ display: 'none' }} id="koubo-bgm-upload"
+        onChange={(e) => { void onUploadBgm(e.target.files?.[0] ?? null) }} />
+      {ghostBtn(bgmUploading ? '正在上传…' : (bgmUploadName === '' ? '上传自己的音乐（可选）' : `已上传：${bgmUploadName}${bgmTrack === 'upload' ? ' ✓' : ''}`),
+        () => { document.getElementById('koubo-bgm-upload')?.click() })}
+    </>
+  )
+  const renderMotionFields = (): JSX.Element => (
+    <>
+      <div className={css.wizFieldLabel}>动效包装风格（字幕/关键句怎么动）</div>
+      {subError !== '' ? <div className={css.wizSub} style={{ color: '#b91c1c' }}>⚠️ {subError}</div> : null}
+      {subStyles.length > 0 ? (
+        <div style={BOX}>
+          <div className={css.wizFieldLabel}>动效包装风格（左右滑动查看 · 悬浮播样片 · 试演与成片同款）</div>
+          <MotionStyleCarousel styles={subStyles} activeId={subStyleId} hoverId={hoverSubId}
+            busyId={subBusy ? subStyleId : null}
+            onSelect={selectStoryboardStyle}
+            onHover={setHoverSubId} />
+          <MotionTuneBar tune={motionTune} disabled={subBusy} onChange={updateMotionTune} />
+          {subBusy ? <div className={css.wizSub} style={{ marginTop: 6 }}>正在重套动效包装（不重新生成画面）…</div> : null}
+        </div>
+      ) : null}
+    </>
+  )
+
   if (screen === 'topic') {
     return shell(<>
       <div className={css.wizTitle}>这条口播讲什么？</div>
@@ -3446,8 +3698,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         </>
       )}
 
+      {renderStyleFields()}
+      {renderDurationFields()}
       <div className={css.wizActions}>
-        {primaryBtn('下一步', topic.trim() === '', () => goNext(nextFrom('topic')))}
+        {primaryBtn('生成口播稿', topic.trim() === '' || (duration === CUSTOM_DURATION_ID && (!Number.isFinite(Number(customSeconds.trim())) || Number(customSeconds.trim()) < CUSTOM_SECONDS_MIN || Number(customSeconds.trim()) > CUSTOM_SECONDS_MAX)), () => { void dispatchPlan() })}
       </div>
       {refPickerOpen ? renderRefPicker() : null}
     </>)
@@ -3473,183 +3727,6 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * ⛔ 对照 13 步版被用户否决的原因：那版把"写作 / 画面 / 声音"三**种不同决策**
    *   各拆成 2-3 屏 → 屏数过多；而把这三类混在一屏 → 又是混装。
    *   正解是「**一个决策 = 一屏**，决策内部维度可同屏」。 */
-  if (screen === 'style') {
-    const style = WRITE_STYLES.find(x => x.id === writeStyle)
-    return shell(<>
-      <div className={css.wizTitle}>怎么写？</div>
-      <div className={css.wizSub}>选一种写法，再写下用什么口吻——我会按这个骨架和口吻来写。</div>
-
-      {sourceTitle !== '' ? (
-        <>
-          <div className={css.wizFieldLabel}>基于《{sourceTitle.slice(0, 24)}》</div>
-          <div className={css.wizSegCtrl}>
-            <button type="button"
-              className={`${css.wizSeg} ${copyMode === 'remix' ? css.wizSegOn : ''}`}
-              onClick={() => setCopyMode('remix')}>仿写（保留结构）</button>
-            <button type="button"
-              className={`${css.wizSeg} ${copyMode === 'original' ? css.wizSegOn : ''}`}
-              onClick={() => setCopyMode('original')}>原创（只借选题）</button>
-          </div>
-        </>
-      ) : null}
-
-      <div className={css.wizFieldLabel}>写法</div>
-      <div className={css.wizChoices}>
-        {WRITE_STYLES.map(w => (
-          <button key={w.id} type="button"
-            className={`${css.wizChoice} ${writeStyle === w.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setWriteStyle(w.id)}>
-            <div className={css.wizChoiceTitle}>{w.no} {w.name}</div>
-            <div className={css.wizChoiceDesc}>{w.desc}</div>
-          </button>
-        ))}
-      </div>
-      {style !== undefined ? (
-        <div className={css.wizSub}>骨架：{style.skeleton}　适用：{style.fit}</div>
-      ) : null}
-
-      <div className={css.wizFieldLabel}>用谁的口吻（不填就是中性口吻）</div>
-      <div style={BOX}>
-        <input type="text" value={persona}
-          placeholder="例：从事全屋定制 8 年，服务过 1000 多个家庭"
-          onChange={e => setPersona(e.target.value)} style={INP} />
-      </div>
-      <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook(prevFrom('style')))}
-        {primaryBtn('下一步', false, () => goNext(nextFrom('style')))}
-      </div>
-    </>)
-  }
-
-  /* ── 第 3 步：做多长？（独立屏 —— 它决定字数，是硬约束，塞别处会被忽略）── */
-  if (screen === 'duration') {
-    /* O426：智能匹配读第 1 步填的内容（用户贴的整段文案就存在 topic 里） */
-    const momentSmartSec = smartMatchSeconds(topic, MODEL_SPEECH_RATE, speed)
-    const dur = resolveDuration(duration, customSeconds, speed, topic)
-    const customNum = Number(customSeconds.trim())
-    const customBad = duration === CUSTOM_DURATION_ID
-      && (!Number.isFinite(customNum) || customNum < CUSTOM_SECONDS_MIN || customNum > CUSTOM_SECONDS_MAX)
-    return shell(<>
-      {/* ⭐O431：时长 + 语速同屏——它们共同决定能说多少字，属"同一个决策"。 */}
-      <div className={css.wizTitle}>做多长、说多快？</div>
-      <div className={css.wizSub}>时长和语速一起决定稿子字数——我会按算出来的字数写，不多不少。</div>
-      {/* ⭐O87（1216）：清晰度选择（默认 768P；主动选 2K 才按 2K 计费） */}
-      <div className={css.wizFieldBlock}>
-        <div className={css.wizFieldLabel}>清晰度</div>
-        <div className={css.wizSegCtrl}>
-          {([['768P', '标准 768P'], ['2K', '高清 2K']] as const).map(([v, l]) => (
-            <button key={v} type="button"
-              className={`${css.wizSeg} ${resolution === v ? css.wizSegOn : ''}`}
-              onClick={() => setResolution(v)}>{l}</button>
-          ))}
-        </div>
-      </div>
-      <div className={css.wizChoices}>
-        {DURATIONS.map(d => (
-          <button key={d.id} type="button"
-            className={`${css.wizChoice} ${duration === d.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setDuration(d.id)}>
-            <div className={css.wizChoiceTitle}>{d.name}</div>
-            <div className={css.wizChoiceDesc}>{d.desc}</div>
-          </button>
-        ))}
-        {/* ⭐O323 N1：自定义秒数卡。与前三张**同一个 grid**，因此天然等宽等高
-            （不是另起一行、不是不同尺寸的输入框）。 */}
-        {/* ⭐O426：智能匹配时长 —— 按你已填的文案反推需要多少秒 */}
-        <button type="button"
-          className={`${css.wizChoice} ${duration === SMART_DURATION_ID ? css.wizChoiceOn : ''}`}
-          onClick={() => setDuration(SMART_DURATION_ID)}>
-          <div className={css.wizChoiceTitle}>智能匹配</div>
-          <div className={css.wizChoiceDesc}>
-            {momentSmartSec === null ? '先填文案' : `按文案算 → ${String(momentSmartSec)} 秒`}
-          </div>
-        </button>
-        <button type="button"
-          className={`${css.wizChoice} ${duration === CUSTOM_DURATION_ID ? css.wizChoiceOn : ''}`}
-          onClick={() => setDuration(CUSTOM_DURATION_ID)}>
-          <div className={css.wizChoiceTitle}>自定义</div>
-          <div className={css.wizChoiceDesc}>
-            {duration === CUSTOM_DURATION_ID && !customBad ? `${String(customNum)} 秒` : '自己填秒数'}
-          </div>
-        </button>
-      </div>
-      {duration === CUSTOM_DURATION_ID ? (
-        <>
-          <div className={css.wizFieldLabel}>要多少秒？</div>
-          <div style={BOX}>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={CUSTOM_SECONDS_MIN}
-              max={CUSTOM_SECONDS_MAX}
-              value={customSeconds}
-              placeholder="例如 45"
-              onChange={e => setCustomSeconds(e.target.value)}
-              style={INP}
-            />
-          </div>
-          {customBad ? (
-            <div className={css.wizSub} style={{ color: '#b45309' }}>
-              请填 {String(CUSTOM_SECONDS_MIN)}–{String(CUSTOM_SECONDS_MAX)} 之间的秒数。
-            </div>
-          ) : (
-            <div className={css.wizSub}>按 {String(customNum)} 秒算 → 稿子会落在 {dur.words} 字。</div>
-          )}
-        </>
-      ) : duration === SMART_DURATION_ID && momentSmartSec === null ? (
-        <div className={css.wizSub} style={{ color: '#b45309' }}>
-          智能匹配要用你第 1 步填的文案来算秒数；现在还没填文案，先去第 1 步把文案贴进来，或改用下面的自定义秒数。
-        </div>
-      ) : (
-        <div className={css.wizSub}>选 {dur.name} → 稿子会落在 {dur.words} 字。</div>
-      )}
-      {/* ⭐⭐O431：语速滑杆放在这里（原在第 8 步声音屏）。
-       * 用户原话：「我的语速有时候是不一样的，如果卡得太死，是不是也会出问题？」
-       * → 对。语速快慢直接改变同一时长能说多少字，必须与时长同屏参与计算。 */}
-      <div className={css.wizFieldLabel}>说多快</div>
-      <div style={SPEED_WRAP}>
-        <div style={SPEED_HEAD}>
-          <span style={SPEED_VAL}>{speed.toFixed(2)}×</span>
-          <span style={SPEED_META}>{speedLabel(speed)} · {speedHint(speed)}</span>
-        </div>
-        <input
-          type="range"
-          min={SPEED_MIN}
-          max={SPEED_MAX}
-          step={SPEED_STEP}
-          value={speed}
-          onChange={e => setSpeed(Number(e.target.value))}
-          aria-label="语速倍速"
-          style={SPEED_RANGE}
-        />
-        <div style={SPEED_SCALE}>
-          <span>{SPEED_MIN.toFixed(1)}× 慢</span>
-          <span>1.0× 默认</span>
-          <span>快 {SPEED_MAX.toFixed(1)}×</span>
-        </div>
-      </div>
-
-      {/* ⭐O346：画幅选择（与时长同属「成片形态」，并入本屏不增步数） */}
-      <div className={css.wizFieldLabel}>画幅</div>
-      <div className={css.wizChoices}>
-        {RATIOS.map(r => (
-          <button key={r.id} type="button"
-            className={`${css.wizChoice} ${ratio === r.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setRatio(r.id)}>
-            <div className={css.wizChoiceTitle}>{r.name}</div>
-            <div className={css.wizChoiceDesc}>{r.desc}</div>
-          </button>
-        ))}
-      </div>
-      <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook(prevFrom('duration')))}
-        {/* ⭐O326：时长是脚本级输入，所以「出稿」动作落在这一屏的末步上。
-            这是**免费**动作（只出文本、不生成画面）——付费闸在末位的 ready 屏。 */}
-        {primaryBtn('生成口播稿', customBad, () => { void dispatchPlan() })}
-      </div>
-    </>)
-  }
-
   /* ── 第 4 步：谁来讲？（⭐O323 N7：**只留形象**，场景/服装已独立成「在哪讲」屏）──
    *
    * ## ⛔ N7 为什么把场景/服装搬走（1208 用户看真机后改口，新指令覆盖旧指令）
@@ -3701,7 +3778,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
                 return (
                   <button key={a.ref} type="button"
                     className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
-                    onClick={() => setCharacterAsset(on ? null : a)}>
+                    onClick={() => {
+                      setCharacterAsset(on ? null : a)
+                      if (!on && a.audioUrl !== '') {
+                        setVoice('asset')
+                        setVoiceAsset({ ref: `charvoice:${a.ref}`, name: `${a.name}（人物原声）`, audioUrl: a.audioUrl })
+                      } else if (on) {
+                        setVoice('ai')
+                        setVoiceAsset(null)
+                      }
+                    }}>
                     <span style={PICKROW}>
                       {thumb !== undefined ? <img src={thumb} alt="" style={PICKTHUMB} /> : null}
                       <span style={PICKCOL}>
@@ -3765,22 +3851,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </>
         )
       ) : null}
-      {/* ⭐O176g 既有规范：人物资产自带声音 → 明确告知，后面不再让他选声音 */}
-      {figure === 'asset' && characterAsset !== null && characterRefMode === 'motion' ? (
-        <div className={css.wizSub}>
-          连动作模式会沿用这个人物资产自带的声音与口型，下一步不用再选音色，但仍可调语气与语速。
-          {/* ⭐⭐⭐O325（1208 用户纠正）：「选了我的资产空间的人物，应该也是能调语速的，
-             其实在提示词里去说，对吧？」——对。
-              ⛔ 我上一版在这里写「本次不会对音轨做变速」，措辞让人以为**语速不可调**，
-                 那是错的。正确说法 = 语速照样可调，只是**机制不同**：
-                 人物资产的台词由模型生成时现场说出 → 语速用表演指令落实
-                 （句子长短/断句/停顿密度），而不是对已合成音轨做 atempo。
-              ⛔ 但也不能说成「和 atempo 一样精确」——这是两档确定性，要如实区分。 */}
-          <br />
-          语速仍然可调：这条链的台词由模型生成时现场说出，语速会用<strong>表演指令</strong>落实
-          （句子长短、断句、停顿密度）；不是对已合成音轨做物理变速。
-        </div>
-      ) : null}
+      {renderVoiceFields()}
 
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('figure')))}
@@ -3818,7 +3889,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizFieldLabel}>在哪讲（可选）</div>
       <div className={css.wizSegCtrl}>
         <button type="button" className={`${css.wizSeg} ${bgMode === 'preset' ? css.wizSegOn : ''}`}
-          onClick={() => setBgMode('preset')}>选一个</button>
+          onClick={() => { setBgMode('preset'); setSceneCandidates([]); setSceneImagePath('') }}>选一个</button>
         <button type="button" className={`${css.wizSeg} ${bgMode === 'upload' ? css.wizSegOn : ''}`}
           onClick={() => setBgMode('upload')}>上传照片</button>
         <button type="button" className={`${css.wizSeg} ${bgMode === 'custom' ? css.wizSegOn : ''}`}
@@ -3832,7 +3903,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             {BG_PRESETS.map(b => (
               <button key={b.id} type="button"
                 className={`${css.wizChoice} ${bgPreset === b.id ? css.wizChoiceOn : ''}`}
-                onClick={() => setBgPreset(b.id)}>
+                onClick={() => { setBgPreset(b.id); setSceneCandidates([]); setSceneImagePath('') }}>
                 <div className={css.wizChoiceTitle}>{b.name}</div>
               </button>
             ))}
@@ -3845,24 +3916,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           <div className={css.wizActions}>
             {primaryBtn(sceneBusy ? '正在生成 3 张…' : '生成场景基准图（3 张）', !entryValid || sceneBusy, () => { void dispatchSceneCandidates() })}
           </div>
-          {sceneCandidates.length > 0 ? (
-            <>
-              <div className={css.wizFieldLabel}>挑一张作为全片基准</div>
-              <div className={css.wizChoices}>
-                {sceneCandidates.map(c => (
-                  <button key={c.image} type="button"
-                    className={`${css.wizChoice} ${sceneImagePath === c.image ? css.wizChoiceOn : ''}`}
-                    onClick={() => setSceneImagePath(c.image)}>
-                    <img src={c.image} alt={c.label} style={{ width: '100%', borderRadius: 6, display: 'block' }} />
-                    <div className={css.wizChoiceTitle}>{c.label}</div>
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : null}
-          {sceneImagePath !== '' ? (
-            <div className={css.wizSub} style={{ color: '#15803d' }}>✅ 已选定基准图，之后所有分镜都会以它为参考。</div>
-          ) : null}
+
         </>
       ) : bgMode === 'upload' ? (
         /* ⭐用户要求：必须支持上传自己的场景照片 */
@@ -3984,9 +4038,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             {sceneCandidates.map((c, idx) => (
               <button key={`${c.label}-${c.image}`} type="button"
                 className={`${css.wizChoice} ${sceneImagePath === c.image ? css.wizChoiceOn : ''}`}
+                disabled={brokenImgs.has(c.image)}
                 onClick={() => setSceneImagePath(c.image)}>
-                <img src={c.image.startsWith('http') ? c.image : `/hl/local-media?path=${encodeURIComponent(c.image)}`}
-                  alt={c.label} style={{ width: '100%', borderRadius: 10, marginBottom: 6, display: 'block' }} />
+                <img src={localMediaSrc(c.image)}
+                  alt={c.label}
+                  onError={() => {
+                    setBrokenImgs(prev => new Set(prev).add(c.image))
+                    if (sceneImagePath === c.image) setSceneImagePath('')
+                  }}
+                  style={{ width: '100%', borderRadius: 10, marginBottom: 6, display: 'block' }} />
+                {brokenImgs.has(c.image) ? <div className={css.wizChoiceDesc} style={{ color: '#b91c1c' }}>图片加载失败，请重新生成</div> : null}
                 <div className={css.wizChoiceTitle}>{c.label || `方案 ${String.fromCharCode(65 + idx)}`}</div>
               </button>
             ))}
@@ -4008,6 +4069,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         </div>
       ) : null}
 
+      {renderMoodAndBgmFields()}
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('scene')))}
         {primaryBtn('下一步', !canAdvanceFromImages('scene'), () => goNext(nextFrom('scene')))}
@@ -4021,169 +4083,6 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * 我们是 AI 从零生成画面，风格是 prompt 的一部分。
    * 若放在生成之后，用户只能改字幕、改不了画面。
    * 每种风格 = 画面 prompt 片段 + 一套字幕参数（联动）——罗根做不到这一点。 */
-  if (screen === 'mood') {
-    const cur = MOODS.find(m => m.id === mood)
-    return shell(<>
-      <div className={css.wizTitle}>什么调性？</div>
-      <div className={css.wizSub}>选一种视觉风格。画面和字幕会一起按这个风格出——不需要你自己配字幕样式。</div>
-      <div className={css.wizChoices}>
-        {MOODS.map(m => (
-          <button key={m.id} type="button"
-            className={`${css.wizChoice} ${mood === m.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setMood(m.id)}>
-            <div className={css.wizChoiceTitle}>{m.name}</div>
-            <div className={css.wizChoiceDesc}>{m.desc}</div>
-          </button>
-        ))}
-      </div>
-      {cur !== undefined ? (
-        <div className={css.wizSub}>这里只定画面风格；字幕/关键句包装在第⑨步「动效包装」里单独选。</div>
-      ) : null}
-      <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook(prevFrom('mood')))}
-        {primaryBtn('下一步', false, () => goNext(nextFrom('mood')))}
-      </div>
-    </>)
-  }
-
-  /* ── 第 6 步：什么声音？（音色 + 语气 + 语速 —— 同属"怎么念"）──
-   *
-   * ## 为什么这三项同屏（用户原话：「语气、声音、语速……是分模块组合还是全部组合」）
-   * 都回答「这句话怎么说出来」：谁的声音、什么情绪、什么速度。
-   * ## ⛔ 整屏在「选了自带声音的人物资产」时不出现（爆款复刻 O176g 规范）
-   * ## ⛔ 语气/语速不是 TTS 参数（链路 4 层没透传 + cc-haha 禁改区）
-   *    → 按用户拍板走文案层：语气词/标点/断句 + prompt 表演描述。 */
-  if (screen === 'voice') {
-    const toneCur = TONES.find(t => t.id === tone)
-    /* ⭐O365 三档逻辑：仅「人物视频资产 + 连动作模式」由模型现场说出（隐藏音色组）；
-     * face-only / 纯照片 / AI 人物均需单独配音，显示音色组。 */
-    const showVoiceSource = !(figure === 'asset' && characterAsset?.videoUrl && characterRefMode === 'motion')
-    return shell(<>
-      <div className={css.wizTitle}>用什么声音？</div>
-      <div className={css.wizSub}>全程同一个音色。换声比换人更容易被听出来。</div>
-      {!showVoiceSource ? (
-        <div className={css.wizSub} style={{ color: '#15803d' }}>✅ 这个人自带声音，不用再选音色</div>
-      ) : (
-        <div className={css.wizChoices}>
-          {VOICES.filter(v => v.id !== 'none' || figure === 'none').map(v => (
-            <button key={v.id} type="button"
-              className={`${css.wizChoice} ${voice === v.id ? css.wizChoiceOn : ''}`}
-              onClick={() => setVoice(v.id)}>
-              <div className={css.wizChoiceTitle}>{v.name}</div>
-              <div className={css.wizChoiceDesc}>{v.desc}</div>
-            </button>
-          ))}
-        </div>
-      )}
-      {showVoiceSource && voice === 'asset' ? (
-        !voiceLoaded ? (
-          <div className={css.wizSub}>正在读取音色资产…</div>
-        ) : voiceList.length === 0 ? (
-          <div className={css.wizSub} style={{ color: '#b45309' }}>
-            还没有可用的克隆音色。去「资产空间 → 形象与声音」录一段 10 秒以上的音即可创建。
-          </div>
-        ) : (
-          <>
-            {/* ⭐O323 N4：音色选择也是同一个原生下拉控件（用户：「第三个也是这个」），
-                改成卡片列表——与人物屏同一套 wizChoice，选中黑底白字。 */}
-            <div className={css.wizFieldLabel}>选一个你的音色（点一下选中，再点取消）</div>
-            <div className={css.wizChoices}>
-              {voiceList.map((v) => {
-                const on = voiceAsset?.ref === v.ref
-                return (
-                  <button key={v.ref} type="button"
-                    className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
-                    onClick={() => setVoiceAsset(on ? null : v)}>
-                    <div className={css.wizChoiceTitle}>{v.name}</div>
-                    <div className={css.wizChoiceDesc}>{on ? '已选 · 点一下取消' : '克隆音色'}</div>
-                  </button>
-                )
-              })}
-            </div>
-          </>
-        )
-      ) : null}
-
-      {(voice !== 'none' || !showVoiceSource) ? (
-        <>
-          {!showVoiceSource ? (
-            <div className={css.wizSub}>语气与语速通过「表演指令」控制（写进每段画面要求），不是对已合成音轨做物理变速。</div>
-          ) : null}
-          <div className={css.wizFieldLabel}>语气</div>
-          <div className={css.wizChoices}>
-            {TONES.map(t => (
-              <button key={t.id} type="button"
-                className={`${css.wizChoice} ${tone === t.id ? css.wizChoiceOn : ''}`}
-                onClick={() => setTone(t.id)}>
-                <div className={css.wizChoiceTitle}>{t.name}</div>
-                <div className={css.wizChoiceDesc}>{t.desc}</div>
-              </button>
-            ))}
-          </div>
-          {toneCur !== undefined ? <div className={css.wizSub}>适合：{toneCur.use}</div> : null}
-
-          {/* ⭐⭐⭐O324（用户令「语速可以用一个可以滑动的进度条，不一定非得用现在的选择块」）：
-              3 档卡片 → 连续滑杆 0.5–2.0×。
-              · 滑动时**实时**显示倍速值 + 档位名，用户不用猜
-              · 两端刻度文字说明「慢 → 快」，中间刻度 1.0× 标出默认位
-              · `onChange` 直接写 state（0.05 步进，避免为 0.01 反复拖）
-              · ⛔ 这个值会真的进 ffmpeg atempo（见 dispatchGenerate 第 8/9 条），
-                不是只写进提示词。
-              · 但音色来自**人物资产自带声音**时走 voice=segment（不替换音轨），
-                atempo 挂不上 —— 这种情形**必须当场告知**（见下方提示），
-                不许让用户以为拖了滑杆就一定变速（原则 3「不许假承诺」）。 */}
-          <div className={css.wizFieldLabel}>语速</div>
-          <div style={SPEED_WRAP}>
-            <div style={SPEED_HEAD}>
-              <span style={SPEED_VAL}>{speed.toFixed(2)}×</span>
-              <span style={SPEED_META}>{speedLabel(speed)} · {speedHint(speed)}</span>
-            </div>
-            <input
-              type="range"
-              min={SPEED_MIN}
-              max={SPEED_MAX}
-              step={SPEED_STEP}
-              value={speed}
-              onChange={e => setSpeed(Number(e.target.value))}
-              aria-label="语速倍速"
-              style={SPEED_RANGE}
-            />
-            <div style={SPEED_SCALE}>
-              <span>{SPEED_MIN.toFixed(1)}× 慢</span>
-              <span>1.0× 默认</span>
-              <span>快 {SPEED_MAX.toFixed(1)}×</span>
-            </div>
-          </div>
-        </>
-      ) : null}
-      <div className={css.wizFieldLabel}>背景音乐（可选 · 合成时自动压低不抢人声）</div>
-      <div className={css.wizChoices}>
-        {BGM_OPTIONS.map(b => (
-          <button key={b.id} type="button"
-            className={`${css.wizChoice} ${bgmTrack === b.id ? css.wizChoiceOn : ''}`}
-            onClick={() => setBgmTrack(b.id)}>
-            <div className={css.wizChoiceTitle}>{b.name}</div>
-            <div className={css.wizChoiceDesc}>{b.desc}</div>
-          </button>
-        ))}
-      </div>
-      <input type="file" accept="audio/*" style={{ display: 'none' }} id="koubo-bgm-upload"
-        onChange={(e) => { void onUploadBgm(e.target.files?.[0] ?? null) }} />
-      {ghostBtn(bgmUploading ? '正在上传…' : (bgmUploadName === '' ? '上传自己的音乐（可选）' : `已上传：${bgmUploadName}${bgmTrack === 'upload' ? ' ✓' : ''}`),
-        () => { document.getElementById('koubo-bgm-upload')?.click() })}
-
-      <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook(prevFrom('voice')))}
-        {primaryBtn('下一步', showVoiceSource && voice === 'asset' && voiceAsset === null, () => goNext(nextFrom('voice')))}
-      </div>
-      {figure === 'none' && voice === 'none' ? (
-        <div className={css.wizSub} style={{ color: '#b45309' }}>
-          没有人物也没有配音，这条视频只能靠字幕传达信息。建议至少选一个。
-        </div>
-      ) : null}
-    </>)
-  }
-
   /* ── 第 ⑨ 步 ⭐⭐O326 新增：开拍确认（付费闸）──
    *
    * ## 为什么这一屏必须存在
@@ -4199,32 +4098,6 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    * ⛔ 本屏不放任何可编辑控件——要改就回上一步（避免"在这里改一半"的混乱）。 */
 
   /* ── ⭐O506 第 9 步：动效包装（从分镜屏拆出——一屏一个问句「字幕/关键句怎么动」）── */
-  if (screen === 'motion') {
-    return shell(<>
-      <div className={css.wizTitle}>动效包装</div>
-      <div className={css.wizSub}>字幕和关键句怎么动——试演与成片同款；先选风格，下一步再确认分镜静帧。</div>
-      {subError !== '' ? <div className={css.wizSub} style={{ color: '#b91c1c' }}>⚠️ {subError}</div> : null}
-      {subStyles.length > 0 ? (
-        <div style={BOX}>
-          <div className={css.wizFieldLabel}>动效包装风格（左右滑动查看 · 悬浮播样片 · 试演与成片同款）</div>
-          <MotionStyleCarousel styles={subStyles} activeId={subStyleId} hoverId={hoverSubId}
-            busyId={subBusy ? subStyleId : null}
-            onSelect={selectStoryboardStyle}
-            onHover={setHoverSubId} />
-          <MotionTuneBar tune={motionTune} disabled={subBusy} onChange={updateMotionTune} />
-          {subBusy ? <div className={css.wizSub} style={{ marginTop: 6 }}>正在重套动效包装（不重新生成画面）…</div> : null}
-        </div>
-      ) : null}
-      <div className={css.wizActions}>
-        {ghostBtn('上一步', () => goLook(prevFrom('motion')))}
-        {primaryBtn('下一步', subBusy, () => goNext(nextFrom('motion')))}
-      </div>
-      {lightbox !== null ? (
-        <ImageLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />
-      ) : null}
-    </>)
-  }
-
   /* ── ⭐O352/O355 第 10 步：分镜确认（先看板 → 逐段看/重出/确认 → 全部确认才放行）── */
   if (screen === 'storyboard') {
     const allConfirmed = canAdvanceFromImages('storyboard')
@@ -4431,6 +4304,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           真机实测：一路点下去真的派发了生成任务（tasks 1→2）。
           ⇒ 必须加一道显式确认。⛔ 这不是"多一个选项"，
             而是**付费闸的最低要求**（与「失败必须显性」同一个精神：花钱必须显性）。 */}
+      {renderMotionFields()}
       <label className={css.wizSub} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}>
         <input
           type="checkbox"
@@ -4515,6 +4389,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           return hi > 0 && chars > hi ? '（偏多，念不完会赶）' : ''
         })() : ''}
       </div>
+      {renderToneField()}
       <div className={css.wizActions}>
         {ghostBtn('重新生成', () => { void dispatchPlan() })}
         {ghostBtn('上一步', () => goLook(prevFrom('specs')))}
