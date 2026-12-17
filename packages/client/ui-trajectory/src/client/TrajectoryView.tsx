@@ -131,7 +131,7 @@ function addUsage(
 
 export function TrajectoryView({
   useSession, useTrajectory, useDuration, loadOlder, loadImage, setActualDuration,
-  viewRequest, completeViewRequest, renderSlot, t, jsonStringWrapping,
+  viewRequest, completeViewRequest, openView, renderSlot, t, jsonStringWrapping,
 }: ConvViewProps
   & PropsRenderSlots<'conversation.trajectory.images'>
   & InjectFace<TrajectoryViewInjected>
@@ -507,6 +507,15 @@ export function TrajectoryView({
     })
   }
 
+  /* HeightLab O525（1217 用户实测「点击查看跳轨迹页且回不去」）：轨迹页签在
+   * HeightLab 被隐藏（ConversationSession HIDE_TRAJECTORY_TAB），inspect 跳转
+   * 选中 trajectory 后页头没有页签条、工具栏也没有回程入口，且 view 会被
+   * 持久化——刷新仍停在轨迹。这里显式提供「返回对话」：切回 chat 并清掉
+   * 一次性 viewRequest（openView 只负责选中+投递，清请求需 completeViewRequest）。 */
+  const handleBackToChat = useCallback(() => {
+    openView('chat', '')
+    completeViewRequest()
+  }, [openView, completeViewRequest])
   const loadEarlierHistory = useCallback(async () => {
     if (!hasResidentOlderHistory && !await loadOlder()) return false
     setHistoryNodeLimit(limit => limit + HISTORY_PAGE_NODES)
@@ -516,6 +525,7 @@ export function TrajectoryView({
   return (
     <div className={css.root} data-conversation-composer-overlay="">
       <TrajectoryToolbar
+        onBackToChat={handleBackToChat}
         actualDuration={actualDuration}
         onActualDurationChange={(nextActualDuration) => {
           setActualDuration(nextActualDuration)

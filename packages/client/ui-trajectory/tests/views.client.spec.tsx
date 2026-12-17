@@ -1525,6 +1525,26 @@ describe('TrajectoryView state', () => {
     expect(completeViewRequest).toHaveBeenCalledOnce()
   })
 
+  /* HeightLab O525（1217）：轨迹页签隐藏后 inspect 进入轨迹无回程入口——工具栏必须提供「返回对话」。 */
+  it('HeightLab O525: toolbar 返回对话 calls openView(chat) and clears the one-shot request', () => {
+    const openView = vi.fn()
+    const completeViewRequest = vi.fn()
+    render(
+      <TrajectoryView
+        {...standaloneProps(NODES)}
+        {...standaloneHistory(historySnapshot(NODES))}
+        {...standaloneDuration()}
+        openView={openView}
+        completeViewRequest={completeViewRequest}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '返回对话' }))
+
+    expect(openView).toHaveBeenCalledWith('chat', '')
+    expect(completeViewRequest).toHaveBeenCalledOnce()
+  })
+
   it('persists the duration preference through the runtime snapshot-store seam', () => {
     const firstDuration = createTrajectoryDurationStore()
     const commonProps = {

@@ -1,11 +1,13 @@
 /** Trajectory toolbar: timeline and ledger fold controls. */
 
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import { IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronLeftOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { NS } from './locales.ts'
 import css from './TrajectoryToolbar.module.css'
 
 export interface TrajectoryToolbarProps {
+  /** HeightLab O525：返回对话——入口是「查看」等 inspect 跳转（轨迹页签隐藏时无其他回路）。 */
+  onBackToChat?: () => void
   /** Whether timeline blocks use recorded durations instead of equal widths. */
   actualDuration: boolean
   /** Select recorded-duration or equal-width blocks. */
@@ -36,6 +38,7 @@ export interface TrajectoryToolbarProps {
  * @returns the toolbar element.
  */
 export function TrajectoryToolbar({
+  onBackToChat,
   actualDuration,
   onActualDurationChange,
   actualTime,
@@ -52,6 +55,18 @@ export function TrajectoryToolbar({
     <div className={css.root} role="toolbar" aria-label={t('toolbar.aria')}>
       <div className={css.inner}>
         <div className={css.actions}>
+          {onBackToChat !== undefined && (
+            <button
+              type="button"
+              className={css.back}
+              aria-label={t('toolbar.backToChat')}
+              title={t('toolbar.backToChat')}
+              onClick={onBackToChat}
+            >
+              <IconChevronLeftOutlineRegular size={12} className={css.backIcon} />
+              {t('toolbar.backToChat')}
+            </button>
+          )}
           <button
             type="button"
             className={css.toggle}
