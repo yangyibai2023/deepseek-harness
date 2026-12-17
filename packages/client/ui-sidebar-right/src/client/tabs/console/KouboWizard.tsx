@@ -38,6 +38,7 @@ import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
+import { PRESENTATION_STYLES, buildPresentationStoryboardLine, isKouboPresentationChoice, resolvePresentationProfile, type KouboPresentationChoice } from './kouboPresentation.js'
 import {
   WizardShell, useWizardSnapshot,
   safeNote, userFacingFailureMessage, isDeliverableReady,
@@ -352,65 +353,65 @@ type WriteStyleId = (typeof WRITE_STYLES)[number]['id']
  * ⛔ `position` 严禁落到 0.78 以下又贴底（会被抖音 UI 挡住）——贴底一律用 0.78。
  * ⛔ 这是「一套定义同时管画面和字幕」的关键：用户选一次，画面和字幕同时变。 */
 const MOODS = [
-  { id: 'clean',      name: '清爽口播', desc: '浅灰净背景，柔光正面，中景固定',
-    prompt: '浅灰净色背景，柔光正面打亮，中景固定机位，浅景深（背景轻微虚化），构图人物居中略偏左留出右上留白，色彩低饱和干净，镜头全程稳定不动',
+  { id: 'clean',      name: '清爽口播', desc: '浅灰净背景，柔光正面',
+    prompt: '浅灰净色背景，柔光正面打亮，浅景深（背景轻微虚化），色彩低饱和干净',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#3a3a3a', outline: 0 } },
   { id: 'pro',        name: '专业讲解', desc: '书房/办公室，侧窗自然光',
-    prompt: '书房或办公环境，侧窗自然光形成柔和侧光，中景微俯拍，背景有书架/桌面陈设但不抢戏，色调中性',
+    prompt: '书房或办公环境，侧窗自然光形成柔和侧光，背景有书架/桌面陈设但不抢戏，色调中性',
     subtitle: { position: 0.78, fontScale: 0.056, color: '#3a3a3a', outline: 0 } },
-  { id: 'life',       name: '生活感', desc: '居家阳台，自然散射光，近景',
-    prompt: '居家或阳台环境，自然散射光，近景半身，生活道具自然入画，色调温暖柔和，轻微手持感',
+  { id: 'life',       name: '生活感', desc: '居家阳台，自然散射光',
+    prompt: '居家或阳台环境，自然散射光，生活道具自然入画，色调温暖柔和',
     subtitle: { position: 0.78, fontScale: 0.062, color: '#ffffff', outline: 0.06 } },
   { id: 'store',      name: '门店实景', desc: '店铺/工厂环境，中景带景深',
-    prompt: '店铺或工厂真实环境，环境光为主，中景带明显景深（背景虚化但可辨识场景），真实工作氛围',
+    prompt: '店铺或工厂真实环境，环境光为主，背景可辨识且适度虚化，真实工作氛围',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
   { id: 'dark',       name: '暗场聚光', desc: '深色背景，单点光打亮面部',
-    prompt: '深色背景，单点定向光从侧上方打亮面部形成明暗对比，中景，背景几乎全暗，电影感',
+    prompt: '深色背景，单点定向光从侧上方打亮面部形成明暗对比，背景几乎全暗，电影感',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#ffffff', outline: 0 } },
   { id: 'night',      name: '城市夜色', desc: '夜景落地窗/霓虹，冷调',
-    prompt: '城市夜景落地窗或霓虹街景作背景，冷蓝色调，中远景，人物与背景层次分明，光斑虚化',
+    prompt: '城市夜景落地窗或霓虹街景作背景，冷蓝色调，人物与背景层次分明，光斑虚化',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
   { id: 'premium',    name: '高级质感', desc: '低饱和，柔和阴影，电影调色',
-    prompt: '低饱和电影感调色，柔和阴影与渐变过渡，中景浅景深，画面简洁克制，质感细腻',
+    prompt: '低饱和电影感调色，柔和阴影与渐变过渡，浅景深，画面简洁克制，质感细腻',
     subtitle: { position: 0.82, fontScale: 0.056, color: '#f5f1e8', outline: 0 } },
-  { id: 'docu',       name: '纪实手拍', desc: '自然光，轻微手持感',
-    prompt: '自然光真实环境，轻微手持晃动感（纪录片质感），近中景，不加修饰的真实氛围',
+  { id: 'docu',       name: '纪实手拍', desc: '自然光，真实环境氛围',
+    prompt: '自然光真实环境，不加修饰的真实氛围',
     subtitle: { position: 0.78, fontScale: 0.062, color: '#ffffff', outline: 0.08 } },
   { id: 'film',       name: '胶片复古', desc: '轻微颗粒，暖黄调，柔焦',
-    prompt: '胶片质感：轻微颗粒、暖黄色调、柔焦边缘，中景，怀旧氛围',
+    prompt: '胶片质感：轻微颗粒、暖黄色调、柔焦边缘，怀旧氛围',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#fdf6e3', outline: 0 } },
   { id: 'minimal',    name: '极简白墙', desc: '纯色背景，硬光落影',
-    prompt: '纯色白墙背景，硬光形成清晰投影，中景正面构图，极简干净，无多余元素',
+    prompt: '纯色白墙背景，硬光形成清晰投影，极简干净，无多余元素',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#1a1a1a', outline: 0 } },
-  { id: 'warm',       name: '暖调居家', desc: '暖光台灯，木质家具，近景',
-    prompt: '暖色台灯照明，木质家具环境，近景半身，温馨舒适氛围，暖橙色调',
+  { id: 'warm',       name: '暖调居家', desc: '暖光台灯，木质家具',
+    prompt: '暖色台灯照明，木质家具环境，温馨舒适氛围，暖橙色调',
     subtitle: { position: 0.78, fontScale: 0.062, color: '#fff8f0', outline: 0.06 } },
   { id: 'tech',       name: '科技冷静', desc: '冷蓝调，几何背景，硬朗光',
-    prompt: '冷蓝色调，简洁几何背景，硬朗单向光，中景，科技感与秩序感',
+    prompt: '冷蓝色调，简洁几何背景，硬朗单向光，科技感与秩序感',
     subtitle: { position: 0.78, fontScale: 0.058, color: '#e8f4ff', outline: 0 } },
   { id: 'biz',        name: '高端商务', desc: '深色西装场景，稳重侧光',
-    prompt: '深色商务环境，稳重侧光，中景，人物着装正式，画面克制有分量',
+    prompt: '深色商务环境，稳重侧光，人物着装正式，画面克制有分量',
     subtitle: { position: 0.82, fontScale: 0.056, color: '#ffffff', outline: 0 } },
   { id: 'outdoor',    name: '户外自然', desc: '室外绿植阳光，逆光轮廓',
-    prompt: '室外绿植或开阔自然光环境，逆光形成轮廓光，中景，空气感与通透度',
+    prompt: '室外绿植或开阔自然光环境，逆光形成轮廓光，空气感与通透度',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
   { id: 'studio',     name: '棚拍专业', desc: '影棚纯背景，三点布光',
-    prompt: '影棚纯色背景，三点布光（主光/辅光/轮廓光），中景整洁构图，专业商业摄影质感',
+    prompt: '影棚纯色背景，三点布光（主光/辅光/轮廓光），专业商业摄影质感',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#2a2a2a', outline: 0 } },
-  { id: 'energy',     name: '快节奏高能', desc: '高对比，色彩饱和，近景',
-    prompt: '高对比度，色彩饱和鲜明，近景，画面有动感张力，节奏快',
+  { id: 'energy',     name: '快节奏高能', desc: '高对比，色彩饱和',
+    prompt: '高对比度，色彩饱和鲜明，画面有动感张力',
     subtitle: { position: 0.78, fontScale: 0.072, color: '#ffffff', outline: 0.12 } },
-  { id: 'soft',       name: '温柔慢调', desc: '柔光，浅色，缓慢微推',
-    prompt: '柔光填充（无明显硬影），浅色系，镜头缓慢微推，近景，柔和安静',
+  { id: 'soft',       name: '温柔慢调', desc: '柔光，浅色系',
+    prompt: '柔光填充（无明显硬影），浅色系，柔和安静',
     subtitle: { position: 0.82, fontScale: 0.058, color: '#8a9097', outline: 0 } },
   { id: 'live',       name: '直播间感', desc: '正面平光，真实家居背景',
-    prompt: '正面平光（均匀照明无阴影），真实家居背景，中景，直播间的直接感',
+    prompt: '正面平光（均匀照明无阴影），真实家居背景，直播间的直接感',
     subtitle: { position: 0.78, fontScale: 0.062, color: '#ffffff', outline: 0.08 } },
-  { id: 'magazine',   name: '杂志感', desc: '强构图留白，侧光造型',
-    prompt: '强构图留白（人物偏一侧，大面积留白），侧光造型勾勒轮廓，中景偏侧，时尚杂志排版感',
+  { id: 'magazine',   name: '杂志感', desc: '侧光造型，时尚杂志感',
+    prompt: '侧光造型勾勒轮廓，时尚杂志质感',
     subtitle: { position: 0.22, fontScale: 0.054, color: '#1a1a1a', outline: 0 } },
   { id: 'workshop',   name: '工作室', desc: '灰背板/道具墙，柔光箱',
-    prompt: '灰色背板或道具墙，柔光箱均匀照明，中景，工作室创作氛围',
+    prompt: '灰色背板或道具墙，柔光箱均匀照明，工作室创作氛围',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#3a3a3a', outline: 0 } },
 ] as const
 type MoodId = (typeof MOODS)[number]['id']
@@ -1045,7 +1046,7 @@ interface KouboPresetItem {
 const PRESET_VALUE_KEYS = [
   'subStyleId', 'motionTune', 'brollEnabled', 'ratio', 'duration', 'customSeconds',
   'writeStyle', 'persona', 'copyMode', 'tone', 'speed', 'figure', 'characterAssetRef',
-  'characterRefMode', 'characterAction', 'voice', 'voiceAssetRef', 'mood',
+  'characterRefMode', 'characterAction', 'presentationStyle', 'voice', 'voiceAssetRef', 'mood',
   'bgMode', 'bgPreset', 'bgCustom', 'clothingMode', 'clothing', 'coverStyle',
   'bgmTrack', 'bgmUploadPath', 'bgmUploadName', 'copyFromUser',
 ] as const
@@ -1083,6 +1084,8 @@ interface KouboSnapshot {
   characterRefMode?: CharacterRefMode
   /** ⭐O353：face-only 下用户指定的人物动作/造型（如「换西装在会议室讲解」）。 */
   characterAction?: string
+  /** ⭐O529：讲述方式（可选，旧快照缺省 'auto'）。 */
+  presentationStyle?: KouboPresentationChoice
   /** ⭐O227：用户在「用我的音色」下选中的具体声音资产（null=还没选）。 */
   voiceAsset?: VoicePick | null
   duration: DurationId
@@ -1167,6 +1170,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [characterAsset, setCharacterAsset] = useState<CharacterPick | null>(null)
   const [characterRefMode, setCharacterRefMode] = useState<CharacterRefMode>('face-only')
   const [characterAction, setCharacterAction] = useState('')
+  /* ⭐O529：讲述方式（auto/坐姿/站姿/边走边说/手持自拍），与场景、调性正交 */
+  const [presentationStyle, setPresentationStyle] = useState<KouboPresentationChoice>('auto')
   const [voiceAsset, setVoiceAsset] = useState<VoicePick | null>(null)
   const [characterList, setCharacterList] = useState<CharacterPick[]>([])
   /* ⭐O497：人物资产变更版本号（形象定制里新建人物后立即刷新，不再缓存旧清单） */
@@ -1707,7 +1712,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       characterAssetName: characterAsset?.name ?? '',
       /* O426：三视图要进快照，否则刷新/套模板就丢了，下游只能退回抽帧 */
       characterTurnaroundUrl: characterAsset?.turnaroundUrl ?? '',
-      characterRefMode, characterAction, voice,
+      characterRefMode, characterAction, presentationStyle, voice,
       voiceAssetRef: voiceAsset?.ref ?? '', voiceAssetName: voiceAsset?.name ?? '',
       mood, bgMode, bgPreset, bgCustom, clothingMode, clothing, coverStyle,
       bgmTrack, bgmUploadPath, bgmUploadName,
@@ -1753,6 +1758,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       const crm = strOf('characterRefMode')
       if (crm === 'motion' || crm === 'face-only') setCharacterRefMode(crm)
       setCharacterAction(strOf('characterAction'))
+      if (isKouboPresentationChoice(strOf('presentationStyle'))) setPresentationStyle(strOf('presentationStyle') as KouboPresentationChoice)
       if (strOf('voice') !== '') setVoice(strOf('voice') as VoiceId)
       const charRef = strOf('characterAssetRef')
       if (!r.missingCharacter && charRef !== '') {
@@ -2035,8 +2041,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       sceneLine,
       outfitLine,
       noPerson ? '画面设定：产品静物特写或操作演示（仅产品，不出现人物与手部）。' : `动作设定：${characterAction.trim() || '自然口播讲解'}。`,
-      /* ⭐O528d：首帧决定 H3 眼神与景别——必须近景胸像 + 直视镜头 + 自然眼神光。 */
-      ...(noPerson ? [] : ['构图与眼神（⛔ 每张人物分镜必须写进 prompt）：近景胸像（胸口以上），面部占画面高度约 35%–45%，头顶留白 ≤12%；双眼平视、瞳孔直视镜头正中心，上眼睑自然抬起、眼神明亮有自然眼神光，⛔ 不低头垂眼/斜视/半闭眼。']),
+      /* ⭐O529：首帧景别与视线按「场景 × 讲述方式」profile 生成，不再统一写死胸像。 */
+      ...(noPerson ? [] : [`构图与眼神（⛔ 每张人物分镜必须写进 prompt）：${buildPresentationStoryboardLine(resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }))}`]),
       '执行要求：',
       '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard"、segment_index=<段号> 与 koubo_require_face_ref=' + String(!noPerson) + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
       ...(onlySegment !== undefined ? ['1.1 ⭐本次是用户主动点「重出这张」要求的重做：调 heightlab_image_generate 时传 `user_requested_regenerate: true`（同一张最多重做 1 次）。'] : []),
@@ -2457,6 +2463,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset)
         if (snap.characterRefMode === 'face-only' || snap.characterRefMode === 'motion') setCharacterRefMode(snap.characterRefMode)
         if (typeof snap.characterAction === 'string') setCharacterAction(snap.characterAction)
+        if (isKouboPresentationChoice(snap.presentationStyle)) setPresentationStyle(snap.presentationStyle)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset)
         /* ⭐O323 N1：duration 现在可能是 'custom'（v3 起），旧快照只有 15/30/60。 */
         if (snap.duration === CUSTOM_DURATION_ID || DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
@@ -2578,7 +2585,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     hlKouboWizard: {
       v: SNAP_VERSION, screen, topic, figure, voice, characterAsset, voiceAsset, duration, copyDraft, deliverable, failureNote, visited,
       /* ⭐O323：自定义秒数（duration==='custom' 时才有意义） */
-      customSeconds, ratio, characterRefMode, characterAction,
+      customSeconds, ratio, characterRefMode, characterAction, presentationStyle,
       /* ⭐O321 新增（第 ②/④/⑤/③ 步） */
       writeStyle, persona, sourceTitle, copyMode, mood, tone, speed, bgMode, bgPreset, bgCustom, clothing,
       bgmTrack, bgmUploadPath, bgmUploadName,
@@ -3039,7 +3046,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         + '尽量用**一个机位说完**；确实需要分段时，段与段之间保持同一机位与光线。'
         + '\n   　⭐⭐**每段生成前必须先调 `heightlab_koubo_prompt(action="compile")` 编译提示词**（O347）：'
         + '传入 segment_index、duration(5/10/15)、ratio="' + ratio + '"、reference_mode、style_prompt、shots(每镜一句台词+动作)、'
-        + 'micro_expression、end_state（末状态）；**第 2 段起必须把上一段返回的 end_state 原样传给 prev_end_state**。'
+        + 'micro_expression、end_state（末状态）、presentation_style="' + resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }).id + '"；**第 2 段起必须把上一段返回的 end_state 原样传给 prev_end_state**。'
+        + '\n   　⭐**讲述方式（O529）**：' + resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }).defaultAction + '；镜头与视线按该讲述方式执行，⛔ 不要一律套固定胸像。'
         + '⛔ 校验不过（字数密度不在 4.0–4.9 / 单镜超 40 字 / 缺上段末状态 / 参考模式写外观 / 时长浪费>1秒）→ '
         + '按提示改稿或拆段后重调，⛔ 禁止绕过编译器自己写散文 prompt。'
         + '分段与分镜张数先调 `heightlab_koubo_prompt(action="plan", total_seconds=..., lock_last_frame=...)` 计算（张数=段数，禁每 5 秒硬抽）。',
@@ -3723,7 +3731,20 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
                 </div>
                 {characterRefMode === 'face-only' ? (
                   <>
-                    <div className={css.wizFieldLabel}>这一段他要做什么？（可不填，默认自然说话）</div>
+                    <div className={css.wizFieldLabel}>怎么讲 / 怎么拍？（讲述方式，与场景自由组合）</div>
+                    <div className={css.wizSegCtrl}>
+                      {([{ id: 'auto', name: '智能匹配' }, ...PRESENTATION_STYLES] as const).map(opt => (
+                        <button key={opt.id} type="button"
+                          className={`${css.wizSeg} ${presentationStyle === opt.id ? css.wizSegOn : ''}`}
+                          onClick={() => setPresentationStyle(opt.id)}>{opt.name}</button>
+                      ))}
+                    </div>
+                    <div className={css.wizSub}>
+                      {presentationStyle === 'auto'
+                        ? '按你填写的动作或场景自动匹配坐姿 / 站姿 / 边走边说 / 手持自拍。'
+                        : resolvePresentationProfile({ style: presentationStyle }).defaultAction}
+                    </div>
+                    <div className={css.wizFieldLabel}>这一段他要做什么？（可不填，默认按讲述方式自然发挥）</div>
                     <div style={BOX}>
                       <input type="text" value={characterAction}
                         placeholder="比如：站着跳舞 / 换西装在会议室讲解 / 边走路边介绍产品"
