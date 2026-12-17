@@ -782,7 +782,12 @@ function MotionTuneBar(props: { tune: MotionTune; disabled?: boolean; onChange: 
    * （flex:1 + 无水平内边距，见 PosterWizard「每个尺寸几张」同款），行内塞标签会塌缩成
    * 文字挤连 + 选中白底缩成圆点。改规范形态：wizFieldBlock（标签在上）+ 整行 wizSegCtrl 分段。
    * 主色 = 胶囊「默认」chip + 圆形色样（色值本身就是要展示的内容），选中态走 wizSegOn。 */
-  const segBlock = (label: string, options: Array<{ l: string; v: number | string }>, current: number | string, onPick: (v: number | string) => void): JSX.Element => (
+  const segBlock = (
+    label: string,
+    options: Array<{ l: string; v: number | string }>,
+    current: number | string,
+    onPick: (v: number | string) => void,
+  ): JSX.Element => (
     <div className={css.wizFieldBlock}>
       <div className={css.wizFieldLabel}>{label}</div>
       <div className={css.wizSegCtrl}>
@@ -1301,9 +1306,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     window.setTimeout(() => { setCoverBusy(false) }, 120_000)
   }
 
-  /* ⭐O368：拉取 8 套真实 Remotion 动效风格（真渲染 PNG 缩略图 + 5 秒 MP4 样片）。 */
+  /* ⭐O368：拉取 8 套真实 Remotion 动效风格（真渲染 PNG 缩略图 + 5 秒 MP4 样片）。
+   * ⭐L3 实测修复（2026-12-18，O527）：O506 拆出独立 `motion` 屏后，本 effect 漏加 `motion`
+   * → 第 8 步「动效包装」首次进入时 subStyles 为空、风格轮播整段不渲染（须先下一步到
+   * storyboard 再退回才出现）。把 `motion` 纳入触发条件。 */
   useEffect(() => {
-    if (screen !== 'result' && screen !== 'storyboard') return
+    if (screen !== 'result' && screen !== 'storyboard' && screen !== 'motion') return
     let alive = true
     void fetch('/hl/motion-styles')
       .then(r => r.json())
@@ -1418,7 +1426,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     if (tuneTimerRef.current !== null) window.clearTimeout(tuneTimerRef.current)
     tuneTimerRef.current = window.setTimeout(() => {
       tuneTimerRef.current = null
-      if (screen === 'storyboard' && pilotVideo !== '' && hasVideoForPackaging(pilotCleanPath)) void applyPilotStyle(subStyleId, next)
+      if ((screen === 'storyboard' || screen === 'motion') && pilotVideo !== '' && hasVideoForPackaging(pilotCleanPath)) void applyPilotStyle(subStyleId, next)
       else if (screen === 'result' && hasVideoForPackaging(cleanMasterPath || deliverable)) void applySubtitleStyle(activeMotionStyle ?? { id: subStyleId } as MotionStyleMeta, next)
     }, 500)
   }
@@ -1978,9 +1986,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       return
     }
     /* ⭐⭐O426（1214 用户实测）：预置场景也必须先有一张由图像模型生成的场景基准图。
-     * 否则七段各拿一句文字去画，就是七间不同的屋子（成片背景漂移的直接原因）。 */
+     * 否则七段各拿一句文字去画，就是七间不同的屋子（成片背景漂移的直接原因）。
+     * ⭐O527（L3 实测）：「不要人物」（figure === 'none'）时「在哪讲」场景屏整屏不适用
+     * （isApplicable('scene')=false，用户根本进不去），此时是纯产品画面+预置背景词，
+     * 不能再拿指向「在哪讲」的校验把用户卡死（死锁）。 */
     const hasSceneBase = sceneImagePath !== '' || bgUploadedPath !== '' || bgRefPath !== ''
-    if (bgMode === 'preset' && !hasSceneBase) {
+    if (isApplicable('scene') && bgMode === 'preset' && !hasSceneBase) {
       setSubError(
         '这个场景还没有生成场景图。请先在「在哪讲」里用图像模型出 3 张场景候选并选一张——'
         + '只靠一句文字描述，每一段都会画出一间不同的屋子。',
@@ -2001,7 +2012,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       : bgMode === 'preset' && presetObj !== undefined
         ? `场景背景（用户已选预置，⛔ 不得更换）：**${presetObj.name}**——${presetObj.prompt}。`
         : bgCustom.trim() !== '' ? `场景背景（用户自定义）：${bgCustom.trim()}。` : ''
-    const outfitLine = outfitTaUrl !== ''
+    /* ⭐O527（L3 实测）：figure === 'none' 时不许再下发「沿用参考人物服装 / 自然口播讲解」，
+     * 否则模型一边读「不要人物」一边去找人物参考，甚至全盘 grep 快照，空耗十几分钟。 */
+    const noPerson = figure === 'none'
+    const outfitLine = noPerson ? '' : outfitTaUrl !== ''
       ? `服装与身份已锁定：换装三视图 \`${outfitTaUrl}\`（作为 image_source 首图，⛔ 不要再用文字描述服装）。`
       : clothingMode === 'upload' && clothingUploadedPath !== ''
         ? `服装参考：用户已上传服装图 \`${clothingUploadedPath}\`（必须在 prompt 中显式引用该路径并严格还原版型颜色）。`
@@ -2015,13 +2029,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     const lines = [
       '【模板创作任务】口播视频 · 生成分镜静帧',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
+      '⛔ 本次所需人物/场景/台词/画幅参数已全部在下文给出，直接调用生图工具；禁止用 find/grep 全盘搜索快照或源码文件。',
       `为第 ${targets.join('、')} 段各生成 1 张首帧静帧（共 ${String(targets.length)} 张，画幅 ${ratio}）。`,
-      faceRef !== '' ? `人物人脸/三视图参考：image_source="${faceRef}"（严格锁脸${outfitTaUrl !== '' ? '锁服' : ''}，动作按下方设定）。` : '',
+      noPerson ? '画面主体：纯产品/场景静物展示，⛔ 无人物出镜、无手入画、无人脸参考。' : (faceRef !== '' ? `人物人脸/三视图参考：image_source="${faceRef}"（严格锁脸${outfitTaUrl !== '' ? '锁服' : ''}，动作按下方设定）。` : ''),
       sceneLine,
       outfitLine,
-      `动作设定：${characterAction.trim() || '自然口播讲解'}。`,
+      noPerson ? '画面设定：产品静物特写或操作演示（仅产品，不出现人物与手部）。' : `动作设定：${characterAction.trim() || '自然口播讲解'}。`,
       '执行要求：',
-      '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard"、segment_index=<段号> 与 koubo_require_face_ref=' + String(figure !== 'none') + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
+      '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard"、segment_index=<段号> 与 koubo_require_face_ref=' + String(!noPerson) + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
       ...(onlySegment !== undefined ? ['1.1 ⭐本次是用户主动点「重出这张」要求的重做：调 heightlab_image_generate 时传 `user_requested_regenerate: true`（同一张最多重做 1 次）。'] : []),
       '1.2 ⭐⭐一次成片：每段静帧只提交 1 次。生成后即使有瑕疵也直接把结果回传，⛔ 不许自行重画/换提示词再生成一次（用户铁律：绝不自作主张多生成）。',
       ...brollTaskLines,
@@ -2730,6 +2745,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           return
         }
         if (screen === 'planning' && statusNow === 'done' && draft !== undefined) {
+          /* ⭐O527（L3 实测）：稿子回传即解除 busy——此前只 goNext('specs') 不清 busy，
+           * 确认文案屏「下一步」要等 dispatchPlan 的 60s 兜底定时器才亮。 */
+          setBusy(false)
           goNext('specs')
           return
         }
