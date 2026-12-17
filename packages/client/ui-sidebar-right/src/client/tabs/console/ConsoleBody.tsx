@@ -142,8 +142,14 @@ export interface ModuleConsoleState {
 type VoiceChoice = 'auto' | 'vo' | 'asset' | 'silent' | 'original' | 'origclone'
 type SubtitleChoice = 'auto' | 'burn' | 'none'
 
-/** 预估积分折算表（每秒积分，按清晰度；数值可在常数处统一调整）。 */
-const CREDITS_PER_SECOND: Record<string, number> = { '768P': 1, '2K': 2 }
+/**
+ * ⭐O513 收尾（1217）：向导计费预估改为「按当前会员档单价」——
+ * 单价由网关 `/api/commercial/credits/overview.videoCreditsPerSecond` 下发
+ * （mediaTierPricing.TIER_MEDIA_CREDITS 单一权威：2026 四档 768P 300/200/100/50，
+ * 2K ×1.667；非会员 606/1010）。⛔ 不再使用旧折算表 1/2 积分/秒。
+ * 本常量仅在拿不到接口数据时兜底（非会员现行价，绝不会低估）。
+ */
+const FALLBACK_VIDEO_CREDITS_PER_SECOND: Record<string, number> = { '768P': 606, '2K': 1010 }
 const STAGES = ['拆解', '方案确认', '生成', '质检', '交付'] as const
 const SLOT_KIND: Record<string, string> = {
   'source-video': '视频',
@@ -758,6 +764,23 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   const [picker, setPicker] = useState<{ slotId: string; kind: string } | null>(null)
   const [assetList, setAssetList] = useState<AssetEntry[]>([])
   const [voiceAsset, setVoiceAsset] = useState<AssetEntry | null>(null)
+  /* ⭐O513 收尾（1217）：当前会员档视频每秒积分（/hl/plan-limits → 网关
+   * credits/overview.videoCreditsPerSecond；拿不到用 FALLBACK 非会员价）。 */
+  const [videoCreditsPerSecond, setVideoCreditsPerSecond] = useState<Record<string, number> | null>(null)
+  useEffect(() => {
+    let alive = true
+    fetch('/hl/plan-limits')
+      .then(r => r.ok ? r.json() : null)
+      .then((d: { videoCreditsPerSecond?: Record<string, unknown> } | null) => {
+        if (!alive || d === null) return
+        const v = d.videoCreditsPerSecond
+        if (v && typeof v['768P'] === 'number' && typeof v['2K'] === 'number') {
+          setVideoCreditsPerSecond({ '768P': v['768P'] as number, '2K': v['2K'] as number })
+        }
+      })
+      .catch(() => { /* 保持兜底价 */ })
+    return () => { alive = false }
+  }, [])
   // 会话感知（V27 修正）：sessionId 来自 slot runtime 的实时注入（UI 切换
   // 会话即变化），语义（2026-09-19 拍板）：老会话有复刻状态/草稿 → 恢复；
   // 新会话/无关会话 → 全部清空（进度归零）。
@@ -1459,10 +1482,10 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     if (idx > currentStageIndex) return css.stageTodo
     return progress.status === 'done' ? css.stageDone : `${css.stageActive}`
   }
-  const perSecond = CREDITS_PER_SECOND[resolution] ?? 1
+  const perSecond = videoCreditsPerSecond?.[resolution] ?? FALLBACK_VIDEO_CREDITS_PER_SECOND[resolution] ?? 606
   const creditsText = durationMode === 'same'
-    ? `预估积分：≈ 原片时长 × ${count} 条 × ${perSecond}/秒（${resolution} · 折算表估算）`
-    : `预估积分：≈ ${seconds * count * perSecond}（${seconds}s × ${count} 条 × ${perSecond}/秒 · 折算表估算）`
+    ? `预估积分：≈ 原片时长 × ${count} 条 × ${perSecond}/秒（${resolution} · 按当前档单价估算）`
+    : `预估积分：≈ ${seconds * count * perSecond}（${seconds}s × ${count} 条 × ${perSecond}/秒 · 按当前档单价估算）`
 
   const labelOf = (arr: ReadonlyArray<{ value: string; label: string }>, value: string): string =>
     arr.find(o => o.value === value)?.label ?? value

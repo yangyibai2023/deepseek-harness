@@ -1,17 +1,10 @@
 /**
- * HeightLab account section (0.3.0 overlay): balance display + in-app
- * recharge modal. Backed by the heightlab-host-api plugin routes
- * (/hl/balance, /hl/recharge).
+ * HeightLab account section: 个人资料 / 账户安全（换邮箱、改密码）。
+ * ⭐O513 收尾（2026-12-17）：旧版余额卡 + 应用内充值弹窗死代码已彻底删除——
+ * 积分/充值/套餐统一在「套餐与积分」页（PlanCreditsSection / PlanUpgrade2026，
+ * ¥1=1000 展示积分口径）。⛔ 不再保留旧换算常数与旧价格文案。
  */
 import { useEffect, useState } from 'react'
-
-interface Balance {
-  balance?: number
-  currency?: string
-  unit?: string
-  creditsPerCny?: number
-  mock?: boolean
-}
 
 interface Profile {
   name?: string
@@ -20,19 +13,6 @@ interface Profile {
   avatar?: string
   hasPassword?: boolean
 }
-
-interface TopupOrder {
-  id: string
-  amount: number
-  paymentMethod: string
-  status: string
-  callbackVerified?: boolean
-  settlement?: { status?: string; final?: boolean }
-  createdAt?: string
-}
-
-/** 2026-11-01：积分/充值已单列「套餐与积分」菜单——本页默认不再显示余额/充值/记录。 */
-const SHOW_LEGACY_BALANCE = false
 
 const sectionStyle: React.CSSProperties = {
   padding: '16px',
@@ -72,17 +52,6 @@ const cellStyle: React.CSSProperties = {
   cursor: 'pointer',
   color: 'var(--dsw-alias-label-primary)',
   textAlign: 'left',
-}
-
-const primaryButtonStyle: React.CSSProperties = {
-  padding: '8px 18px',
-  borderRadius: '10px',
-  border: 'none',
-  cursor: 'pointer',
-  background: 'var(--dsw-alias-button-primary-fill)',
-  color: 'var(--dsw-alias-label-primary-foreground)',
-  fontWeight: 600,
-  fontSize: 13,
 }
 
 const ghostButtonStyle: React.CSSProperties = {
@@ -129,16 +98,7 @@ const inputStyle: React.CSSProperties = {
 }
 
 export function HeightLabAccount() {
-  const [balance, setBalance] = useState<Balance | null>(null)
-  const [balanceError, setBalanceError] = useState<string | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
-  const [orders, setOrders] = useState<TopupOrder[]>([])
-  const [open, setOpen] = useState(false)
-  const [status, setStatus] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  // 2026-12-17：微信支付通道未开通，充值只走支付宝（不再展示微信选项）。
-  const payMethod = 'alipay' as const
-  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [editUsername, setEditUsername] = useState('')
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
@@ -164,66 +124,6 @@ export function HeightLabAccount() {
   const [accountError, setAccountError] = useState<string | null>(null)
   const [accountStatus, setAccountStatus] = useState<string | null>(null)
 
-  const signOut = (): void => {
-    /* 2026-10-30（用户实测「退出登录死循环」）：原来只清 heightlab-token，
-     * 留着的 heightlab-refresh-token 会被 AuthGate 当成仍登入 → 校验 400 →
-     * 清态 → 又被读回 → 无限在「退出/登录」之间反复。refresh/邀请码等全部清。 */
-    const clearLocal = (): void => {
-      localStorage.removeItem('heightlab-token')
-      localStorage.removeItem('heightlab-refresh-token')
-      localStorage.removeItem('heightlab-account-token')
-      localStorage.removeItem('heightlab-pkce-verifier')
-      localStorage.removeItem('heightlab-invite-code')
-      localStorage.removeItem('heightlab-invite-mode')
-    }
-    // HeightLab：登出会触发壳重启宿主（无用户模式，隔离用户数据）。盲目
-    // reload 会撞上宿主重启窗口闪"无法连接"错误页。正确状态机：
-    // ① 先等宿主"死"一次（fetch 失败=重启已开始；若 10s 内一直 200 说明
-    //   本轮无重启，直接 reload 清状态）；② 再等连续两次 200（稳定恢复）
-    // 才 reload。禁止按固定时限盲 reload——冷 provisioning 实测可达
-    //   8-9 分钟（2026-10-12），壳会先切 splash 并在就绪后接管导航，
-    //   这里只是无壳导航时的兜底。
-    const startRestartPoll = (): void => {
-      let sawDown = false
-      let stableHits = 0
-      const poll = (): void => {
-        fetch('/hl/app-info', { cache: 'no-store' })
-          .then((r) => {
-            if (!r.ok) { sawDown = true; stableHits = 0; setTimeout(poll, 500); return }
-            if (!sawDown) {
-              // 宿主一直活着（本轮无重启）：稳定 200 达标即刷新进入登录页。
-              stableHits += 1
-              if (stableHits >= 4) { window.location.reload() } else { setTimeout(poll, 500) }
-              return
-            }
-            stableHits += 1
-            if (stableHits >= 2) { window.location.reload() } else { setTimeout(poll, 500) }
-          })
-          .catch(() => { sawDown = true; stableHits = 0; setTimeout(poll, 500) })
-      }
-      setTimeout(poll, 600)
-    }
-    // HeightLab 2026-10-24→27（第 0 批，用户否决三段式）：彻底注销仍必须有——
-    // WebView 里 Logto 域的 SSO cookie 活着，下次登录会免密复用旧账号。但
-    // **主窗口不再导航去 Logto**（用户实测：破图登录页 → 英文已退出页 → 我们的
-    // 登录页，三段连环）。0.4.18 起注销由壳的隐藏窗口完成（壳读 pending-
-    // logoff-url 后台加载 session/end），前端只清本地 + 走原 reload 状态机，
-    // 立即进入干净的登录页。endUrl 仍由 /hl/signout 返回（bridge 落盘给壳）。
-    let settled = false
-    const fallback = (): void => {
-      if (settled) return
-      settled = true
-      clearLocal()
-      startRestartPoll()
-    }
-    fetch('/hl/signout', { method: 'POST' })
-      .then(r => r.json().catch(() => null))
-      .then(() => { fallback() })
-      .catch(fallback)
-    // 兜底：响应迟迟不来（宿主重启打断请求）也不能卡在原地。
-    setTimeout(fallback, 3000)
-  }
-
   const refresh = (): void => {
     fetch('/hl/me')
       .then(r => r.json())
@@ -239,60 +139,12 @@ export function HeightLabAccount() {
         }
       })
       .catch(() => { /* 保持默认显示 */ })
-    fetch('/hl/balance')
-      .then(r => r.json())
-      .then((data) => {
-        if (data?.ok) {
-          setBalance(data)
-          setBalanceError(null)
-        } else {
-          setBalance(null)
-          setBalanceError(data?.message ?? '余额获取失败')
-        }
-      })
-      .catch(() => { setBalance(null); setBalanceError('余额获取失败') })
-    fetch('/hl/payment-topups')
-      .then(r => r.json())
-      .then((data) => {
-        if (data?.ok) setOrders(Array.isArray(data.entries) ? data.entries : [])
-      })
-      .catch(() => { /* 记录加载失败不阻塞页面 */ })
   }
 
   useEffect(() => { refresh() }, [])
 
   const displayName = profile?.username || profile?.name || 'HeightLab 账户'
   const avatarInitial = displayName.trim().charAt(0).toUpperCase()
-  // 前端展示换算：后端积分是 tokens（creditsPerCny 表示 1 元 = N 积分），
-  // 展示时按竞品尺度映射（参考腾讯 Work Buddy：299 元 = 5000 积分），
-  // 避免出现 7 位数大数；用户充值 ¥299 时正好显示 5000 积分。
-  // 2026-10-19 上线审计 P1-10：换算率缺失时显示「—」，不把内部单位当人民币。
-  const DISPLAY_CREDITS_PER_CNY = 5000 / 299
-  const hasRate = balance?.creditsPerCny != null && balance.creditsPerCny > 0
-  const displayCredits = hasRate
-    ? ((balance?.balance ?? 0) / (balance?.creditsPerCny ?? 1)) * DISPLAY_CREDITS_PER_CNY
-    : null
-  const creditsText = displayCredits === null
-    ? '—'
-    : `${displayCredits.toFixed(displayCredits >= 100 ? 0 : 2)} 积分`
-
-  const orderStatus = (order: TopupOrder): { label: string; color: string } => {
-    const s = order.status ?? ''
-    if (s === 'pending_payment' || s === 'pending') return { label: '待支付', color: '#d97706' }
-    if (s === 'settled' || (order.settlement?.final === true && order.settlement?.status === 'settled')) {
-      return { label: '已到账', color: '#16a34a' }
-    }
-    if (s === 'expired') return { label: '已过期', color: '#6b7280' }
-    if (s === 'reversed') return { label: '已退款', color: '#6b7280' }
-    if (s === 'failed' || s === 'checkout_delivery_failed') return { label: '支付失败', color: '#dc2626' }
-    return { label: s || '处理中', color: '#6b7280' }
-  }
-
-  const fmtOrderTime = (value: string | undefined): string => {
-    if (!value) return '—'
-    const d = new Date(value)
-    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
-  }
   const avatarStyle: React.CSSProperties = {
     width: 48,
     height: 48,
@@ -623,34 +475,6 @@ export function HeightLabAccount() {
     }
   }
 
-  const recharge = async (amount: number): Promise<void> => {
-    setBusy(true)
-    setStatus('处理中…')
-    try {
-      const r = await fetch('/hl/recharge', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ amount, paymentMethod: payMethod }),
-      })
-      const data = await r.json()
-      if (!data.ok) {
-        setStatus(`充值失败：${data.error ?? '未知错误'}`)
-      } else if (data.mock) {
-        setStatus(`充值成功（测试）：+${amount} 元`)
-        refresh()
-      } else if (data.checkoutUrl) {
-        setCheckoutUrl(data.checkoutUrl)
-        setStatus('请在下方完成支付，完成后点"刷新余额"')
-      } else {
-        setStatus(`充值失败：${data.error ?? '未返回支付地址'}`)
-      }
-    } catch {
-      setStatus('充值失败，请稍后重试')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
     <div style={sectionStyle}>
       {/* 资料卡：头像 / 用户名 / 邮箱 / 编辑资料 */}
@@ -714,141 +538,6 @@ export function HeightLabAccount() {
           <span style={{ opacity: 0.4 }}>›</span>
         </button>
       </div>
-
-      {SHOW_LEGACY_BALANCE && (
-        <>
-          {/* 余额卡 */}
-          <div style={cardStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 12, opacity: 0.55 }}>当前余额</div>
-                <div style={{ fontSize: 20, fontWeight: 600, marginTop: 2 }}>
-                  {balance ? creditsText : (balanceError ?? '加载中…')}
-                </div>
-                <div style={{ fontSize: 12, opacity: 0.55, marginTop: 2 }}>
-                  {hasRate ? `≈ ¥${((balance?.balance ?? 0) / (balance?.creditsPerCny ?? 1)).toFixed(2)}` : '余额换算暂不可用'}
-                  {balance?.mock ? '（测试数据）' : ''}
-                </div>
-              </div>
-              <button type="button" style={primaryButtonStyle} onClick={() => { setOpen(true); setStatus(null); setCheckoutUrl(null) }}>
-                充值
-              </button>
-            </div>
-          </div>
-
-          {/* 充值记录 */}
-          {orders.length > 0 && (
-            <div style={cardStyle}>
-              <div style={{ fontSize: 12, opacity: 0.55, fontWeight: 500 }}>充值记录</div>
-              {orders.slice(0, 6).map((order) => {
-                const st = orderStatus(order)
-                return (
-                  <div
-                    key={order.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '8px 4px',
-                      borderTop: '1px solid var(--dsw-alias-border-l1)',
-                    }}
-                  >
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13 }}>充值 ¥{order.amount}</div>
-                      <div style={{ fontSize: 12, opacity: 0.55, marginTop: 1 }}>
-                        {order.paymentMethod === 'alipay' ? '支付宝' : order.paymentMethod === 'wxpay' ? '微信支付' : order.paymentMethod} · {fmtOrderTime(order.createdAt)}
-                      </div>
-                    </div>
-                    <span
-                      style={{
-                        fontSize: 12,
-                        color: st.color,
-                        background: `${st.color}1a`,
-                        padding: '2px 8px',
-                        borderRadius: 999,
-                      }}
-                    >
-                      {st.label}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-
-          <button
-            type="button"
-            style={{ ...ghostButtonStyle, alignSelf: 'flex-start', color: 'var(--dsw-alias-state-error-primary)' }}
-            onClick={signOut}
-          >
-            退出登录
-          </button>
-
-          {open && (
-            <div style={overlayStyle} onClick={() => { if (!busy) { setOpen(false); setCheckoutUrl(null) } }}>
-              <div style={{ ...modalStyle, width: checkoutUrl ? 480 : undefined }} onClick={e => e.stopPropagation()}>
-                <div style={{ fontWeight: 600 }}>充值</div>
-                {!checkoutUrl && (
-                  <>
-                    {/* 内测专享：月度会员 ¥299/月（原价 ¥599/月 五折） */}
-                    <div
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: '12px',
-                        border: '1px solid var(--dsw-alias-brand-primary)',
-                        background: 'var(--dsw-alias-bg-layer-3)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>内测专享 · 月度会员</div>
-                        <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>
-                          原价 ¥599/月 · 内测期间五折优惠
-                        </div>
-                      </div>
-                      <div style={{ fontSize: 22, fontWeight: 700 }}>¥299/月</div>
-                    </div>
-                    <div style={{ fontSize: 12, opacity: 0.55, marginTop: 2 }}>
-                      历史订单不影响新充值，可随时创建并支付。
-                    </div>
-                    <div style={{ fontSize: 12, opacity: 0.65 }}>
-                      支付方式：支付宝
-                    </div>
-                    <button
-                      type="button"
-                      style={{ ...primaryButtonStyle, width: '100%', justifyContent: 'center', padding: '10px 0' }}
-                      disabled={busy}
-                      onClick={() => { void recharge(299) }}
-                    >
-                      {busy ? '处理中…' : '立即充值 ¥299/月'}
-                    </button>
-                  </>
-                )}
-                {checkoutUrl && (
-                  <iframe
-                    src={checkoutUrl}
-                    title="支付"
-                    style={{ width: '100%', height: 560, border: '1px solid #ddd', borderRadius: 8, background: '#fff' }}
-                  />
-                )}
-                {status && <div style={{ opacity: 0.8, fontSize: 13 }}>{status}</div>}
-                {checkoutUrl && (
-                  <button type="button" style={buttonStyle} onClick={() => { refresh(); setStatus('余额已刷新') }}>
-                    刷新余额
-                  </button>
-                )}
-                <button type="button" style={buttonStyle} disabled={busy} onClick={() => setOpen(false)}>
-                  关闭
-                </button>
-              </div>
-            </div>
-          )}
-
-        </>
-      )}
 
       {editOpen && (
         <div style={overlayStyle} onClick={() => { if (!saving) { setEditOpen(false); setEditError(null) } }}>

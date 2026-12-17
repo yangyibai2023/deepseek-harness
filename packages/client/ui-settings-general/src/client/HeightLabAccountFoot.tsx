@@ -100,9 +100,9 @@ function AnnouncementCenter({
 }
 
 /**
- * 用户可见积分的换算口径：¥299 = 5000 积分。
- * 与设置里账户分区（HeightLabAccount.tsx）用的是同一个常数——两处必须一致，
- * 否则同一个用户会在两处看到不同的分数。
+ * 用户可见积分的换算口径（2026-12-17 O513 收尾）：一律读网关
+ * `/api/commercial/credits/overview` 的 `displayTotalUnits`（planCatalog 单一权威，
+ * C=1000：¥1=1000 展示积分）。⛔ 客户端不再自带旧换算常数。
  */
 
 /** 2026-10-27（1024-A7 用户拍板）：「更多能力」按钮全部隐藏，暂不启用；
