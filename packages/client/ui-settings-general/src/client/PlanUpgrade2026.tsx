@@ -112,7 +112,8 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
     setBusyKey(`${planTier}:${String(amount)}`)
     setError(undefined)
     try {
-      const methods: Array<'alipay' | 'wxpay'> = ['alipay', 'wxpay']
+      // 2026-12-17：微信收款通道未开通（无可用微信收款账号），只走支付宝。
+      const methods: Array<'alipay' | 'wxpay'> = ['alipay']
       let result: { checkout?: { checkoutUrl?: string; checkout_url?: string }; error?: string } = {}
       let lastError = ''
       for (const paymentMethod of methods) {

@@ -138,9 +138,9 @@ export function PlanUpgrade({ close }: PlanUpgradeProps) {
     setError(undefined)
     try {
       /* 2026-10-30：支付方式按可用性顺序尝试。支付宝通道已实测可用，微信通道
-       * 需商户后台绑定收款账号（当前返回「无可用[wechat]收款账号」）——所以先
-       * 试支付宝，失败再试微信，两者都失败才报错。将来微信通道就绪自动生效。 */
-      const methods: Array<'alipay' | 'wxpay'> = ['alipay', 'wxpay']
+       * 需商户后台绑定收款账号（当前返回「无可用[wechat]收款账号」）。
+       * 2026-12-17：微信通道未开通 — 只走支付宝，避免失败回退再下无用微信单。 */
+      const methods: Array<'alipay' | 'wxpay'> = ['alipay']
       let data: { checkout?: { checkoutUrl?: string; checkout_url?: string }; error?: string } = {}
       let lastError = ''
       for (const paymentMethod of methods) {

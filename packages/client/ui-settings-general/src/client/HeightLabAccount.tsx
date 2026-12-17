@@ -136,7 +136,8 @@ export function HeightLabAccount() {
   const [open, setOpen] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [payMethod, setPayMethod] = useState<'alipay' | 'wxpay'>('alipay')
+  // 2026-12-17：微信支付通道未开通，充值只走支付宝（不再展示微信选项）。
+  const payMethod = 'alipay' as const
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [editUsername, setEditUsername] = useState('')
@@ -730,7 +731,7 @@ export function HeightLabAccount() {
                 </div>
               </div>
               <button type="button" style={primaryButtonStyle} onClick={() => { setOpen(true); setStatus(null); setCheckoutUrl(null) }}>
-            充值
+                充值
               </button>
             </div>
           </div>
@@ -780,7 +781,7 @@ export function HeightLabAccount() {
             style={{ ...ghostButtonStyle, alignSelf: 'flex-start', color: 'var(--dsw-alias-state-error-primary)' }}
             onClick={signOut}
           >
-        退出登录
+            退出登录
           </button>
 
           {open && (
@@ -805,25 +806,16 @@ export function HeightLabAccount() {
                       <div>
                         <div style={{ fontSize: 13, fontWeight: 600 }}>内测专享 · 月度会员</div>
                         <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>
-                      原价 ¥599/月 · 内测期间五折优惠
+                          原价 ¥599/月 · 内测期间五折优惠
                         </div>
                       </div>
                       <div style={{ fontSize: 22, fontWeight: 700 }}>¥299/月</div>
                     </div>
                     <div style={{ fontSize: 12, opacity: 0.55, marginTop: 2 }}>
-                  历史订单不影响新充值，可随时创建并支付。
+                      历史订单不影响新充值，可随时创建并支付。
                     </div>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      {(['alipay', 'wxpay'] as const).map(method => (
-                        <button
-                          key={method}
-                          type="button"
-                          style={{ ...buttonStyle, flex: 1, border: payMethod === method ? '2px solid var(--dsw-alias-brand-primary)' : '1px solid currentColor' }}
-                          onClick={() => setPayMethod(method)}
-                        >
-                          {method === 'alipay' ? '支付宝' : '微信支付'}
-                        </button>
-                      ))}
+                    <div style={{ fontSize: 12, opacity: 0.65 }}>
+                      支付方式：支付宝
                     </div>
                     <button
                       type="button"
@@ -845,11 +837,11 @@ export function HeightLabAccount() {
                 {status && <div style={{ opacity: 0.8, fontSize: 13 }}>{status}</div>}
                 {checkoutUrl && (
                   <button type="button" style={buttonStyle} onClick={() => { refresh(); setStatus('余额已刷新') }}>
-                刷新余额
+                    刷新余额
                   </button>
                 )}
                 <button type="button" style={buttonStyle} disabled={busy} onClick={() => setOpen(false)}>
-              关闭
+                  关闭
                 </button>
               </div>
             </div>
