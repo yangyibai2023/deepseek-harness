@@ -1397,6 +1397,16 @@ function PublishPanel({
   const run = async (submit: boolean): Promise<void> => {
     if (file === null) { setResult('请先选择文件'); return }
     if (title.trim() === '') { setResult('请填写标题'); return }
+    /* O526 I-1c 用户激活边界（第二道）：真正提交必须由用户手势触发。
+     * 浏览器支持 userActivation 且当前非激活态时拒绝（防脚本/自动化代点）；
+     * 老环境无该 API 时放行（按钮自身仍是唯一入口）。 */
+    if (submit) {
+      const ua = (navigator as unknown as { userActivation?: { isActive?: boolean } }).userActivation
+      if (ua !== undefined && ua.isActive === false) {
+        setResult('直接提交需要你亲手点击「确认发布」（自动触发已拦截）。')
+        return
+      }
+    }
     setBusy(true)
     setResult(null)
     try {
@@ -4741,7 +4751,14 @@ if (typeof window !== 'undefined') {
     const params = (e as CustomEvent<Record<string, unknown>>).detail ?? {}
     const filePath = String(params.file_path ?? '')
     const title = String(params.title ?? '').trim()
-    const submit = params.submit === true
+    /* ⭐⭐O526 I-1c（2026-12-18）：**用户激活边界**。
+     * 本事件来自 /hl/app-command → 注入轮询脚本 = Agent/MCP 可触发通道。
+     * 发布是对外不可逆动作，必须「真实点击」才能提交（OiiOii hasUserActivation
+     * 同款纪律）。此前 `const submit = params.submit === true` 允许 Agent 传
+     * submit:true 直接点发布 → 绕过人确认。现在此通道**恒为 false**（只填表），
+     * 真正提交只能走面板按钮 onClick → run(true)（见下方「确认发布」按钮）。
+     * 门禁：scripts/verify-agent-user-activation-boundary.mjs。 */
+    const submit = false
     if (filePath === '' || title === '') {
       console.warn('[ops] publish 指令缺 file_path/title，已忽略')
       return

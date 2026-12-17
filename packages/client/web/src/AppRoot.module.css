@@ -64,3 +64,8 @@
   line-height: 18px;
   color: var(--dsw-alias-label-secondary, #61666b);
 }
+
+/* O526 I-2c：减弱动态效果下停掉启动转圈动画（仍显示静态圆环，状态可见）。 */
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}

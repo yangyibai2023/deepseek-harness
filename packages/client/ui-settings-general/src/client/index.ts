@@ -32,6 +32,7 @@ import { HeightLabAccount } from './HeightLabAccount.tsx'
 import { PlanCreditsSection } from './PlanCreditsSection.tsx'
 import { HeightLabVoiceAvatar } from './HeightLabVoiceAvatar.tsx'
 import { HeightLabAbout } from './HeightLabAbout.tsx'
+import { HeightLabPermissions } from './HeightLabPermissions.tsx'
 import { DesktopUpdateBadge } from './DesktopUpdateIndicator.tsx'
 import type { DesktopUpdateBridge } from '../types.ts'
 import { DesktopUpdateSource } from './desktop-update-source.ts'
@@ -358,6 +359,14 @@ export function apply(ctx: ClientContext): void {
       label: () => '形象与声音',
     }, HeightLabVoiceAvatar))
   }
+
+  // ⭐O526 I-2d（2026-12-18）：权限引导（麦克风/屏幕录制/辅助功能/通知）。
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'heightlab-permissions',
+    order: 9,
+    label: () => '权限引导',
+  } as never, HeightLabPermissions))
 
   // 关于（版本号/检查更新/软件介绍）。
   ctx.slots.inject('settings.section', () => ctx.slots.register({

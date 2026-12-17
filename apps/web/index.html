@@ -16,7 +16,16 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/favicon-dark.svg" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" media="(prefers-color-scheme: light)" />
-    <title>DSH Local Build</title>
+    <title>HeightLab</title>
+    <!-- ⭐O526 I-2c（2026-12-18）：启动淡入模板（参照 ZCode：root opacity 0→1 0.16s ease）。
+         prefers-reduced-motion 下立即显示（不做动画）；无闪白（背景由 base.css 主题色承接）。 -->
+    <style>
+      @keyframes hl-root-fade { from { opacity: 0; } to { opacity: 1; } }
+      #root { animation: hl-root-fade 0.16s ease both; }
+      @media (prefers-reduced-motion: reduce) {
+        #root { animation: none; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
