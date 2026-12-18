@@ -96,6 +96,8 @@ export const DEFAULT_SOURCE_FACTS: SourceFacts = {
 export type VoiceChoice = 'keep' | 'ai' | 'asset'
 export type CopyChoice = 'keep' | 'rewrite' | 'keep_product' | 'full'
 export type VoiceLayer = 'keep_original' | 'character_voice' | 'tts'
+/** 用户从「我的资产」里选的声音资产类型：character=人物原声（H3 原生 audio_urls）/ clone=独立克隆音色（voice_studio） */
+export type VoiceAssetKind = 'character' | 'clone'
 
 /** 原片有没有口播：明确没有（bgm_only/silent）才判 false；unknown 保守按有口播。 */
 export function sourceHasSpeech(audioKind: SourceFacts['audioKind']): boolean {
@@ -129,6 +131,8 @@ export function deriveWizardContract(input: {
   copyChoice?: CopyChoice
   copyEdited?: boolean
   characterHasVoice?: boolean
+  /** ⭐O536：用户从「我的资产」里实际选中的声音资产类型（未选/未传 = undefined）。 */
+  voiceAssetKind?: VoiceAssetKind | null | undefined
   /** ⭐O533：显式 false = 勾了换人物但没有任何人物参考 → 按保持原片人物处理（与 mcp 同源）。 */
   hasCharacterRef?: boolean
   /** ⭐O533：显式 false = 勾了换场景但没传场景参考图 → 按保持原片场景处理（与 mcp 同源）。 */
@@ -155,6 +159,10 @@ export function deriveWizardContract(input: {
 
   let voice: VoiceLayer
   if (!hasSpeech) voice = 'keep_original'
+  /* ⭐O536：显式选中的「我的资产声音」优先于人物资产默认原声——
+   * 人物原声（character）走 H3 原生 audio_urls（character_voice）；独立克隆音色（clone）走 voice_studio（tts）。 */
+  else if (voiceChoice === 'asset' && input.voiceAssetKind === 'character') voice = 'character_voice'
+  else if (voiceChoice === 'asset' && input.voiceAssetKind === 'clone') voice = 'tts'
   else if (copy === 'rewrite') {
     voice = voiceChoice === 'asset' && input.characterHasVoice === true ? 'character_voice' : 'tts'
   } else if (voiceChoice === 'asset') {
@@ -166,7 +174,7 @@ export function deriveWizardContract(input: {
   }
 
   return {
-    hasSpeech, copy, voice, copyPreview: hasSpeech, copyChoice: hasSpeech, copyVoice: hasSpeech,
+    hasSpeech, copy, voice, copyPreview: hasSpeech, copyChoice: hasSpeech && !c.product, copyVoice: hasSpeech,
     product: c.product ? 'replace' : 'keep',
     character: faceReplace ? 'replace' : 'keep',
     scene: c.scene && !sceneRefMissing ? 'replace' : 'keep',
@@ -195,12 +203,16 @@ export function resolveVoiceChoice(input: {
   copyChoice?: CopyChoice
   copyEdited?: boolean
   characterHasVoice?: boolean
+  voiceAssetKind?: VoiceAssetKind | null | undefined
   hasCharacterRef?: boolean
 }): VoiceChoice {
   const v = deriveWizardContract(input)
   if (!v.hasSpeech) return 'keep'
   if (v.voice === 'keep_original') return 'keep'
   if (v.voice === 'character_voice') return 'asset'
+  /* ⭐O536：独立克隆音色（clone）契约上走 tts（voice_studio），但界面选中的仍是「用我的资产声音」——
+   * 不能收敛回 ai，否则用户点了资产声音卡片却永远选不中（1218 用户实测）。 */
+  if (input.voiceChoice === 'asset') return 'asset'
   return 'ai'
 }
 
@@ -248,6 +260,16 @@ export function needsCopyVoice(_c: WizardChanges, source?: SourceFacts): boolean
 }
 
 /**
+ * 是否出现「文案怎么处理」屏。
+ * ⭐O536：换产品 → 台词必须按新产品重写（契约恒 copy=rewrite），再问「保留还是重写」是多余的——
+ * 用户实测「前面已经出来文案了，后面还得再选按原片结构重写」；换产品不再出现本屏。
+ * 不换产品且有口播 → 出现，且排在 copyPreview（确认文案）之前：先定怎么写，再看稿。
+ */
+export function needsCopyChoice(c: WizardChanges, source?: SourceFacts): boolean {
+  return sourceHasSpeech((source ?? DEFAULT_SOURCE_FACTS).audioKind) && c.product !== true
+}
+
+/**
  * 生成完整步序。
  *
  * ⚠️ **顺序是契约**：`copyPreview` 必须在 `copyVoice` 之前
@@ -258,12 +280,11 @@ export function buildWizardOrder(c: WizardChanges, source?: SourceFacts): FlowSc
   if (c.product) order.push('product')
   if (c.character) order.push('character')
   if (c.scene) order.push('scene')
-  /* ⭐先确认文案（O175 v12 用户要求），再选声音（1214 O465 用户纠正顺序）。 */
+  /* ⭐O536（1218 用户实测「前面已经出来文案了，后面还得再选按原片结构重写」）：
+   * 先选「文案怎么处理」（不换产品时才有此决策；换产品已由契约强制重写），
+   * 再「确认文案」（看稿/改稿），最后「选声音」——先定怎么写、再看稿、再定谁念。 */
+  if (needsCopyChoice(c, source)) order.push('copyChoice')
   if (needsCopyPreview(c, source)) order.push('copyPreview')
-  /* ⭐O451（1216 0.6.0）：文案（怎么写）与声音（谁念）是**两个决策** →
-   * 拆成两屏：copyChoice（文案四选一）→ copyVoice（声音三档 + 音色卡片）。
-   * 「一屏一个决策」（UI 规范 §一）。 */
-  if (needsCopyVoice(c, source)) order.push('copyChoice')
   if (needsCopyVoice(c, source)) order.push('copyVoice')
   order.push('specs', 'generating', 'result', 'cover')
   return order

@@ -515,9 +515,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const hasCharacterRef = characterModeForContract === 'wardrobe_only'
     ? (wardrobeImgs.length > 0 || wardrobeDesc.trim() !== '')
     : (characterAsset !== null || characterImgs.length > 0)
+  /* ⭐O536：用户从「我的资产」里选中的声音类型——人物原声（H3 audio_urls）还是独立克隆音色（voice_studio）。
+   * 不传它时：选了独立克隆音色 → 契约算成 tts → 声音屏 resolveVoiceChoice 又收敛回「AI 生成人声」
+   * → 用户点「用我的资产声音」永远选不中（1218 用户实测截图：卡片可点但不生效）。 */
+  const voiceAssetKind: 'character' | 'clone' | undefined = voiceAsset === null
+    ? undefined
+    : (voiceAsset.isCharacterVoice === true || voiceAsset.id.startsWith('charvoice:') ? 'character' : 'clone')
   const contractView = deriveWizardContract({
     changes, source: sourceFacts, voiceChoice: voiceMode, copyChoice: copyMode,
     characterHasVoice: characterAsset?.audioUrl != null,
+    voiceAssetKind,
     copyEdited,
     hasCharacterRef,
     hasSceneRef: sceneImgs.length > 0,
@@ -1162,9 +1169,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
      * ⭐O501：只换服装模式不使用人物资产（脸保持原片）。 */
     if (characterAsset !== null && characterNeedsFace) {
       const keepOrig = contractView.voice === 'keep_original'
+      const usesCharVoice = contractView.voice === 'character_voice'
       markers.push(`[用户从资产库选择了一个**人物资产**「${characterAsset.name}」——换人物用（${characterMode === 'full_person' ? '换整个人' : '换脸'}）]`)
       if (characterAsset.videoUrl !== null) markers.push(`  · 人物参考视频（形象参考）：${characterAsset.videoUrl}`)
-      if (!keepOrig && characterAsset.audioUrl !== null) markers.push(`  · 人物参考声音（同一段视频里的音色）：${characterAsset.audioUrl}`)
+      /* ⭐O536：只有契约声音层=人物原声（character_voice）才把人物音色当参考；
+       * 用户显式改选了独立克隆音色（tts → voice_studio）或 AI 人声时，⛔ 不推人物音色（否则两条音色参考互相打架）。 */
+      if (usesCharVoice && characterAsset.audioUrl !== null) markers.push(`  · 人物参考声音（同一段视频里的音色）：${characterAsset.audioUrl}`)
       if (keepOrig) markers.push('  · ⛔ 本次保留原片音轨 → 不使用人物声音（不要传 audio_urls）')
       for (const f of characterAsset.frameUrls) markers.push(`  · 人物关键帧：${f}`)
     }
@@ -1334,7 +1344,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             : voiceAsset !== null
               ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与画面拼接对齐原片时长。${voiceHardRule}`
               : `- 语音：**用人物自带的声音**——把台词的逐字原文写进每段 prompt，并传人物声音参考（audio_urls）；合成时 heightlab_video_assemble 传 voice=segment。${voiceHardRule}`
-        : `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`
+        : (voiceMode === 'asset' && voiceAsset !== null
+          ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与画面拼接对齐原片时长。${voiceHardRule}`
+          : `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`)
     /* 有口播且文案重写时，旧 O280 的自动纠正仍有效：声音不得 keep（原声念不了新词）。 */
     const text = [
       '【视频复刻 · 向导执行】一切工作必须在当前会话执行（禁止新建/切换会话）。拆解已完成（上一轮），请按以下参数执行复刻，以下参数为用户在创作向导的指定：',
@@ -3317,6 +3329,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     const voiceShown = resolveVoiceChoice({
       changes, source: sourceFacts, voiceChoice: voiceMode, copyChoice: copyMode,
       characterHasVoice: characterAsset?.audioUrl != null,
+      voiceAssetKind,
       copyEdited,
       hasCharacterRef,
     })
