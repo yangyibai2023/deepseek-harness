@@ -466,6 +466,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const characterNeedsFace = characterMode !== 'wardrobe_only'
   const characterNeedsWardrobe = characterMode !== 'face_only'
   const [ratio, setRatio] = useState<'9:16' | '16:9' | '1:1'>('9:16')
+  /* ⭐O544（1218 实测 20261218_205851：原片 16:9 横屏，向导默认 9:16 → 生成被压成竖屏、相似度 66）：
+   * 拆解出原片画幅后自动对齐（用户手动改过或快照恢复了 ratio 则以用户为准）。 */
+  const ratioTouchedRef = useRef(false)
   const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
@@ -599,8 +602,18 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         const res = await fetch(`/hl/scene-summary?session=${encodeURIComponent(sessionId)}`)
         const j = (await res.json()) as { ok?: boolean; known?: boolean; summary?: SceneSummary }
         if (cancelled) return
-        if (j?.known === true && j.summary !== undefined && j.summary !== null) setSceneSummary(j.summary)
-        else setSceneSummary(null)
+        if (j?.known === true && j.summary !== undefined && j.summary !== null) {
+          setSceneSummary(j.summary)
+          if (!ratioTouchedRef.current) {
+            const r = j.summary.ratio
+            if (r === '9:16' || r === '16:9' || r === '1:1') setRatio(r)
+            else if (typeof j.summary.width === 'number' && typeof j.summary.height === 'number' && j.summary.width > 0 && j.summary.height > 0) {
+              const w = j.summary.width
+              const h = j.summary.height
+              setRatio(Math.abs(w - h) / Math.max(w, h) < 0.12 ? '1:1' : w > h ? '16:9' : '9:16')
+            }
+          }
+        } else setSceneSummary(null)
       } catch { /* 宿主不在线：保持旧摘要 */ }
     })()
     return () => { cancelled = true }
@@ -822,7 +835,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (snap.voiceMode === 'keep' || snap.voiceMode === 'ai' || snap.voiceMode === 'asset') setVoiceMode(snap.voiceMode)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset as VoiceAssetRow)
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset as CharacterAssetRow)
-        if (snap.ratio === '9:16' || snap.ratio === '16:9' || snap.ratio === '1:1') setRatio(snap.ratio)
+        if (snap.ratio === '9:16' || snap.ratio === '16:9' || snap.ratio === '1:1') { setRatio(snap.ratio); ratioTouchedRef.current = true }
         if (snap.resolution === '768P' || snap.resolution === '2K') setResolution(snap.resolution)
         if (typeof snap.copyDraft === 'string') {
           setCopyDraft(snap.copyDraft)
@@ -3528,7 +3541,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           : null}
         <div className={css.wizChoices}>
           {(['9:16', '16:9', '1:1'] as const).map(r => (
-            <button key={r} type="button" className={`${css.wizChoice} ${ratio === r ? css.wizChoiceOn : ''}`} onClick={() => setRatio(r)}>
+            <button key={r} type="button" className={`${css.wizChoice} ${ratio === r ? css.wizChoiceOn : ''}`} onClick={() => { ratioTouchedRef.current = true; setRatio(r) }}>
               <span className={css.wizChoiceTitle}>{r === '9:16' ? '9:16 竖屏' : r === '16:9' ? '16:9 横屏' : '1:1 方图'}</span>
               {/* ⭐O175ai（1130 用户纠正）：竖屏=抖音/视频号，横屏=B站/小红书。
                   旧文案把小红书放竖屏、视频号放横屏，与实际平台形态相反。 */}
