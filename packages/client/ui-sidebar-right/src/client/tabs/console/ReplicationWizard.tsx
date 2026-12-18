@@ -1578,6 +1578,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '  · 清单里每段已给出 start/end/duration/call_s（模型时长档）——**原样照做**；',
       '  · ⛔ 禁止：为了「画面更丰富」自行增加段数、自行缩短每段、自行合并镜头；',
       '  · ⛔ 禁止：把一段拆成多段提交（同一内容提交多次 = 重复扣费）；',
+      '  · ⛔ 目录硬约定：原片切段一律落盘到 `<任务目录>/src_segs/seg_01.mp4、seg_02.mp4…`（先 mkdir -p src_segs）；'
+        + '`<任务目录>/seg/` 只存生成产物（由工具自动登记），⛔ 禁止把原片切段放进 seg/——会被生成预算误判为「该段已生成」而拒发；',
       '  · ⭐成本硬闸：**总提交时长必须 ≤ 清单里 call_s 之和**。若你发现自己要提交的段数或'
         + '总秒数超过清单，**立即停下**并回报「任务清单与实际分段不一致」，不要继续提交。',
       '- ⭐⭐⭐**克制原则（最重要，违反即返工）**：',
@@ -3527,7 +3529,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             dispatchTimeRef.current = Date.now() - 5000
             setProg({ pct: 0, text: '' })
             setGenerating(true)
-            dispatchGenerate(true)
+            /* ⭐O535：首次/常规「开始生成」不是重做——传 false，不开启「用户要求重试」标记。 */
+            dispatchGenerate(false)
             goNext('generating')
           })}
         </div>
