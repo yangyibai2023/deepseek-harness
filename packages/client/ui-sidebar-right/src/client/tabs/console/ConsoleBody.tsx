@@ -321,6 +321,20 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * V40 的模板专属工作台——模板列表由入口侧（HubPage，与模板目录同包）算好
    * 放进 detail/sessionStorage，本包不依赖模板目录。 */
   const [moduleConsole, setModuleConsole] = useState<ModuleConsoleState | null>(null)
+  /* ⭐O539（1218 用户实测「首页点模板保留了上一次状态」）：首页点卡 = 全新开始。
+   * 入口在 sessionStorage 写 hl-fresh-entry='1'；这里消费后置 true → 传给向导
+   * 跳过旧快照恢复；到别的会话后自动复位（点对话仍恢复其自己的进度）。 */
+  const [freshEntry, setFreshEntry] = useState(false)
+  const freshPendingRef = useRef(false)
+  const consumeFreshEntry = (): void => {
+    try {
+      if (sessionStorage.getItem('hl-fresh-entry') === '1') {
+        sessionStorage.removeItem('hl-fresh-entry')
+        freshPendingRef.current = true
+        setFreshEntry(true)
+      }
+    } catch { /* 非致命 */ }
+  }
   useEffect(() => {
     /* ⭐⭐O175ck（1202 全链审计）：**挂载时也要消费 pending**。
      *
@@ -340,6 +354,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         setAgentId(bootPending)
         sessionStorage.removeItem('hl-pending-agent')
       }
+      consumeFreshEntry()
     } catch { /* 非致命 */ }
     try {
       const saved = sessionStorage.getItem('hl-template-console')
@@ -442,9 +457,11 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
        * 仍走会话切换 effect 的快照推断（inferSessionAgent）——身份随会话走，
        * 逐会话正确，互不污染。 */
       if (mode === 'replication') {
+        consumeFreshEntry()
         setAgentId('replication')
         setRequestedAgent('replication', { markIntent: false })
       }
+      if (mode === 'agent') consumeFreshEntry()
       /* ⭐O175ay：agent 模式等同于「进入某个模板 Agent 的向导」——
        * 与 replication 一样要收掉模块/模板残留（否则面板串台）。 */
       if (mode === 'replication' || mode === 'agent') { onClear(); return }
@@ -628,6 +645,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
        * 串台防护在后者，不在前者。 */
       const owned = snapshotAgentRef.current
       console.info(`[hl/agent] 收到 agent=${id}，本会话归属=${owned || '(无)'}，sessionId=${sessionIdRef.current || '(开始页)'}（用户点卡 → 一律接受）`)
+      consumeFreshEntry()
       setRequestedAgent(id)
       setAgentId(id)
       /* 切 agent 时收掉模块/模板态（否则会残留在新 agent 的面板上）。 */
@@ -656,6 +674,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         /* O176k：用户点卡永远生效（理由见 onAgent 的长注释）。
          * pending 标记正是「用户刚点了某张卡」的凭据，不存在「串台」问题。 */
         sessionStorage.removeItem('hl-pending-agent')
+        consumeFreshEntry()
         setRequestedAgent(pending)
         setAgentId(pending)
         setModuleConsole(null)
@@ -866,8 +885,21 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
      * 从开始页点卡进来的那一次，`requestedAgentRef` 就是**本次入口意图**，必须保留。 */
     const cameFromHome = prevSessionIdRef.current === ''
     prevSessionIdRef.current = sessionId
+    /* ⭐O539：本次进入是首页点卡（全新开始）→ 不恢复该会话旧快照/旧进度。 */
+    const freshNowEntry = freshPendingRef.current
+    freshPendingRef.current = false
+    setFreshEntry(freshNowEntry)
     const load = async (): Promise<void> => {
       try {
+        if (freshNowEntry) {
+          resetAll()
+          setProgress(null)
+          setAgentId(((): string => {
+            const req = requestedAgentRef.current
+            return req !== '' ? req : 'replication'
+          })())
+          return
+        }
         const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sessionId)}`)
         const state = (await res.json()) as {
           workflow?: { template?: string; stage?: string; status?: string; detail?: string } | null
@@ -1910,10 +1942,12 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     }
     return (
       <PickedWizard
+        key={`${agentId}-${sessionId}-${freshEntry ? 'f' : 'r'}`}
         sessionId={sessionId}
         onExit={() => enterWizard(false)}
         onClose={closeConsole}
         todos={wizTodos}
+        freshEntry={freshEntry}
       />
     )
   }

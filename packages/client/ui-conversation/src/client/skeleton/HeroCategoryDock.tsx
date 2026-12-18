@@ -232,8 +232,14 @@ export function openCatalogItem(item: HeroCardItem): void {
      * ⛔ 不要再有「特殊入口少写一个凭据」的写法——8 张卡必须是同一套。 */
     try {
       sessionStorage.setItem('hl-pending-agent', 'replication')
+      /* ⭐O539：首页点卡 = 全新开始（向导不恢复该会话旧快照；点对话才恢复）。 */
+      sessionStorage.setItem('hl-fresh-entry', '1')
       localStorage.setItem('hl-console-mode', 'agent')
     } catch { /* 非致命 */ }
+    /* ⭐O539：优先走「新建会话 + 全新向导」（ui-workspace 监听；它 preventDefault 表示已接管）。 */
+    const freshReplication = new CustomEvent('hl:start-template-fresh', { detail: { agent: 'replication' }, cancelable: true })
+    window.dispatchEvent(freshReplication)
+    if (freshReplication.defaultPrevented) return
     window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
     window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: 'replication' } }))
     window.dispatchEvent(new CustomEvent('hl:open-console'))
@@ -320,8 +326,14 @@ export function openCatalogItem(item: HeroCardItem): void {
      * ⛔ 不要用 localStorage —— 那是跨会话/跨窗口的，必然串台。 */
     try {
       sessionStorage.setItem('hl-pending-agent', agentId)
+      /* ⭐O539：首页点卡 = 全新开始（向导不恢复该会话旧快照；点对话才恢复）。 */
+      sessionStorage.setItem('hl-fresh-entry', '1')
       localStorage.setItem('hl-console-mode', 'agent')
     } catch { /* 非致命 */ }
+    /* ⭐O539：优先走「新建会话 + 全新向导」（ui-workspace 监听；preventDefault=已接管）。 */
+    const freshAgent = new CustomEvent('hl:start-template-fresh', { detail: { agent: agentId }, cancelable: true })
+    window.dispatchEvent(freshAgent)
+    if (freshAgent.defaultPrevented) return
     window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
     window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent: agentId } }))
     window.dispatchEvent(new CustomEvent('hl:open-console'))

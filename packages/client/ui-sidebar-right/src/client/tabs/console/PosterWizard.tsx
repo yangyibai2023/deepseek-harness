@@ -180,7 +180,7 @@ interface PosterSnapshot {
 /* ════════ 二、组件 ════════ */
 
 export function PosterWizard(props: TemplateWizardProps): ReactNode {
-  const { sessionId, onExit, onClose } = props
+  const { sessionId, onExit, onClose, freshEntry } = props
   /* ⭐O175bw：把「完成」和「回滚」分开——
    * · 完成 → onClose（关闭创作控制台）
    * · 老调用方没传 onClose → 回落 onExit（向后兼容） */
@@ -309,6 +309,8 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
     void (async () => {
       try {
         if (sessionId === '') { setHydrated(true); return }
+        /* ⭐O539：首页点模板卡 = 全新状态，不恢复该会话历史快照（仅点对话才恢复）。 */
+        if (freshEntry === true) { setHydrated(true); return }
         const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sessionId)}`)
         const j = (await res.json()) as {
           draft?: Record<string, unknown> | null
@@ -382,7 +384,7 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       if (alive) setHydrated(true)
     })()
     return () => { alive = false }
-  }, [sessionId])
+  }, [sessionId, freshEntry])
 
   /* ══ 快照落盘（骨架统一实现：去抖 800ms + 精确 session）══ */
   const snapshot: Record<string, unknown> = {

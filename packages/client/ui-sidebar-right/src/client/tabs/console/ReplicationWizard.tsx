@@ -375,10 +375,12 @@ export type TemplateWizardProps = {
   onClose?: (() => void) | undefined
   /** 真实任务清单——进度数字逐项对应（O175 v11）。 */
   todos?: readonly WizardTodo[] | undefined
+  /** ⭐O539：本次是从首页模板卡进入的「全新开始」→ 不恢复该会话旧快照（点对话才恢复）。 */
+  freshEntry?: boolean | undefined
 }
 
 export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
-  const { sessionId, onExit, onClose, todos } = props
+  const { sessionId, onExit, onClose, todos, freshEntry } = props
   /* 轮询/定时器闭包内读最新清单（不在依赖里重建 interval）。 */
   const todosRef = useRef<readonly WizardTodo[] | undefined>(undefined)
   useEffect(() => { todosRef.current = todos }, [todos])
@@ -688,6 +690,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     let alive = true
     void (async () => {
       try {
+        /* ⭐O539：首页点模板卡 = 全新状态，不恢复该会话历史快照（仅点对话才恢复）。 */
+        if (freshEntry === true) { setHydrated(true); return }
         const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sessionId)}`)
         const j = (await res.json()) as { draft?: Record<string, unknown> | null }
         const wiz = (j.draft ?? {}) as Record<string, unknown>
@@ -868,7 +872,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       if (alive) setHydrated(true)
     })()
     return () => { alive = false }
-  }, [sessionId])
+  }, [sessionId, freshEntry])
 
   /* ══ O175 v29：向导快照——**每完成一步就落盘** ═════════════════════════════
    * 用户 1130 纠正（推翻 v22 的理解）：「我表达的是：**哪怕它完成了一步也要
@@ -1586,15 +1590,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
        * （实测：12.8 秒视频 → 1 个单元、1 次调用、10 秒档）。
        * 我们**不自己切段**，严格按 units 执行。
        */
-      '- ⭐⭐⭐**分段必须按复刻任务清单（production_plan.units）执行，禁止自行切段**：',
-      '  · 先调 `heightlab_video_remake_plan(out_dir_id="<拆解返回的 outDirId>")` 拿到任务清单；',
-      '  · 清单里每段已给出 start/end/duration/call_s（模型时长档）——**原样照做**；',
+      '- ⭐⭐⭐**分段必须按 `heightlab_seg_plan` 的确定性方案执行，禁止自行切段**：',
+      '  · 先调 `heightlab_seg_plan(action="plan", task_dir="<任务目录>")` 拿到唯一方案，再调 `action="segments"` 落盘；',
+      '  · 方案里每段已给出 start/end/scenes——**原样照做**；',
       '  · ⛔ 禁止：为了「画面更丰富」自行增加段数、自行缩短每段、自行合并镜头；',
       '  · ⛔ 禁止：把一段拆成多段提交（同一内容提交多次 = 重复扣费）；',
       '  · ⛔ 目录硬约定：原片切段一律落盘到 `<任务目录>/src_segs/seg_01.mp4、seg_02.mp4…`（先 mkdir -p src_segs）；'
         + '`<任务目录>/seg/` 只存生成产物（由工具自动登记），⛔ 禁止把原片切段放进 seg/——会被生成预算误判为「该段已生成」而拒发；',
-      '  · ⭐成本硬闸：**总提交时长必须 ≤ 清单里 call_s 之和**。若你发现自己要提交的段数或'
-        + '总秒数超过清单，**立即停下**并回报「任务清单与实际分段不一致」，不要继续提交。',
+      '  · ⭐成本硬闸：**总提交段数不得超出 `seg_plan` 方案段数**。若你发现自己要提交的段数'
+        + '超过方案，**立即停下**并回报「分段方案与实际分段不一致」，不要继续提交。',
       '- ⭐⭐⭐**克制原则（最重要，违反即返工）**：',
       '  · 段数**不得超过**拆解出的段数（允许把相邻短镜合并，⛔不许增加新镜头）；',
       '  · ⛔ 不许为了「丰富画面」自行加转场、加特效、加人物、加场景——原片没有的都不要加；',
@@ -2226,8 +2230,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       for (let i = 0; i < 20 && !hydratedRef.current; i += 1) {
         await new Promise(r => window.setTimeout(r, 50))
       }
-      /* 有快照 → 以快照为准，本探测不接管 screen。 */
-      if (snapshotRestoredRef.current) return
+      /* 有快照 → 以快照为准，本探测不接管 screen。⭐O539：首页点卡全新开始同样不接管。 */
+      if (snapshotRestoredRef.current || freshEntry === true) return
       try {
         /* ⭐O175l（1130 用户实测「我在开始页面点击模板，还没用呢，右侧就显示
          * 『正在剪辑』」）——**这是 O175d 那次修复引入的回归，必须记下来**：
@@ -2256,7 +2260,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         goNext(w.stage === '拆解' ? 'analyzing' : 'generating')
       } catch { /* 静默 */ }
     })()
-  }, [sessionId])
+  }, [sessionId, freshEntry])
 
   /* ── ⭐⭐O227（2026-12-03 用户实测「选了等于没选」）声音资产清单 ──────
    *

@@ -90,7 +90,7 @@ interface XhsSnapshot {
 /* ════════ 二、组件 ════════ */
 
 export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
-  const { sessionId, onExit, onClose } = props
+  const { sessionId, onExit, onClose, freshEntry } = props
   const finish = onClose ?? onExit
 
   const [screen, setScreen] = useState<Screen>('topic')
@@ -174,6 +174,8 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
     void (async () => {
       try {
         if (sessionId === '') { setHydrated(true); return }
+        /* ⭐O539：首页点模板卡 = 全新状态，不恢复该会话历史快照（仅点对话才恢复）。 */
+        if (freshEntry === true) { setHydrated(true); return }
         const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sessionId)}`)
         const j = (await res.json()) as {
           draft?: Record<string, unknown> | null
@@ -221,7 +223,7 @@ export function XiaohongshuWizard(props: TemplateWizardProps): ReactNode {
       if (alive) setHydrated(true)
     })()
     return () => { alive = false }
-  }, [sessionId])
+  }, [sessionId, freshEntry])
 
   /* ══ 快照落盘 ══ */
   const snapshot: Record<string, unknown> = {

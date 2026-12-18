@@ -187,7 +187,7 @@ interface DaohuoSnapshot {
 /* ════════ 二、组件 ════════ */
 
 export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
-  const { sessionId, onExit, onClose } = props
+  const { sessionId, onExit, onClose, freshEntry } = props
   /* 完成 → 关闭控制台（onClose）；老调用方没传 → 回落 onExit（向后兼容）。 */
   const finish = onClose ?? onExit
 
@@ -309,6 +309,8 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
     void (async () => {
       try {
         if (sessionId === '') { setHydrated(true); return }
+        /* ⭐O539：首页点模板卡 = 全新状态，不恢复该会话历史快照（仅点对话才恢复）。 */
+        if (freshEntry === true) { setHydrated(true); return }
         const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sessionId)}`)
         const j = (await res.json()) as {
           draft?: Record<string, unknown> | null
@@ -371,7 +373,7 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
       if (alive) setHydrated(true)
     })()
     return () => { alive = false }
-  }, [sessionId])
+  }, [sessionId, freshEntry])
 
   /* ══ 快照落盘（骨架统一实现：去抖 800ms + 精确 session + draft 包装）══ */
   const snapshot: Record<string, unknown> = {
