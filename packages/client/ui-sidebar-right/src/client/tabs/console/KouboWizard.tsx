@@ -245,9 +245,12 @@ export function smartMatchSeconds(text: string, charsPerSec = MODEL_SPEECH_RATE,
  *  否则用户选了「快」却拿到同样字数的稿子，只能靠拖长尾音凑时间（听起来更假）。
  *  ⛔ 这是「选项之间必须联动」的实例：语速与时长共同决定字数，不能各算各的。 */
 function wordsForSeconds(sec: number, speed: number): string {
-  /* ⭐与编译器 SPEED_BAND(4.0–4.9) 对齐：15s=60–72字，避免旧表(70–100字)写出必被零浪费拒的稿子。 */
-  const lo = Math.round(sec * 4.0 * speed)
-  const hi = Math.round(sec * 4.8 * speed)
+  /* ⭐与编译器 SPEED_BAND(4.0–4.9) 对齐：避免旧表(70–100字)写出必被零浪费拒的稿子。
+   * ⭐O534：窗口必须与编译器「V1 密度带 + O354 零浪费」联立后的真实合法区间一致
+   * （5s=20–24、10s=45–49、15s=69–73 字，按语速线性缩放）；旧 4.0–4.8 会让
+   * 10/15 秒段写出的稿子必被编译器拒绝（如 42 字报 10 秒：空档 1.4 秒）。 */
+  const lo = Math.ceil(Math.max(sec * 4.0, (sec - 1) * 4.9) * speed)
+  const hi = Math.floor(sec * 4.9 * speed)
   return `${String(lo)}–${String(hi)}`
 }
 
@@ -348,23 +351,23 @@ type WriteStyleId = (typeof WRITE_STYLES)[number]['id']
  * ⛔ `position` 严禁落到 0.78 以下又贴底（会被抖音 UI 挡住）——贴底一律用 0.78。
  * ⛔ 这是「一套定义同时管画面和字幕」的关键：用户选一次，画面和字幕同时变。 */
 const MOODS = [
-  { id: 'clean',      name: '清爽口播', desc: '浅灰净背景，柔光正面',
+  { id: 'clean',      name: '清爽口播', desc: '柔光正面，浅景深',
     prompt: '柔光正面打亮，浅景深（背景轻微虚化），色彩低饱和干净',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#3a3a3a', outline: 0 } },
   { id: 'pro',        name: '专业讲解', desc: '书房/办公室，侧窗自然光',
     prompt: '侧窗自然光形成柔和侧光，色调中性、干净通透',
     subtitle: { position: 0.78, fontScale: 0.056, color: '#3a3a3a', outline: 0 } },
-  { id: 'life',       name: '生活感', desc: '居家阳台，自然散射光',
-    prompt: '居家或阳台环境，自然散射光，生活道具自然入画，色调温暖柔和',
+  { id: 'life',       name: '生活感', desc: '自然散射光，温暖柔和',
+    prompt: '自然散射光，光线柔和通透，色调温暖柔和',
     subtitle: { position: 0.78, fontScale: 0.062, color: '#ffffff', outline: 0.06 } },
-  { id: 'store',      name: '门店实景', desc: '店铺/工厂环境，中景带景深',
+  { id: 'store',      name: '门店实景', desc: '环境光，背景适度虚化',
     prompt: '环境光为主，背景适度虚化，真实自然氛围',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
-  { id: 'dark',       name: '暗场聚光', desc: '深色背景，单点光打亮面部',
-    prompt: '深色背景，单点定向光从侧上方打亮面部形成明暗对比，背景几乎全暗，电影感',
+  { id: 'dark',       name: '暗场聚光', desc: '单点定向光，明暗对比',
+    prompt: '单点定向光从侧上方打亮面部形成明暗对比，整体压暗，电影感',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#ffffff', outline: 0 } },
-  { id: 'night',      name: '城市夜色', desc: '夜景落地窗/霓虹，冷调',
-    prompt: '冷蓝色调，背景光斑柔和虚化，人物与背景层次分明',
+  { id: 'night',      name: '城市夜色', desc: '冷蓝色调，柔和光斑',
+    prompt: '冷蓝色调，柔和光斑虚化，人物与背景层次分明',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#ffffff', outline: 0.08 } },
   { id: 'premium',    name: '高级质感', desc: '低饱和，柔和阴影，电影调色',
     prompt: '低饱和电影感调色，柔和阴影与渐变过渡，浅景深，画面简洁克制，质感细腻',
@@ -375,17 +378,17 @@ const MOODS = [
   { id: 'film',       name: '胶片复古', desc: '轻微颗粒，暖黄调，柔焦',
     prompt: '胶片质感：轻微颗粒、暖黄色调、柔焦边缘，怀旧氛围',
     subtitle: { position: 0.78, fontScale: 0.060, color: '#fdf6e3', outline: 0 } },
-  { id: 'minimal',    name: '极简白墙', desc: '纯色背景，硬光落影',
-    prompt: '纯色白墙背景，硬光形成清晰投影，极简干净，无多余元素',
+  { id: 'minimal',    name: '极简白墙', desc: '硬光落影，极简干净',
+    prompt: '硬光形成清晰投影，极简干净，无多余元素',
     subtitle: { position: 0.33, fontScale: 0.058, color: '#1a1a1a', outline: 0 } },
-  { id: 'warm',       name: '暖调居家', desc: '暖光台灯，木质家具',
-    prompt: '暖色台灯质感照明，温馨舒适氛围，暖橙色调',
+  { id: 'warm',       name: '暖调居家', desc: '暖光照明，暖橙色调',
+    prompt: '暖光照明，温馨舒适氛围，暖橙色调',
     subtitle: { position: 0.78, fontScale: 0.062, color: '#fff8f0', outline: 0.06 } },
-  { id: 'tech',       name: '科技冷静', desc: '冷蓝调，几何背景，硬朗光',
-    prompt: '冷蓝色调，简洁几何背景，硬朗单向光，科技感与秩序感',
+  { id: 'tech',       name: '科技冷静', desc: '冷蓝调，硬朗单向光',
+    prompt: '冷蓝色调，硬朗单向光，科技感与秩序感',
     subtitle: { position: 0.78, fontScale: 0.058, color: '#e8f4ff', outline: 0 } },
-  { id: 'biz',        name: '高端商务', desc: '深色西装场景，稳重侧光',
-    prompt: '深色商务环境，稳重侧光，人物着装正式，画面克制有分量',
+  { id: 'biz',        name: '高端商务', desc: '稳重侧光，低饱和暗调',
+    prompt: '稳重侧光，低饱和暗调，画面克制有分量',
     subtitle: { position: 0.82, fontScale: 0.056, color: '#ffffff', outline: 0 } },
   { id: 'outdoor',    name: '户外自然', desc: '室外绿植阳光，逆光轮廓',
     prompt: '开阔自然光，逆光形成柔和轮廓光，空气感与通透度',
@@ -399,8 +402,8 @@ const MOODS = [
   { id: 'soft',       name: '温柔慢调', desc: '柔光，浅色系',
     prompt: '柔光填充（无明显硬影），浅色系，柔和安静',
     subtitle: { position: 0.82, fontScale: 0.058, color: '#8a9097', outline: 0 } },
-  { id: 'live',       name: '直播间感', desc: '正面平光，真实家居背景',
-    prompt: '正面平光（均匀照明无阴影），真实家居背景，直播间的直接感',
+  { id: 'live',       name: '直播间感', desc: '正面平光，均匀照明',
+    prompt: '正面平光（均匀照明无阴影），真实直接感',
     subtitle: { position: 0.78, fontScale: 0.062, color: '#ffffff', outline: 0.08 } },
   { id: 'magazine',   name: '杂志感', desc: '侧光造型，时尚杂志感',
     prompt: '侧光造型勾勒轮廓，时尚杂志质感',
@@ -535,12 +538,17 @@ const DEFAULT_ENTRY_DESIGN: EntryDesign = {
 function buildClothingCacheKey(characterRef: string, clothingId: string): string {
   return `${characterRef.trim()}:${clothingId.trim().toLowerCase().replace(/\s+/g, '-')}`
 }
-function buildEntryDesignText(r: '9:16' | '16:9' | '1:1', d: EntryDesign): string {
+function buildEntryDesignText(r: '9:16' | '16:9' | '1:1', d: EntryDesign, personInScene = false): string {
+  /* ⭐O534：已选人物时的场景候选是「人物定妆场景图」，结尾不能再写「纯空场景、不得出现任何人物」，
+   * 否则与提示词里的「以参考图中的人物为主角」自相矛盾，也会被工具层场景门禁拦死。 */
+  const sceneConstraint = personInScene
+    ? '⛔ 本图为人物定妆场景图：仅允许参考图中的这一位人物出镜，背景中不得出现任何其他人物、人脸或手部。'
+    : '⛔ 本图为纯空场景基准图：画面中不得出现任何人物、人脸、手部或人影。'
   return `【入画设计】本图将用于 ${d.shotSize} 口播（画幅 ${r}），机位${d.cameraHeight}，人物占画面高度约 ${String(Math.round(d.personHeightPct))}%，`
     + `眼睛位于画面高度约 ${d.eyeLine.trim()} 处；人物位置（画面中下部）必须留出干净的空气，`
     + '头部正后方 1.5 米内不得有高亮点、屏幕、灯具或强边缘；'
     + `头部正后方区域：${d.headBackdrop.trim()}；`
-    + '⛔ 不得在此位置放置椅子背、桌面杂物、前景遮挡物；⛔ 本图为纯空场景基准图：画面中不得出现任何人物、人脸、手部或人影。'
+    + '⛔ 不得在此位置放置椅子背、桌面杂物、前景遮挡物；' + sceneConstraint
 }
 function totalSecondsOf(id: DurationId, customText: string, copyForSmart = '', speed = 1): number {
   if (id === SMART_DURATION_ID) {
@@ -1087,6 +1095,8 @@ interface KouboSnapshot {
   customSeconds?: string
   /** ⭐O346：画幅（可选，旧快照缺省回落 '9:16'，不升 SNAP_VERSION 保草稿）。 */
   ratio?: AspectRatioId
+  /** ⭐O534：清晰度（旧快照缺省回落 768P）。 */
+  resolution?: '768P' | '2K'
   /* ⭐O321 新增字段（第 ②/④/⑤/③ 步）——全部可选，保证旧快照能平滑恢复
    * （缺字段时各自回落到默认值，见挂载恢复分支）。 */
   writeStyle?: WriteStyleId
@@ -1160,6 +1170,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    *   这是对的：选了 asset 却没选哪个资产 = 选了等于没选（O227 口径）。 */
   const [figure, setFigure] = useState<FigureId>('asset')
   const [voice, setVoice] = useState<VoiceId>('ai')
+  /* ⭐O534：选了带原声人物后默认人物原声；点「换一个声音」展开其他音色（允许不用人物音色）。 */
+  const [voiceOverrideOpen, setVoiceOverrideOpen] = useState(false)
   /* O227：asset 档下的具体资产选择（选不到具体那一个 = 选了等于没选）。 */
   const [characterAsset, setCharacterAsset] = useState<CharacterPick | null>(null)
   const [characterRefMode, setCharacterRefMode] = useState<CharacterRefMode>('face-only')
@@ -1901,22 +1913,28 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       ? (characterAsset.turnaroundUrl || outfitTaUrl || characterAsset.frameUrls[0] || '')
       : ''
     const sceneBatchId = `scene-${String(Date.now())}`
+    /* ⭐O534：三条分支都必须带【入画设计】块，否则 image_generate 的
+     * validateKouboImageCall(purpose=scene) 会以「缺入画设计参数」拒掉全部候选
+     * （O530 重写三条分支时把 buildEntryDesignText 从预设/自定义分支丢了）。
+     * ⭐O534：调性（光影质感）也必须进场景候选——否则场景基准图与视频 prompt 的光影不一致。 */
+    const moodPromptForScene = MOODS.find(m => m.id === mood)?.prompt ?? ''
+    const moodSuffix = moodPromptForScene !== '' ? `画面调性（光影质感）：${moodPromptForScene}。` : ''
     const prompts = bgMode === 'reference'
       ? [
         `A 原图还原：以这张图（image_source="${bgRefPath}"）为基础做无损还原：构图/机位/光位/色温/材质全部保持一致；只移除人物与文字水印。${buildEntryDesignText(ratio, entryDesign)}`,
-        `B 同构变体 1：继承这张图的光位与空间关系，替换家具与道具为「${desc}」同风格物件。${buildEntryDesignText(ratio, entryDesign)}`,
-        `C 同构变体 2：继承这张图的光位与空间关系，换一套不同材质与色彩的家具道具组合（主题：${desc}）。${buildEntryDesignText(ratio, entryDesign)}`,
+        `B 同构变体 1：继承这张图的光位与空间关系，替换家具与道具为「${desc}」同风格物件。${buildEntryDesignText(ratio, entryDesign)}${moodSuffix}`,
+        `C 同构变体 2：继承这张图的光位与空间关系，换一套不同材质与色彩的家具道具组合（主题：${desc}）。${buildEntryDesignText(ratio, entryDesign)}${moodSuffix}`,
       ]
       : charRefForScene !== ''
         ? [
-          `A 方案 1：以参考图（image_source="${charRefForScene}"）中的人物为主角，严格保持其面部身份、发型与服装，人物处在「${desc}」中，${presetProf.shotSize}构图，面部朝向镜头、眼神自然明亮有眼神光；背景中⛔ 不出现任何其他人物、人脸或手部。`,
-          `B 方案 2：同一人物（image_source="${charRefForScene}"，严格锁脸锁服）处在「${desc}」中，换一种同风格的空间陈设与道具搭配，光位与透视自然一致，${presetProf.shotSize}构图，面部朝向镜头、眼神自然；⛔ 背景无其他人物。`,
-          `C 方案 3：同一人物（image_source="${charRefForScene}"，严格锁脸锁服）处在「${desc}」中，换一种同色系背景材质与景深层次，人物姿态放松，${presetProf.shotSize}构图，面部朝向镜头、眼神自然；⛔ 背景无其他人物。`,
+          `A 方案 1：以参考图（image_source="${charRefForScene}"）中的人物为主角，严格保持其面部身份、发型与服装，人物处在「${desc}」中，${presetProf.shotSize}构图，面部朝向镜头、眼神自然明亮有眼神光；背景中⛔ 不出现任何其他人物、人脸或手部。${moodSuffix}${buildEntryDesignText(ratio, entryDesign, true)}`,
+          `B 方案 2：同一人物（image_source="${charRefForScene}"，严格锁脸锁服）处在「${desc}」中，换一种同风格的空间陈设与道具搭配，光位与透视自然一致，${presetProf.shotSize}构图，面部朝向镜头、眼神自然；⛔ 背景无其他人物。${moodSuffix}${buildEntryDesignText(ratio, entryDesign, true)}`,
+          `C 方案 3：同一人物（image_source="${charRefForScene}"，严格锁脸锁服）处在「${desc}」中，换一种同色系背景材质与景深层次，人物姿态放松，${presetProf.shotSize}构图，面部朝向镜头、眼神自然；⛔ 背景无其他人物。${moodSuffix}${buildEntryDesignText(ratio, entryDesign, true)}`,
         ]
         : [
-          `A 方案 1：纯空场景（⛔ 画面中没有任何人物、人脸或手部）：${desc}，自然光影，构图干净。`,
-          `B 方案 2：纯空场景（⛔ 无任何人物）：${desc}，同空间换一种陈设搭配，光位与透视不变。`,
-          `C 方案 3：纯空场景（⛔ 无任何人物）：${desc}，同空间换一种背景材质与景深层次，光位不变。`,
+          `A 方案 1：纯空场景（⛔ 画面中没有任何人物、人脸或手部）：${desc}，自然光影，构图干净。${moodSuffix}${buildEntryDesignText(ratio, entryDesign)}`,
+          `B 方案 2：纯空场景（⛔ 无任何人物）：${desc}，同空间换一种陈设搭配，光位与透视不变。${moodSuffix}${buildEntryDesignText(ratio, entryDesign)}`,
+          `C 方案 3：纯空场景（⛔ 无任何人物）：${desc}，同空间换一种背景材质与景深层次，光位不变。${moodSuffix}${buildEntryDesignText(ratio, entryDesign)}`,
         ]
     const text = [
       '【模板创作任务】口播视频 · 生成场景候选',
@@ -1964,7 +1982,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       `【口播稿】\n${copyDraft.trim()}`,
       `画面风格：${styleHint}。`,
       '执行要求：',
-      '1. 每张调 `heightlab_image_generate`（必须传 `koubo_purpose="broll"`、`koubo_require_face_ref=false`、`ratio="9:16"`）。',
+      `1. 每张调 \`heightlab_image_generate\`（必须传 \`koubo_purpose="broll"\`、\`koubo_require_face_ref=false\`、\`ratio="9:16"\`、\`batch_id="broll-${String(Date.now())}"\` 且分别传 \`candidate_index=1\`、\`2\`——同一批不同候选才允许同轮出齐）。`,
       '   ⛔ B-roll 只画产品/物件/图解/图表，**禁止画人物或人脸**（工具层会硬拦）。',
       '2. 调 `workflow_stage(template=口播视频, stage=生成, status=update, image_sets=\'<JSON: [{kind:"broll", label:"≤6字角标", image:"绝对路径"}, …共2条]>\')` 回传。',
       '3. 对话里只说一句「B-roll 配图好了」，⛔ 不要贴路径，不要生成视频。',
@@ -2006,8 +2024,11 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setSubError('')
     if (onlySegment === undefined) { setStoryboardImages([]); setStoryboardConfirmed([]) }
     const targets = onlySegment === undefined ? Array.from({ length: segCount }, (_, i) => i + 1) : [onlySegment]
-    /* ⭐O426：三视图优先（纯色背景，不会被旧房间污染）；换装三视图次之；抽帧兜底。 */
-    const faceRef = characterAsset?.turnaroundUrl || outfitTaUrl || characterAsset?.frameUrls[0] || ''
+    /* ⭐O426：三视图优先（纯色背景，不会被旧房间污染）；换装三视图次之；抽帧兜底。
+     * ⭐O534：只认「用我的形象」——AI 人物/不要人物时即使 state 里残留旧人物也不得带入。 */
+    const faceRef = figure === 'asset'
+      ? (characterAsset?.turnaroundUrl || outfitTaUrl || characterAsset?.frameUrls[0] || '')
+      : ''
     const sceneRef = sceneImagePath || bgUploadedPath || bgRefPath || ''
     const presetObj = BG_PRESETS.find(b => b.id === bgPreset)
     const sceneLine = sceneRef !== ''
@@ -2018,15 +2039,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     /* ⭐O527（L3 实测）：figure === 'none' 时不许再下发「沿用参考人物服装 / 自然口播讲解」，
      * 否则模型一边读「不要人物」一边去找人物参考，甚至全盘 grep 快照，空耗十几分钟。 */
     const noPerson = figure === 'none'
-    const outfitLine = noPerson ? '' : outfitTaUrl !== ''
+    const noRefPerson = figure !== 'asset'
+    const outfitLine = noPerson ? '' : outfitTaUrl !== '' && !noRefPerson
       ? `服装与身份已锁定：换装三视图 \`${outfitTaUrl}\`（作为 image_source 首图，⛔ 不要再用文字描述服装）。`
       : clothingMode === 'upload' && clothingUploadedPath !== ''
         ? `服装参考：用户已上传服装图 \`${clothingUploadedPath}\`（必须在 prompt 中显式引用该路径并严格还原版型颜色）。`
-        : `服装设定：${clothing.trim() || '沿用参考人物服装'}。`
+        : (figure === 'ai' ? `服装设定：${clothing.trim() || '自然得体的日常服装'}。` : `服装设定：${clothing.trim() || '沿用参考人物服装'}。`)
     const autoBroll = onlySegment === undefined && brollEnabled
     if (autoBroll) setBrollBusy(true)
     const brollTaskLines = autoBroll ? [
-      `1.5 ⭐**自动拆解并生成 3 张 B-roll 联动配图**（无需用户再点按钮）：从口播稿挑出最需要画面证据的 3 句（拆解步骤/产品细节/数据对比），各调一次 \`heightlab_image_generate\`（必须传 \`koubo_purpose="broll"\`、\`koubo_require_face_ref=false\`、\`ratio="${ratio}"\`；⛔ 只画产品/物件/图解/图表，禁止画人物或人脸）。`,
+      `1.5 ⭐**自动拆解并生成 3 张 B-roll 联动配图**（无需用户再点按钮）：从口播稿挑出最需要画面证据的 3 句（拆解步骤/产品细节/数据对比），各调一次 \`heightlab_image_generate\`（必须传 \`koubo_purpose="broll"\`、\`koubo_require_face_ref=false\`、\`ratio="${ratio}"\`、\`batch_id="broll-${String(Date.now())}"\` 且分别传 \`candidate_index=1/2/3\`；⛔ 只画产品/物件/图解/图表，禁止画人物或人脸）。`,
       '2.5 回传时把这 3 张一并写进 `image_sets`：`{kind:"broll", label:"≤6字角标", image:"绝对路径"}`。',
     ] : []
     const lines = [
@@ -2037,11 +2059,15 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       noPerson ? '画面主体：纯产品/场景静物展示，⛔ 无人物出镜、无手入画、无人脸参考。' : (faceRef !== '' ? `人物人脸/三视图参考：image_source="${faceRef}"（严格锁脸${outfitTaUrl !== '' ? '锁服' : ''}，动作按下方设定）。` : ''),
       sceneLine,
       outfitLine,
+      (() => {
+        const mp = MOODS.find(m => m.id === mood)?.prompt ?? ''
+        return mp !== '' ? `画面调性（每张静帧必须逐字带上）：${mp}。` : ''
+      })(),
       noPerson ? '画面设定：产品静物特写或操作演示（仅产品，不出现人物与手部）。' : `动作设定：${characterAction.trim() || '自然口播讲解'}。`,
       /* ⭐O529：首帧景别与视线按「场景 × 讲述方式」profile 生成，不再统一写死胸像。 */
       ...(noPerson ? [] : [`构图与眼神（⛔ 每张人物分镜必须写进 prompt）：${buildPresentationStoryboardLine(resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }))}`]),
       '执行要求：',
-      '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard"、segment_index=<段号> 与 koubo_require_face_ref=' + String(!noPerson) + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
+      '1. 每段调 heightlab_image_generate 出 1 张静帧（必须传 koubo_purpose="storyboard"、segment_index=<段号> 与 koubo_require_face_ref=' + String(!noPerson && figure !== 'ai') + '，且把上方参考 URL 原样传入 image_source；⛔ 不生成视频）。',
       ...(onlySegment !== undefined ? ['1.1 ⭐本次是用户主动点「重出这张」要求的重做：调 heightlab_image_generate 时传 `user_requested_regenerate: true`（同一张最多重做 1 次）。'] : []),
       '1.2 ⭐⭐一次成片：每段静帧只提交 1 次。生成后即使有瑕疵也直接把结果回传，⛔ 不许自行重画/换提示词再生成一次（用户铁律：绝不自作主张多生成）。',
       ...brollTaskLines,
@@ -2072,33 +2098,50 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     setPilotApproved(false)
     const seg1 = storyboardImages.find(x => x.segment === 1)
     const mode: 'pilot' | 'full' = 'pilot'
-    const pilotNativeAudio = voice !== 'none' && characterAsset !== null && characterAsset.audioUrl !== ''
-      && (characterRefMode === 'motion' || (voice === 'asset' && voiceAsset?.ref.startsWith('charvoice:')))
-    const ca = characterRefMode === 'motion' && characterAsset !== null && characterAsset.videoUrl !== '' ? characterAsset : null
-    const refLines = ca !== null
-      ? [
-        `人物参考模式：motion（连动作一起参考，沿用人物原声）。调 video_generate 必须传 character_ref_mode="motion"、video_urls=["${ca.videoUrl}"]`
-            + `${ca.audioUrl !== '' ? `、audio_urls=["${ca.audioUrl}"]` : ''}、attach_pref_assets: true、attach_pref_voice: true。`,
-      ]
-      : [
-        faceRefForPilot(characterAsset?.frameUrls[0]),
-        pilotNativeAudio
-          ? `人物参考模式：face-only（只锁脸 + 人物原声原生开口）。调 video_generate 传 character_ref_mode="face-only"、audio_urls=["${characterAsset?.audioUrl ?? ''}"]、attach_pref_assets: false、attach_pref_voice: true，⛔ 禁止调 voice_studio。`
-          : '人物参考模式：face-only（只锁脸，声音走后期配音）。调 video_generate 传 character_ref_mode="face-only"、attach_pref_assets: false、attach_pref_voice: false。',
-      ]
+    /* ⭐O534：试演参考模式按 figure 计算（旧实现忽略 figure==='none'/'ai'，一律写 face-only →
+     * 无人物/AI 人物试演必被 face-only 的 C2 人物帧门禁拦死）。 */
+    const pilotNativeAudioUrl = voice !== 'none'
+      ? (voice === 'asset' && voiceAsset?.ref.startsWith('charvoice:') && typeof voiceAsset.audioUrl === 'string' && voiceAsset.audioUrl !== ''
+        ? voiceAsset.audioUrl
+        : (figure === 'asset' && characterRefMode === 'motion' ? (characterAsset?.audioUrl ?? '') : ''))
+      : ''
+    const pilotNativeAudio = pilotNativeAudioUrl !== ''
+    const ca = figure === 'asset' && characterRefMode === 'motion' && characterAsset !== null && characterAsset.videoUrl !== '' ? characterAsset : null
+    const pilotRefMode: 'none' | 'ai' | 'face-only' | 'motion' = figure === 'none' ? 'none' : figure === 'ai' ? 'ai' : (ca !== null ? 'motion' : 'face-only')
+    const refLines = pilotRefMode === 'none'
+      ? ['本次**无人物**：调 video_generate 时不传 character_ref_mode、传 has_person: false、不传任何人物 image_urls / video_urls；画面只做产品与场景展示。']
+      : pilotRefMode === 'ai'
+        ? ['本次**AI 生成人物**：调 video_generate 时不传 character_ref_mode、传 has_person: true、不传人物参考图 / video_urls。']
+        : ca !== null
+          ? [
+            `人物参考模式：motion（连动作一起参考，沿用人物原声）。调 video_generate 必须传 character_ref_mode="motion"、video_urls=["${ca.videoUrl}"]`
+              + `${ca.audioUrl !== '' ? `、audio_urls=["${ca.audioUrl}"]` : ''}、attach_pref_assets: true、attach_pref_voice: true。`,
+          ]
+          : [
+            /* ⭐O534：与分镜同口径——三视图优先、换装三视图次之、抽帧兜底（抽帧带旧房间）。 */
+            faceRefForPilot(characterAsset?.turnaroundUrl || outfitTaUrl || characterAsset?.frameUrls[0]),
+            pilotNativeAudio
+              ? `人物参考模式：face-only（只锁脸 + 人物原声原生开口）。调 video_generate 传 character_ref_mode="face-only"、audio_urls=["${pilotNativeAudioUrl}"]、attach_pref_assets: false、attach_pref_voice: true，⛔ 禁止调 voice_studio。`
+              : '人物参考模式：face-only（只锁脸，声音走后期配音）。调 video_generate 传 character_ref_mode="face-only"、attach_pref_assets: false、attach_pref_voice: false。',
+          ]
+    const pilotAssembleVoice = pilotNativeAudio
+      ? 'voice="segment"'
+      : voice === 'none'
+        ? 'voice="none"'
+        : 'voice="file", audio_path="<voice_studio合成的5秒配音>", audio_speed=' + speed.toFixed(2)
     const task = [
       '【模板创作任务】口播视频 · 5秒试演',
       '（执行前先读章程 skill：`heightlab-agent-koubo`）',
       `mode: '${mode}' —— ⛔ 只生成第 1 段 5 秒试演（duration=5, segment_index=1, pilot=true），⛔ 禁止量产其余段落。`,
       '0. 先调 `workflow_stage(template=口播视频, stage=生成, status=start, confirmed=true)` 解锁生成。',
-      `1. 调 \`heightlab_koubo_prompt(action="compile", segment_index=1, duration=5, ratio="${ratio}", reference_mode="${ca !== null ? 'motion' : 'face-only'}", has_reference_audio="${ca !== null || pilotNativeAudio}", ...\` 编译第 1 段前 5 秒台词（20–24 字）。`,
+      `1. 调 \`heightlab_koubo_prompt(action="compile", segment_index=1, duration=5, ratio="${ratio}", reference_mode="${pilotRefMode}", has_reference_audio=${pilotNativeAudio ? 'true' : 'false'}, speed=${speed.toFixed(2)}, presentation_style="${resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }).id}", ...\` 编译第 1 段前 5 秒台词（20–24 字）。`,
       seg1 !== undefined ? `2. 首帧用已确认静帧 \`${seg1.image}\`（传 image_paths）。` : '',
       ...refLines,
-      '3. 调 `heightlab_video_generate` 时必须传 `pilot: true`、`duration: 5`、`segment_index: 1`（工具会硬校验 1段×5秒）。',
+      '3. 调 `heightlab_video_generate` 时必须传 `pilot: true`、`duration: 5`、`segment_index: 1`、`has_person: ' + (pilotRefMode === 'none' ? 'false' : 'true') + '`（工具会硬校验 1段×5秒）。',
       ...(userRegenerate ? ['3.1 ⭐本次是用户明确点「重出试演」要求重做：调 `heightlab_video_generate` 时传 `user_requested_regenerate: true`（每项最多重做 1 次）。'] : ['3.2 ⭐一次成片：试演只提交 1 次，不理想也直接交付，⛔ 不自动重跑（用户铁律 O508）。']),
       activeMotionStyle !== undefined
         ? '4. ⭐**试演必须带完整动效包装**（用户要在试演里直接看到逐词字幕、关键词卡与配乐效果，⛔ 不许只回传裸画面）：\n'
-          + `   a. 先调 \`heightlab_video_assemble(segments=["<刚生成的5秒裸片>"], ${ca !== null || pilotNativeAudio ? 'voice="segment"' : 'voice="file", audio_path="<voice_studio合成的5秒配音>", audio_speed=' + speed.toFixed(2)}`
+          + `   a. 先调 \`heightlab_video_assemble(segments=["<刚生成的5秒裸片>"], ${pilotAssembleVoice}`
           + `${bgmTrack === 'upload' && bgmUploadPath !== '' ? `, bgm_path="${bgmUploadPath}"` : bgmTrack !== 'none' ? `, bgm_track="${bgmTrack}"` : ''}`
           + ', output_dir=原目录/pilot_clean, output_name="pilot_clean")` 合成**无字幕干净母版**（BGM 已在母版里，VisualScript 的 bgmTrack 必须填 none，⛔ 禁止叠两次 BGM）。\n'
           + `   b. 再调 \`heightlab_motion_package(action="render", master_path="<干净母版绝对路径>", quality="preview", output_dir=原目录/pilot_packaged${brollEnabled && brollAssets.length > 0 ? `, broll_assets=${JSON.stringify(brollAssets.map(b => ({ source: b.image, label: b.label, keywords: [b.label] })))}` : ''}, script=${JSON.stringify(buildKouboMotionScript({
@@ -2128,7 +2171,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   /** ⭐O352 单一放行判定：凡生图必过闸，未确认/未选齐 → 「下一步」禁用。 */
   const canAdvanceFromImages = (target: Screen): boolean => {
     if (target === 'scene') {
-      if (bgMode === 'preset') return true
+      /* ⭐O534：预置场景也必须先「生成 3 张基准图并选中 1 张」才能下一步——
+       * 与 dispatchStoryboard 的 hasSceneBase 门禁同口径（旧实现此处恒 true，
+       * 用户跳到分镜屏点生成才被报「还没有生成场景图」，白跳一步）。
+       * ⚠️ 场景屏不适用（不要人物）时直接放行——否则 ready 屏的放行按钮会被误禁。 */
+      if (!isApplicable('scene')) return true
+      if (bgMode === 'preset') return sceneImagePath !== ''
       if (bgMode === 'upload') return bgUploadedPath !== ''
       if (bgMode === 'custom') return bgCustom.trim().length >= 4 && sceneImagePath !== '' && sceneCandidates.length >= 3
       if (bgMode === 'reference') return bgRefPath !== '' && sceneImagePath !== '' && sceneCandidates.length >= 3
@@ -2458,6 +2506,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (snap.duration === CUSTOM_DURATION_ID || DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
         if (typeof snap.customSeconds === 'string') setCustomSeconds(snap.customSeconds)
         if (RATIOS.some(x => x.id === snap.ratio)) setRatio(snap.ratio as AspectRatioId)
+        if (snap.resolution === '768P' || snap.resolution === '2K') setResolution(snap.resolution)
         /* ⭐O321：新增字段的恢复。全部可选 —— 旧快照缺这些字段时保持默认值。 */
         if (WRITE_STYLES.some(x => x.id === snap.writeStyle)) setWriteStyle(snap.writeStyle as WriteStyleId)
         if (typeof snap.persona === 'string') setPersona(snap.persona)
@@ -2576,7 +2625,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     hlKouboWizard: {
       v: SNAP_VERSION, screen, topic, figure, voice, characterAsset, voiceAsset, duration, copyDraft, deliverable, failureNote, visited,
       /* ⭐O323：自定义秒数（duration==='custom' 时才有意义） */
-      customSeconds, ratio, characterRefMode, characterAction, presentationStyle,
+      customSeconds, ratio, resolution, characterRefMode, characterAction, presentationStyle,
       /* ⭐O321 新增（第 ②/④/⑤/③ 步） */
       writeStyle, persona, sourceTitle, copyMode, mood, tone, speed, bgMode, bgPreset, bgCustom, clothing,
       bgmTrack, bgmUploadPath, bgmUploadName,
@@ -2851,7 +2900,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         + '⛔ 不要每句字数一样（那是念稿不是说话）。',
       '3. 产出 **3 个版本**：① 短版（按单段时长）② 完整版（按总时长）③ 更像素人的口语版。'
         + '三个版本都要标出字数。',
-      '4. 每句控制在 **15 字以内**——长句口型对不准（这是实测边界，不是风格偏好）。',
+      '4. 每镜台词控制在 **40 字以内**（编译器硬上限；超 40 字或一镜含多句都会被拒）——单句尽量短、自然换气。',
       '5. ⭐**必须调 `workflow_stage` 把口播稿回传**（这是右侧读取的唯一通道）：'
         + '`workflow_stage(action=update, template=口播视频, stage=文案, status=done, '
         + 'copy_draft="<完整版口播稿，逐行>", copy_versions=[{label:"短版",text:"..."},{label:"完整版",text:"..."},{label:"素人口语版",text:"..."}], detail="<三个版本各多少字>")`'
@@ -2901,10 +2950,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
      *   **不走 voice_studio 单独合成**（那会让口型与声音两条链分开、极易错位）。
      *   这也是 voice 屏在那种情况下整屏不出现的原因。 */
     /* ⭐O530：画面参考模式与声音传输解耦——选了人物原声（charvoice:hlchar-*）时，face-only 也走 H3 原生 audio_urls，不调未接通的 TTS。 */
-    const nativeAudioUrl = voice !== 'none'
+    const nativeAudioUrl = voice !== 'none' && figure !== 'none'
       ? (voice === 'asset' && voiceAsset?.ref.startsWith('charvoice:') && typeof voiceAsset.audioUrl === 'string' && voiceAsset.audioUrl !== ''
         ? voiceAsset.audioUrl
-        : (figure === 'asset' && characterRefMode === 'motion' ? (characterAsset?.audioUrl ?? '') : ''))
+        : (voice === 'asset' && figure === 'asset' && characterRefMode === 'motion' ? (characterAsset?.audioUrl ?? '') : ''))
       : ''
     const charOwnsVoice = nativeAudioUrl !== ''
     const lipSyncRule = figure === 'none'
@@ -2932,7 +2981,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     const confirmedScenePath = sceneImagePath || (bgMode === 'upload' ? bgUploadedPath : '')
     const bgBlock = figure === 'none'
       ? ''
-      : confirmedScenePath !== '' && bgMode !== 'preset'
+      : confirmedScenePath !== ''
         ? `场景背景：**用户已确认的场景图**（本地路径 \`${confirmedScenePath}\`）\n`
           + '　⛔ 必须把这张图作为场景参考传入 `heightlab_video_generate` 的 **`image_paths`**；'
           + '⛔ 人物要真实站在该场景里：光影方向、景深、遮挡关系与这张图一致，不是把人物贴在背景上。'
@@ -2985,9 +3034,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         ? `2.1 ⭐**语气硬约束（用户已选「${toneObj.name}」）**：${toneObj.desc}——每段编译器的 micro_expression 与动作设计必须体现这个语气，后期配音/现场表演都要带这个情绪，⛔ 不许一律平铺直叙。`
         : '',
       charOwnsVoice
-        ? '3. **声音已由人物资产自带**：⛔ 不要调 `voice_studio`；把人物资产的 '
-          + '`video_urls`（动作+口型参考）与 `audio_urls`（音色锁定）传给 `heightlab_video_generate`，'
-          + '并传 `character_ref_mode="motion"`；'
+        ? '3. **声音已由人物资产自带**：⛔ 不要调 `voice_studio`；'
+          + (figure === 'asset' && characterRefMode === 'motion'
+            ? '把人物资产的 `video_urls`（动作+口型参考）与 `audio_urls`（音色锁定）传给 `heightlab_video_generate`，并传 `character_ref_mode="motion"`；'
+            : '按第 4 条走只锁人脸路线：传 `audio_urls=["' + nativeAudioUrl + '"]`、`attach_pref_assets: false`、`attach_pref_voice: true`、`character_ref_mode="face-only"`；')
           + '合成成片时 `heightlab_video_assemble` 必须传 **`voice=segment`**（保留每段自身音轨）。'
         : voice !== 'none'
           ? '3. 声音必须用 `voice_studio` 合成，**全程同一个 voice**（⛔ 一段一个声会被立刻听出来）。'
@@ -3044,14 +3094,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
               + '`image_urls` / `video_urls` / `audio_urls`（⛔ 不要放进 `*_paths`，那是本地路径参数）。'
             : '')
         : '4. 本次无人物，画面只做产品与场景。',
-      '4.9 ⭐**分段硬约束**：按 5/10/15 秒切段（合法字数窗口：5s=20–24字、10s=40–49字、15s=60–73字）；非整档总时长（如 20s/45s）必须拆成 15s+5s、15s×3 等组合，⛔ 单段不许超 73 字。',
+      '4.9 ⭐**分段硬约束**：按 5/10/15 秒切段（合法字数窗口：5s=20–24字、10s=41–49字、15s=61–73字；10s 段 1~2 镜、15s 段 2~3 镜、5s 段单镜）；非整档总时长（如 20s/45s）必须拆成 15s+5s、15s×3 等组合，⛔ 单段不许超 73 字。',
       '5. **少切镜**：口播忌讳频繁换机位——切镜就破口型的连续性。'
         + '尽量用**一个机位说完**；确实需要分段时，段与段之间保持同一机位与光线。'
         + '\n   　⭐⭐**每段生成前必须先调 `heightlab_koubo_prompt(action="compile")` 编译提示词**（O347）：'
-        + '传入 segment_index、duration(5/10/15)、ratio="' + ratio + '"、reference_mode、has_reference_audio=" + String(nativeAudioUrl !== "") + "、style_prompt、shots(每镜一句台词+动作)、'
+        + '传入 segment_index、duration(5/10/15)、ratio="' + ratio + '"、reference_mode、has_reference_audio=' + (nativeAudioUrl !== '' ? 'true' : 'false') + '、speed=' + speed.toFixed(2) + '、style_prompt、shots(每镜一句台词+动作；10/15 秒段按需 1~3 镜)、'
         + 'micro_expression、end_state（末状态）、presentation_style="' + resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }).id + '"；**第 2 段起必须把上一段返回的 end_state 原样传给 prev_end_state**。'
         + '\n   　⭐**讲述方式（O529）**：' + resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }).defaultAction + '；镜头与视线按该讲述方式执行，⛔ 不要一律套固定胸像。'
-        + '⛔ 校验不过（字数密度不在 4.0–4.9 / 单镜超 40 字 / 缺上段末状态 / 参考模式写外观 / 时长浪费>1秒）→ '
+        + '⛔ 校验不过（字数密度不在 4.0–4.9×语速 / 单镜超 40 字 / 缺上段末状态 / 参考模式写外观 / 时长浪费>1秒）→ '
         + '按提示改稿或拆段后重调，⛔ 禁止绕过编译器自己写散文 prompt。'
         + '分段与分镜张数先调 `heightlab_koubo_prompt(action="plan", total_seconds=..., lock_last_frame=...)` 计算（张数=段数，禁每 5 秒硬抽）。',
       storyboardImages.length > 0
@@ -3082,19 +3132,19 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         : '7. 全部段落完成后调 `heightlab_video_assemble` 一次性拼接→混音→自检（不要手工拼 ffmpeg）。'
           + '把各段编译器返回的 end_state 依次传 **`segment_states=[...]`**（O348 段间状态链，写入报告供核对）。',
       /* ⭐⭐⭐O430（1214 用户实测后修正）：把 O427 的「强制 TTS 先行」撤回成「原生出声」。
-       *
-       * 为什么必须撤：
-       *   · 云端 TTS 只认 hlvoice-*（audio.ts 的 VOICE_REF_PATTERN），
-       *     而口播常选形象定制原声 charvoice:hlchar-* → 合成必然失败；
-       *   · 契约 voiceMode 目前没有任何地方会设成 'tts-first'（门禁是关的），
-       *     但这段任务文本仍在命令模型先合成 → 照做失败后必须 blocked → 量产卡住。
-       * ⇒ 恢复「台词写进 prompt、由视频模型原生出声」（用户实测口型不错）。
-       * ⛔ TTS 能力（voice_studio synthesize_segments）保留在工具里，等 O429 克隆音色做成后再启用。 */
-      '⭐⭐**声音：由视频模型原生出声（当前唯一可用路线）**：',
-      '  · 台词逐字写进每段 prompt（编译器已包成 <d>[Chinese]…</d>），人物音色由参考资产锁定；',
-      '  · 合成母版用 voice="segment"（保留每段自身音轨），⛔ 不要用 original（那是原片别人的声音）；',
-      '  · ⛔ 现在**不要**调 voice_studio 合成配音：形象定制原声（charvoice）TTS 念不出来，必失败；',
-      '  · ⛔ 出声后必须逐段听写核对（heightlab_video_srt_extract），漏字/多字当场报给用户。',
+       * ⭐O534（1218 口播审计）：O430 口径只适用于**人物原声路线**（charOwnsVoice）；
+       * 旧实现无论用户选的是 AI 音色/克隆音色（应走 voice_studio）都输出「原生出声、不要调 voice_studio」，
+       * 与上面第 3 条「声音必须用 voice_studio 合成」直接互搏 → 模型两头打架。现在按 charOwnsVoice 分支。 */
+      charOwnsVoice
+        ? '⭐⭐**声音：由视频模型原生出声（人物原声路线）**：'
+          + '\n  · 台词逐字写进每段 prompt（编译器已包成 <d>[Chinese]…</d>），人物音色由参考资产锁定；'
+          + '\n  · 合成母版用 voice="segment"（保留每段自身音轨），⛔ 不要用 original（那是原片别人的声音）；'
+          + '\n  · ⛔ 现在**不要**调 voice_studio 合成配音：形象定制原声（charvoice）TTS 念不出来，必失败；'
+          + '\n  · ⛔ 出声后必须逐段听写核对（heightlab_video_srt_extract），漏字/多字当场报给用户。'
+        : '⭐⭐**声音：走 voice_studio 后期配音（AI 音色 / 克隆音色路线）**：'
+          + '\n  · 先按第 3 条用 voice_studio 合成整条配音（全程同一 voice，扣费按字符），合成后 audio_path 交给 assemble voice="file"；'
+          + '\n  · 每段画面 prompt 只要求人物「嘴部随台词自然开合」，⛔ 不要让视频模型自己出声（会与配音不一致）；'
+          + '\n  · 合成后用 heightlab_video_srt_extract 核对文案逐字一致。',
       '',
       '⭐⭐**首尾帧接力（多段必做）**：',
       '  · 段 1 生成完 → 调 heightlab_video_last_frame(video_path=段1成片) 抽出末帧；',
@@ -3144,6 +3194,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
        * ⇒ 模型很可能合成完了不知道往哪塞，或干脆忘记传 voice=file，
        *   结果成片沿用画面静音/原声 → 用户以为「配音没生效」。
        * 判据参照：`audio_path` 在任务文本里原本出现 **0 次**。 */
+      voice === 'none' && figure !== 'none'
+        ? '9. ⭐本次不要配音：`heightlab_video_assemble` 传 **`voice="none"`**（成片仅保留背景音乐/现场声，⛔ 不要用 original 沿用模型自造音轨）。'
+        : '',
       voice !== 'none' && !charOwnsVoice
         ? '9. ⭐**合成音频必须显式交给 assemble**：`voice_studio(action="synthesize")` 返回的音频路径，'
           + '要原样传给 `heightlab_video_assemble(audio_path="<那个绝对路径>", voice="file", '
@@ -3411,25 +3464,34 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   }
   const renderVoiceFields = (): JSX.Element => {
     const showVoiceSource = !(figure === 'asset' && characterAsset !== null && characterAsset.audioUrl !== '')
+    /* ⭐O534：默认勾选人物原声，但允许用户改选其他音色（「当然我也可以不用我的人物音色」）。
+     * showVoiceSource 变量名与默认判定保持不变（基线/历史探针锚定），点了换声音才展开选择区。 */
+    const voicePickable = showVoiceSource || voiceOverrideOpen
     return (
       <>
         <div className={css.wizFieldLabel}>用什么声音？</div>
         {!showVoiceSource ? (
-          <div className={css.wizSub} style={{ color: '#15803d' }}>✅ 默认使用「{characterAsset?.name}」自带原声（H3 原生开口，无需额外配音）。语速仍然可调：通过写稿字数与断句节奏落实，不是对已合成音轨做物理变速。</div>
-        ) : (
+          <>
+            <div className={css.wizSub} style={{ color: '#15803d' }}>✅ 默认使用「{characterAsset?.name}」自带原声（H3 原生开口，无需额外配音）。语速仍然可调：通过写稿字数与断句节奏落实，不是对已合成音轨做物理变速。</div>
+            <button type="button" className={css.wizDemoLink} onClick={() => setVoiceOverrideOpen(v => !v)}>
+              {voiceOverrideOpen ? '收起换声音选项' : '不用人物原声，换一个声音 →'}
+            </button>
+          </>
+        ) : null}
+        {voicePickable ? (
           <div className={css.wizChoices}>
             {VOICES.filter(v => v.id !== 'none' || figure === 'none').map(v => (
-              <button key={v.id} type="button" className={`${css.wizChoice} ${voice === v.id ? css.wizChoiceOn : ''}`} onClick={() => setVoice(v.id)}>
+              <button key={v.id} type="button" className={`${css.wizChoice} ${voice === v.id ? css.wizChoiceOn : ''}`} onClick={() => { setVoice(v.id); if (v.id !== 'asset') setVoiceAsset(null) }}>
                 <div className={css.wizChoiceTitle}>{v.name}</div>
                 <div className={css.wizChoiceDesc}>{v.desc}</div>
               </button>
             ))}
           </div>
-        )}
-        {voice === 'asset' && showVoiceSource ? (
+        ) : null}
+        {voice === 'asset' && voicePickable ? (
           !voiceLoaded ? <div className={css.wizSub}>正在读取音色资产…</div> : (
             <div className={css.wizChoices}>
-              {voiceList.map((v) => {
+              {voiceList.filter(v => figure !== 'none' || !v.ref.startsWith('charvoice:')).map((v) => {
                 const on = voiceAsset?.ref === v.ref
                 return (
                   <button key={v.ref} type="button" className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`} onClick={() => setVoiceAsset(on ? null : v)}>
