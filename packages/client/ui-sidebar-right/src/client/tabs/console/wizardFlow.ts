@@ -129,6 +129,10 @@ export function deriveWizardContract(input: {
   copyChoice?: CopyChoice
   copyEdited?: boolean
   characterHasVoice?: boolean
+  /** ⭐O533：显式 false = 勾了换人物但没有任何人物参考 → 按保持原片人物处理（与 mcp 同源）。 */
+  hasCharacterRef?: boolean
+  /** ⭐O533：显式 false = 勾了换场景但没传场景参考图 → 按保持原片场景处理（与 mcp 同源）。 */
+  hasSceneRef?: boolean
 }): WizardContractView {
   const source = input.source ?? DEFAULT_SOURCE_FACTS
   const c = input.changes
@@ -138,8 +142,10 @@ export function deriveWizardContract(input: {
 
   /* ⭐O501：人物/服装 4 模式（缺省 face_only，旧行为不变） */
   const characterMode: CharacterMode | 'none' = c.character ? (c.characterMode ?? DEFAULT_CHARACTER_MODE) : 'none'
-  const faceReplace = characterMode === 'face_only' || characterMode === 'face_wardrobe' || characterMode === 'full_person'
-  const wardrobeReplace = characterMode === 'wardrobe_only' || characterMode === 'face_wardrobe' || characterMode === 'full_person'
+  const characterRefMissing = input.hasCharacterRef === false && characterMode !== 'none' && characterMode !== 'wardrobe_only'
+  const faceReplace = (characterMode === 'face_only' || characterMode === 'face_wardrobe' || characterMode === 'full_person') && !characterRefMissing
+  const wardrobeReplace = (characterMode === 'wardrobe_only' || characterMode === 'face_wardrobe' || characterMode === 'full_person') && !characterRefMissing
+  const sceneRefMissing = input.hasSceneRef === false && c.scene === true
 
   let copy: WizardContractView['copy']
   if (!hasSpeech) copy = 'none'
@@ -163,10 +169,10 @@ export function deriveWizardContract(input: {
     hasSpeech, copy, voice, copyPreview: hasSpeech, copyChoice: hasSpeech, copyVoice: hasSpeech,
     product: c.product ? 'replace' : 'keep',
     character: faceReplace ? 'replace' : 'keep',
-    scene: c.scene ? 'replace' : 'keep',
+    scene: c.scene && !sceneRefMissing ? 'replace' : 'keep',
     wardrobe: wardrobeReplace ? 'replace' : 'keep',
     characterMode,
-    faceSwapOnly: characterMode === 'face_only' && !c.product && !c.scene,
+    faceSwapOnly: characterMode === 'face_only' && !c.product && !(c.scene && !sceneRefMissing),
     wardrobeReplace,
     fullPersonReplace: characterMode === 'full_person',
   }
@@ -189,6 +195,7 @@ export function resolveVoiceChoice(input: {
   copyChoice?: CopyChoice
   copyEdited?: boolean
   characterHasVoice?: boolean
+  hasCharacterRef?: boolean
 }): VoiceChoice {
   const v = deriveWizardContract(input)
   if (!v.hasSpeech) return 'keep'
