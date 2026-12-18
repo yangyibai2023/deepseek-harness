@@ -1650,6 +1650,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       changes.character && characterNeedsWardrobe
         ? `    · 本次${characterMode === 'full_person' ? '换整个人（服装补充，选填）' : '换服装'} → 传 \`wardrobe_swap\`：只描述服装本身（款式/颜色/材质/版型/配饰）；⛔ 里面不要写脸/发型/动作/镜头/台词`
         : '    · 本次不换服装 → ⛔ 不要传 `wardrobe_swap`',
+      '  · ⭐O540：编译器默认输出 H3 官方 **Ref2VA 六段**（subject_definitions/summary/retention_analysis/detailed_description/overall_soundscape/non_diegetic_music）；',
+      '    不换产品时自动锁定原片产品（<Subject 2> fully_preserved + 原片产品参考帧）；跨段字幕按区间重叠裁剪，两段续接不静音。',
+      '    你照常只传 product_swap/character_swap/wardrobe_swap，不要自己写 prompt 或任何 Ref2VA 标签。',
       '  · 为什么：景别/机位/运镜/节奏/字幕样式/动效位置由**代码从 scene_manifest 逐字搬运**，',
       '    你手写一整段 prompt 会把机位和运镜一起改写 → 1:1 复刻被破坏（1214 实测：模型自认「第 3、5 段和原片不是一一对应的」）；',
       '  · ⛔ product_swap / character_swap / wardrobe_swap 里**不许写**：动作、机位、运镜、字幕、台词；',
