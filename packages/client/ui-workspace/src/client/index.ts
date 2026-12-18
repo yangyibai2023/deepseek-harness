@@ -236,40 +236,10 @@ export function apply(ctx: Context): void {
     return () => { window.removeEventListener('hl:start-replication', onStart) }
   }, 'ui-workspace: replication entry')
 
-  // ⭐⭐⭐O539（1218 用户实测「首页点模板保留了上一次状态」）：首页模板卡 =
-  // 全新会话 + 全新向导。旧链路不建会话、只打 mode/pending 并开右栏 → 右栏挂在
-  // 当前选中的会话上 → 向导按该会话旧快照/工作流状态恢复旧进度。
-  // 入口派发可取消事件 hl:start-template-fresh；本监听负责「新建会话 + 写意图凭据
-  // + 开右栏」，派发方见 defaultPrevented 即不再发旧事件。
-  ctx.effect(() => {
-    if (typeof window === 'undefined') return () => {}
-    const onFresh = (event: Event): void => {
-      const e = event as CustomEvent<{ agent?: unknown; workspaceId?: unknown }>
-      const agent = typeof e.detail?.agent === 'string' ? e.detail.agent : ''
-      if (agent === '') return
-      e.preventDefault()
-      const detailWorkspaceId = typeof e.detail?.workspaceId === 'string' ? e.detail.workspaceId : undefined
-      const target = resolveStudioWorkspace(detailWorkspaceId, 'template-fresh')
-      if (target === undefined) return
-      void uiWorkspace.newSession(target, (sessionId) => {
-        try {
-          sessionStorage.setItem('hl-pending-agent', agent)
-          sessionStorage.setItem('hl-fresh-entry', '1')
-          localStorage.setItem('hl-console-mode', 'agent')
-          localStorage.setItem('hl-console-mode-at', String(Date.now()))
-        } catch { /* 非致命 */ }
-        window.dispatchEvent(new CustomEvent('hl:mode-change', { detail: { mode: 'agent' } }))
-        window.dispatchEvent(new CustomEvent('hl:open-agent-console', { detail: { agent } }))
-        window.dispatchEvent(new CustomEvent('hl:open-console'))
-        window.dispatchEvent(new CustomEvent('hl:replication-session-open', { detail: { sessionId } }))
-        window.setTimeout(() => { ensureSpareBlank() }, 2_500)
-      }).catch((reason: unknown) => {
-        console.warn('fresh template session failed:', reason)
-      })
-    }
-    window.addEventListener('hl:start-template-fresh', onFresh)
-    return () => { window.removeEventListener('hl:start-template-fresh', onFresh) }
-  }, 'ui-workspace: fresh template entry')
+  /* ⭐O547（1218 用户实测：O539 的「首页点模板=新建会话」导致点模板重新弹右栏、反应极慢）：
+   * 恢复 O172 的同会话无缝切换——首页模板卡不再触发新建会话；入口只写 pending/fresh-entry
+   * 并派发 mode-change/open-agent-console/open-console，向导在同一会话内以 freshEntry 全新挂载。
+   * ⛔ 不创建新会话（newSession 链路已移除）；点左侧对话仍按会话快照恢复。 */
 
   // HeightLab O73（2026-11-17）：聊天会话管理执行器——hl:ops-session-op
   // （MCP heightlab_sessions 经桥 app-command 下发）。五个操作全部走

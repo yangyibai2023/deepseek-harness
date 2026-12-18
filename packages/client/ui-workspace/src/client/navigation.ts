@@ -50,7 +50,6 @@ export interface UiWorkspace {
    */
   openWorkspace(workspaceId: WorkspaceId, beforeOpen?: (sessionId: SessionId) => void): Promise<void>
   /** ⭐O539：新建一个全新会话（不复用空白会话）并在导航前回调——首页点模板卡专用。 */
-  newSession(workspaceId: WorkspaceId, beforeOpen?: (sessionId: SessionId) => void): Promise<void>
   /**
    * Fork a Session without changing the current selection.
    * @param sessionId - source Session.
@@ -272,10 +271,6 @@ class UiWorkspaceService extends Service implements UiWorkspace {
 
   openWorkspace(workspaceId: WorkspaceId, beforeOpen?: (sessionId: SessionId) => void): Promise<void> {
     return this.openWorkspaceSession(workspaceId, beforeOpen, true)
-  }
-
-  newSession(workspaceId: WorkspaceId, beforeOpen?: (sessionId: SessionId) => void): Promise<void> {
-    return this.openWorkspaceSession(workspaceId, beforeOpen, false)
   }
 
   private async openWorkspaceSession(

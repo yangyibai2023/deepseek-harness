@@ -325,6 +325,11 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
    * 入口在 sessionStorage 写 hl-fresh-entry='1'；这里消费后置 true → 传给向导
    * 跳过旧快照恢复；到别的会话后自动复位（点对话仍恢复其自己的进度）。 */
   const [freshEntry, setFreshEntry] = useState(false)
+  /* ⭐O547（1218 用户实测：O539 改成新建会话后点模板重新弹右栏、反应极慢；恢复同会话无缝切换）：
+   * 同一会话里连续点同一个/不同模板卡时，sessionId 不变，只靠 freshEntry 布尔无法触发向导重挂 →
+   * 用递增 nonce 进 wizard key：每次点卡都让向导以**全新状态**重新挂载（跳过旧快照恢复），
+   * 但不新建会话、不重新弹右栏 → 无缝切换。 */
+  const [freshNonce, setFreshNonce] = useState(0)
   const freshPendingRef = useRef(false)
   const consumeFreshEntry = (): void => {
     try {
@@ -332,6 +337,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         sessionStorage.removeItem('hl-fresh-entry')
         freshPendingRef.current = true
         setFreshEntry(true)
+        setFreshNonce(n => n + 1)
+        setProgress(null)
       }
     } catch { /* 非致命 */ }
   }
@@ -1942,7 +1949,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     }
     return (
       <PickedWizard
-        key={`${agentId}-${sessionId}-${freshEntry ? 'f' : 'r'}`}
+        key={`${agentId}-${sessionId}-${freshEntry ? 'f' : 'r'}-${String(freshNonce)}`}
         sessionId={sessionId}
         onExit={() => enterWizard(false)}
         onClose={closeConsole}
