@@ -22,6 +22,7 @@ import {
 import { markTemplateSessionAndPersist } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { schemaForTemplate, type TemplateField, type TemplateSchema } from './templateSchemas.ts'
 import { WizardShell } from './wizardKit.tsx'
+import { WizSelect } from './WizSelect.tsx'
 import { VIDEO_REPLICATION_SCHEMA } from './schema.ts'
 import { ReplicationWizard } from './ReplicationWizard.tsx'
 /* ⭐⭐O175ay：**模板 Agent 向导注册表**。
@@ -1512,10 +1513,11 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
     <label key={f.id} className={f.id === 'product' || f.id === 'notes' ? `${css.field} ${css.fieldWide}` : css.field}>
       <span>{f.label}</span>
       {f.kind === 'select' ? (
-        <select value={fields[f.id] ?? ''}
-          onChange={e => setFields(prev => ({ ...prev, [f.id]: e.target.value }))}>
-          {(f.options ?? []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+        <WizSelect
+          value={fields[f.id] ?? ''}
+          options={(f.options ?? []).map(o => ({ value: o.value, label: o.label }))}
+          onChange={next => setFields(prev => ({ ...prev, [f.id]: next }))}
+        />
       ) : (
         <input type="text" value={fields[f.id] ?? ''} placeholder={f.placeholder}
           onChange={e => setFields(prev => ({ ...prev, [f.id]: e.target.value }))} />
@@ -1717,10 +1719,11 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       if (f.type === 'images' || f.type === 'video') return renderTplUpload(f)
       if (f.type === 'select') {
         return (
-          <select className={css.wizLinkInput} value={value}
-            onChange={e => setTemplateValues(v => ({ ...v, [f.id]: e.target.value }))}>
-            {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
-          </select>
+          <WizSelect
+            value={value}
+            options={f.options ?? []}
+            onChange={next => setTemplateValues(v => ({ ...v, [f.id]: next }))}
+          />
         )
       }
       if (f.type === 'textarea') {

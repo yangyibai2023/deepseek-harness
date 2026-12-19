@@ -35,6 +35,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
+import { WizSelect } from './WizSelect.tsx'
 import {
   WizardShell, useWizardSnapshot,
   safeNote, userFacingFailureMessage, isDeliverableReady,
@@ -882,16 +883,14 @@ export function DaohuoWizard(props: TemplateWizardProps): ReactNode {
             还没有可用的人物资产。去「资产空间 → 形象与声音」上传一段 2~15 秒说话视频即可创建。
           </div>
         ) : (
-          <label className={css.field}>
+          <div className={css.field}>
             <span>选择人物资产</span>
-            <select
+            <WizSelect
               value={characterAsset?.ref ?? ''}
-              onChange={e => setCharacterAsset(characterList.find(c => c.ref === e.target.value) ?? null)}
-            >
-              <option value="">请选择人物</option>
-              {characterList.map(c => <option key={c.ref} value={c.ref}>{c.name}</option>)}
-            </select>
-          </label>
+              options={[{ value: '', label: '请选择人物' }, ...characterList.map(c => ({ value: c.ref, label: c.name }))]}
+              onChange={ref => setCharacterAsset(characterList.find(c => c.ref === ref) ?? null)}
+            />
+          </div>
         )
       ) : null}
       <div className={css.wizActions}>
