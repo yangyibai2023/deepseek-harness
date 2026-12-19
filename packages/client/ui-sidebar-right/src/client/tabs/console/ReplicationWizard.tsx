@@ -884,7 +884,18 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         /* ⭐O539：首页点模板卡 = 全新状态，不恢复该会话历史快照（仅点对话才恢复）。 */
         if (freshEntry === true) { setHydrated(true); return }
         const res = await fetch(`/hl/console-state?session=${encodeURIComponent(sessionId)}`)
-        const j = (await res.json()) as { draft?: Record<string, unknown> | null }
+        const j = (await res.json()) as {
+          draft?: Record<string, unknown> | null
+          workflow?: {
+            template?: unknown
+            stage?: unknown
+            status?: unknown
+            detail?: unknown
+            deliverable?: unknown
+            source_video?: unknown
+            copy_draft?: unknown
+          } | null
+        }
         const wiz = (j.draft ?? {}) as Record<string, unknown>
         const snap = wiz.hlWizard as WizardSnapshot | undefined
         if (!alive) return
@@ -897,7 +908,37 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           snap === undefined
           || snap.v !== WIZ_SNAPSHOT_VERSION
           || snap.stepDone !== true
-        ) { setHydrated(true); return }
+        ) {
+          /* ⭐O589（1220 用户实测「历史对话点进去右栏不弹/不还原进度」）：
+           * 没有 UI 快照（状态文件被冲掉/从没落过 draft）时，用会话日志推断出的
+           * workflow 还原到对应屏，而不是一律停在第一步「上传原片」。 */
+          const wf = j.workflow
+          if (wf !== null && wf !== undefined && wf.template === '视频复刻') {
+            const stage = typeof wf.stage === 'string' ? wf.stage : ''
+            const status = typeof wf.status === 'string' ? wf.status : ''
+            const dd = typeof wf.deliverable === 'string' ? wf.deliverable : ''
+            const sv = typeof wf.source_video === 'string' ? wf.source_video : ''
+            const cd = typeof wf.copy_draft === 'string' ? wf.copy_draft : ''
+            const detail = typeof wf.detail === 'string' ? wf.detail : ''
+            if (dd !== '') setDeliverable(dd)
+            if (sv !== '') setSourceVideo(sv)
+            if (cd !== '') setCopyDraft(cd)
+            const deliverDone = dd !== '' || stage === '交付' || stage === '完成'
+            let target: Screen = 'upload'
+            if (deliverDone) target = 'result'
+            else if (stage === '拆解') target = status === 'done' ? 'analyzeResult' : 'analyzing'
+            else if (stage === '方案确认') target = 'copyPreview'
+            else if (stage === '生成' || stage === '质检') target = status === 'done' ? 'result' : 'generating'
+            if (target !== 'analyzing' && target !== 'generating') snapshotRestoredRef.current = true
+            setScreen(target)
+            setProgressScreen(target)
+            if (detail !== '' && target === 'result' && !looksTechnical(detail)) setResultNote(detail)
+            setHydrated(true)
+            return
+          }
+          setHydrated(true)
+          return
+        }
         /* 命中快照：置位让「工作流探测」让路（它是模型状态机的视角，可能因中断
          * 停在过期的 start；快照才是"用户上次看到的那一步"的权威记录）。 */
         snapshotRestoredRef.current = true

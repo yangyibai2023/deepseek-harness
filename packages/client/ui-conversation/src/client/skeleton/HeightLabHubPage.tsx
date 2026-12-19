@@ -555,12 +555,13 @@ const LabIconAutomation = (): ReactNode => {
 /* 实验室条目两型：hub=嵌套打开另一 hub 页（剪辑台）/ panel=原生面板（自动化）。 */
 const LAB_SECTIONS: ReadonlyArray<{
   title: string
-  items: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; target: { kind: 'hub'; page: string } | { kind: 'panel'; panelId: string } | { kind: 'asset'; moduleId: 'voice-clone' | 'face-clone' | 'character-clone' } }>
+  items: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; target: { kind: 'hub'; page: string } | { kind: 'panel'; panelId: string } | { kind: 'film' } | { kind: 'asset'; moduleId: 'voice-clone' | 'face-clone' | 'character-clone' } }>
 }> = [
   {
     title: '生产工具',
     items: [
-      { key: 'film-studio', name: '智能剪辑台', desc: '时间轴剪辑、字幕与多轨合成——影片级的精细剪辑工作台', svg: <LabIconEdit />, target: { kind: 'hub', page: 'film-studio' } },
+      /* ⭐O588（1220 用户令）：剪辑台不占中间页，和声音克隆/形象定制一样在右侧边栏打开。 */
+      { key: 'film-studio', name: '智能剪辑台', desc: '时间轴剪辑、字幕与多轨合成——影片级的精细剪辑工作台', svg: <LabIconEdit />, target: { kind: 'film' } },
       { key: 'schedules', name: '自动化任务', desc: '定时任务自动执行——到点自动跑内容生产与发布', svg: <LabIconAutomation />, target: { kind: 'panel', panelId: 'schedules' } },
     ],
   },
@@ -1253,6 +1254,12 @@ export function HeightLabHubPage({ page, onClose }: { page: HubPage; onClose: ()
                          * selectPanel（面板页拿不到 layout 服务），先关本页。 */
                         window.dispatchEvent(new CustomEvent('hl:close-hub'))
                         window.dispatchEvent(new CustomEvent('hl:open-panel', { detail: { panelId: item.target.panelId } }))
+                        return
+                      }
+                      if (item.target.kind === 'film') {
+                        /* ⭐O588：与声音克隆/形象定制同形态——中间页不动，只在右侧边栏
+                         * 打开智能剪辑台（标签 + 可拖拽宽度 + 可弹出独立窗口）。 */
+                        window.dispatchEvent(new CustomEvent('hl:film-open-sidebar'))
                         return
                       }
                       /* hub 页（智能剪辑台）：hub 状态替换 lab→film-studio，

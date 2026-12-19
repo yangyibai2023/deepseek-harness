@@ -147,9 +147,22 @@ export function AppFrame({
     const onRightPanelOpen = (): void => {
       if (layoutInfo.sidebar !== 0) actions.toggleSidebar()
     }
+    /* O588（1220）：插件/页面可请求把一个合适的初始右栏宽度（如剪辑台要宽一些）。
+     * 之后用户仍可拖拽边线调整；这里只 clamp 到合法区间。 */
+    const onSetRightbarWidth = (event: Event): void => {
+      const raw = (event as CustomEvent<{ width?: unknown }>).detail?.width
+      const width = typeof raw === 'number' ? raw : Number(raw)
+      if (!Number.isFinite(width) || width <= 0) return
+      const max = Math.max(300, Math.round(layoutInfo.viewportWidth * 0.7))
+      actions.setRightbar(Math.min(max, Math.max(300, Math.round(width))))
+    }
     window.addEventListener('heightlab:right-panel-open', onRightPanelOpen)
-    return () => window.removeEventListener('heightlab:right-panel-open', onRightPanelOpen)
-  }, [actions, layoutInfo.sidebar])
+    window.addEventListener('hl:set-rightbar-width', onSetRightbarWidth)
+    return () => {
+      window.removeEventListener('heightlab:right-panel-open', onRightPanelOpen)
+      window.removeEventListener('hl:set-rightbar-width', onSetRightbarWidth)
+    }
+  }, [actions, layoutInfo.sidebar, layoutInfo.viewportWidth])
 
   // Track the frame's own box (not the window): rAF-throttled ResizeObserver.
   useLayoutEffect(() => {

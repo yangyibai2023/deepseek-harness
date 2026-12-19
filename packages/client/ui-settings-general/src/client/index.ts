@@ -32,6 +32,7 @@ import { HeightLabAccount } from './HeightLabAccount.tsx'
 import { PlanCreditsSection } from './PlanCreditsSection.tsx'
 import { HeightLabVoiceAvatar } from './HeightLabVoiceAvatar.tsx'
 import { GlobalUsageSection } from './GlobalUsageSection.tsx'
+import { UsageAnalysisSection } from './UsageAnalysisSection.tsx'
 import { GlobalMemorySection } from './GlobalMemorySection.tsx'
 import { HeightLabAbout } from './HeightLabAbout.tsx'
 import { HeightLabPermissions } from './HeightLabPermissions.tsx'
@@ -103,10 +104,12 @@ export function apply(ctx: ClientContext): void {
       setEnabled: enabled => ctx.configForms.developerTools.setEnabled(enabled),
     }),
   }, DeveloperToolsRow))
-  // HeightLab（2026-10-18）：个人/团队模式融合开关，默认关闭（严格隔离）。
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item', id: 'personal-team-fusion', order: 20,
-  }, FusionRow))
+  /* ⭐O591（1220 用户令）：团队模式已下线 → 「个人和团队模式融合」开关隐藏
+   * （组件保留可回滚；回滚 = 恢复本注释块）。 */
+  void FusionRow
+  // ctx.slots.inject('settings.general.item', () => ctx.slots.register({
+  //   name: 'settings.general.item', id: 'personal-team-fusion', order: 20,
+  // }, FusionRow))
   // Version information follows the core preferences.
   ctx.slots.inject('settings.general.item', () => ctx.slots.register({
     name: 'settings.general.item', id: 'current-version', order: 100, locale: NS,
@@ -325,12 +328,15 @@ export function apply(ctx: ClientContext): void {
   /* ⭐O579（1219 用户令「记忆现在没有什么用，直接去掉；用量改成用量分析」）：
    * 「记忆」入口摘除（GlobalMemorySection 组件保留，回滚=恢复本注释块）；
    * 「用量」改名「用量分析」。 */
+  /* ⭐O590/O591（1220 用户令）：用量分析改为自己的积分走势（按模型/按对话），
+   * 不再走已随团队模式下线的 ds-bot 用量页。GlobalUsageSection 保留可回滚。 */
+  void GlobalUsageSection
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'heightlab-usage',
     order: 30,
     label: () => '用量分析',
-  }, GlobalUsageSection))
+  }, UsageAnalysisSection))
 
   // ⭐O579（1219）：记忆入口已摘除（用户令「不要它了」）。回滚 = 恢复下面注册块。
   // ctx.slots.inject('settings.section', () => ctx.slots.register({

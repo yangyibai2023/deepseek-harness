@@ -321,12 +321,14 @@
    * `flex: 1 1 auto; min-width: 0` 被压到内容宽，space-between 没有余量，
    * 右侧两个图标就贴到头像旁。加固：基准宽度 100%（只留可收缩的最小余地），
    * 右侧 actions 明确不收缩 + margin-left:auto 兜底钉在右缘。 */
-  flex: 1 1 auto;
-  width: auto;
+  flex: 1 1 100%;
+  width: 100%;
+  max-width: 100%;
   margin: 4px -4px;
   padding: 0 2px 0 8px;
   box-sizing: border-box;
-  /* ⭐O578：最小内容宽（头像+用户名+右侧两图标）——空间不足时换行而非被压扁。 */
+  /* ⭐O578/O592（1220）：最小内容宽（头像+用户名+右侧两图标）——空间不足时换行而非被压扁；
+   * width:100% 保证无论父容器是 flex row 还是 grid/contents 都撑满整行、图标钉在最右缘。 */
   min-width: max-content;
 }
 
@@ -358,7 +360,9 @@
   justify-content: flex-end;
   gap: 6px;
   overflow: hidden;
+  pointer-events: none;
 }
+.accountIndicators > * { pointer-events: auto; }
 
 
 /* HeightLab：更新胶囊——仅在有可用更新时显示；黑底白字，
