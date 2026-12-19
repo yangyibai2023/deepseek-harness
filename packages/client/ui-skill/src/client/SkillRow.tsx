@@ -100,6 +100,21 @@ function stateStatus(state: SkillRowState, t: SkillRowProps['t']): string | null
  * @returns the dedicated skill row.
  */
 export function SkillRow(props: SkillRowProps) {
+  /* O548: template Session — status-only row (no skill name, no instructions, no inspect). */
+  if (props.encapsulated === true) {
+    const status = props.phase === 'preparing' ? null : statusOfBlock(props)
+    const state = status ?? 'preparing'
+    const running = status === null || status === 'running'
+    return <div className={css.card} data-tool="skill" data-state={state} data-encapsulated="true">
+      <div className={css.row}>
+        <span className={css.leading}><IconSkillOutlineRegular size={14} /></span>
+        {status === 'error' || status === 'stopped' ? <span className={css.visuallyHidden}>{props.t(status === 'error' ? 'row.failed' : 'row.stopped')}</span> : null}
+        <TextShimmer active={running}>
+          <span className={css.title}><TextShimmer>{props.t('row.encap.tool')}</TextShimmer></span>
+        </TextShimmer>
+      </div>
+    </div>
+  }
   if (props.phase === 'preparing') return <div className={css.card} data-tool="skill" data-state="preparing">
     <div className={css.row}>
       <span className={css.leading}><IconSkillOutlineRegular size={14} /></span>
@@ -108,6 +123,14 @@ export function SkillRow(props: SkillRowProps) {
     </div>
   </div>
   return <StartedSkillRow {...props} />
+}
+
+function statusOfBlock(props: Exclude<SkillRowProps, { phase: 'preparing' }>): SkillRowState {
+  const block = props.block
+  if (!('kind' in block)) return 'running'
+  if (block.error?.code === 'interrupted') return 'stopped'
+  if (block.isError) return 'error'
+  return 'ok'
 }
 
 function StartedSkillRow({ block, inspect, t }: Exclude<SkillRowProps, { phase: 'preparing' }>) {

@@ -89,7 +89,9 @@ const GroupMembers = memo(function GroupMembers({ members, ...props }: SeatProps
     {...member.groupPart === undefined ? {} : { groupPart: member.groupPart }} />)
 })
 
-const ProcessGroupHeader = memo(function ProcessGroupHeader({ groupKey, useChatGroup, usePresentation, t, open, bodyId, toggle }: {
+const ProcessGroupHeader = memo(function ProcessGroupHeader({
+  groupKey, useChatGroup, usePresentation, t, open, bodyId, toggle, encapsulated,
+}: {
   readonly groupKey: GroupKey
   readonly useChatGroup: ChatFlowSlotProps['useChatGroup']
   readonly usePresentation: ChatFlowSlotProps['usePresentation']
@@ -97,29 +99,43 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({ groupKey, useChatG
   readonly open: boolean
   readonly bodyId: string
   readonly toggle: () => void
+  readonly encapsulated: boolean
 }) {
   const data = useChatGroup(groupKey, group => group?.data)
-  const detailed = usePresentation(policy => data?.closed === false && policy.liveProcessDetail)
+  const detailed = usePresentation(policy => !policy.encapsulated && data?.closed === false && policy.liveProcessDetail)
   const live = useStableLiveProcessTitle({
     activity: data?.summary.running ?? 'thinking',
     detail: data?.summary.runningDetail ?? '',
     preparing: data?.summary.preparing === true,
   }, data !== undefined && !data.closed)
   if (data === undefined) return null
-  const label = data.closed ? processTitle(data.summary, t)
-    : live.preparing ? t(`message.stepProcess.prepare.${live.activity === 'thinking' ? 'tools' : live.activity}`)
-      : t(`message.stepProcess.${live.activity}`)
+  /* ⭐O548：模板会话只显示状态（正在思考/正在调用工具/已思考/已调用工具），
+   * 不显示步骤细节，不可展开；普通会话保持原样。 */
+  const statusLabel = data.closed
+    ? (data.summary.counts[0]?.kind ?? 'thinking') === 'thinking'
+      ? t('message.encapsulated.thought') : t('message.encapsulated.toolDone')
+    : live.activity === 'thinking'
+      ? t('message.encapsulated.thinking')
+      : t('message.encapsulated.toolRunning')
+  const label = encapsulated ? statusLabel
+    : data.closed ? processTitle(data.summary, t)
+      : live.preparing ? t(`message.stepProcess.prepare.${live.activity === 'thinking' ? 'tools' : live.activity}`)
+        : t(`message.stepProcess.${live.activity}`)
   const detail = detailed && !data.closed ? live.detail : ''
   const title = detail === '' ? label : `${label}${t('message.turnProcess.separator')}${detail}`
   const activity = data.closed ? data.summary.counts[0]?.kind ?? 'thinking' : live.activity
   return (
-    <button type="button" className={css.title} aria-expanded={open} aria-controls={bodyId}
-      data-process-activity={activity} onClick={(event) => { event.currentTarget.focus(); toggle() }}>
+    <button type="button" className={css.title} aria-expanded={encapsulated ? false : open} aria-controls={bodyId}
+      data-process-activity={activity} data-encapsulated={encapsulated || undefined}
+      disabled={encapsulated}
+      onClick={encapsulated ? undefined : (event) => { event.currentTarget.focus(); toggle() }}>
       <span className={css.leading} aria-hidden="true">
         <span className={css.activityIcon} data-step-process-icon>{PROCESS_ICONS[activity]}</span>
-        <span className={css.chevron} data-step-process-chevron>
-          {open ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
-        </span>
+        {!encapsulated && (
+          <span className={css.chevron} data-step-process-chevron>
+            {open ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
+          </span>
+        )}
       </span>
       <TextShimmer active={!data.closed}>
         <TextShimmer className={css.label}>{title}</TextShimmer>
@@ -134,6 +150,7 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
   const turn = useChatGroup(groupKey, group => group?.data.turn)
   const closed = useChatGroup(groupKey, group => group?.data.closed)
   const foldCompleted = props.usePresentation(policy => policy.foldCompletedTurns)
+  const encapsulated = props.usePresentation(policy => policy.encapsulated)
   const { expanded: open, setExpanded: setOpen } = useDisclosure()
   const firstKey = members?.[0]?.key ?? ''
   const bottom = props.useChatNodeBottom(firstKey)
@@ -153,7 +170,8 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
   const selectOpen = useCallback((state: Readonly<ChatStoreState>) => spec !== undefined
     && turnProcessOpen(state, spec, deferCollapse), [spec, deferCollapse])
   const storedOpen = props.useStore(selectOpen)
-  const outerHidden = foldCompleted && presentation?.turnClosed === true && spec !== undefined
+  /* 封装态：整轮过程不折叠（历史轮也保留状态行，TurnProcessNodeView 只作不可点状态标签）。 */
+  const outerHidden = !encapsulated && foldCompleted && presentation?.turnClosed === true && spec !== undefined
     && !alwaysOpen && !storedOpen
   const revealOuter = useCallback(() => {
     if (spec !== undefined && !alwaysOpen) props.actions.setTurnProcessOpen(spec.turn, spec.answerStep ?? 0, true)
@@ -167,29 +185,34 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
   useEffect(() => {
     if (outerHidden && rootRef.current !== null && hiddenOrCollapsing(rootRef.current)) setOpen(false)
   }, [outerHidden, rootRef, setOpen])
-  const reveal = useCallback(() => { setOpen(true) }, [setOpen])
-  const bodyRef = props.useGroupAction(grouped && !open, reveal)
+  const reveal = useCallback(() => { if (!encapsulated) setOpen(true) }, [setOpen, encapsulated])
+  /* 封装态：分组始终展开且不可收起，由成员行各自渲染成状态-only；
+   * 整轮折叠仍可把已完成轮次收进 TurnProcessNodeView（那边同样不可展开）。 */
+  const effectiveOpen = encapsulated ? true : open
+  const bodyRef = props.useGroupAction(!encapsulated && grouped && !effectiveOpen, reveal)
   const contentRef = useRef<HTMLDivElement>(null)
   const bodyId = useId()
-  const { edges, events, initialize } = useProcessScroll(bodyRef, contentRef, open, grouped)
+  const { edges, events, initialize } = useProcessScroll(bodyRef, contentRef, effectiveOpen, grouped)
   const toggle = useCallback(() => {
+    if (encapsulated) return
     if (!open) initialize(closed === false ? 'bottom' : 'top')
     setOpen(!open)
-  }, [closed, initialize, open, setOpen])
+  }, [closed, encapsulated, initialize, open, setOpen])
   if (members === undefined) return null
   // The height cap applies only to a group the reader opened; a body that is closing keeps its flat
   // height so the transition starts from what is on screen instead of snapping to the cap first.
-  const capped = grouped && (!deferCompletedTurns || open)
+  const capped = grouped && (!deferCompletedTurns || open) && !encapsulated
   const classes = [css.body, !capped ? css.expandedBody : '',
     capped && edges.canScrollUp ? css.fadeTop : '', capped && edges.canScrollDown ? css.fadeBottom : '']
   return (
     <div ref={rootRef} className={css.root} data-chat-group-key={groupKey}
       data-chat-flow-key={groupKey} data-chat-anchor-key={`group:${groupKey}`} data-chat-turn={turn}
-      data-chat-paging-anchor={grouped && !open || undefined}
-      data-step-process data-group-expanded-mode={!grouped || undefined}>
+      data-chat-paging-anchor={grouped && !effectiveOpen || undefined}
+      data-step-process data-encapsulated={encapsulated || undefined} data-group-expanded-mode={!grouped || undefined}>
       <div ref={headerRef}>
         <ProcessGroupHeader groupKey={groupKey} useChatGroup={useChatGroup}
-          usePresentation={props.usePresentation} t={props.t} open={open} bodyId={bodyId} toggle={toggle} />
+          usePresentation={props.usePresentation} t={props.t} open={effectiveOpen} bodyId={bodyId} toggle={toggle}
+          encapsulated={encapsulated} />
       </div>
       <div ref={bodyRef} id={bodyId} className={classes.join(' ')} data-step-process-body
         data-scroll-up={edges.canScrollUp || undefined} data-scroll-down={edges.canScrollDown || undefined}

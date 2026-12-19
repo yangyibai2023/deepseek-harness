@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ChatNodeViewProps } from '../contract/slots.ts'
+import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
+import type { ChatNodeViewProps, PresentationInjected } from '../contract/slots.ts'
 import { turnProcessAlwaysOpen } from '../contract/turn-process.ts'
 import { formatRunDuration } from './message-chrome.ts'
 import a11yCss from './accessibility.module.css'
@@ -8,25 +9,31 @@ import css from './TurnProcessNodeView.module.css'
 
 /** Settled Turn duration and process disclosure above its content. */
 export const TurnProcessNodeView = memo(function TurnProcessNodeView({
-  node, turnProcess, t,
-}: ChatNodeViewProps<'turn-process'>) {
+  node, turnProcess, usePresentation, t,
+}: ChatNodeViewProps<'turn-process'> & InjectFace<PresentationInjected>) {
   if (turnProcess === undefined) throw new Error('turn-process node requires Turn process owner state')
+  const encapsulated = usePresentation(policy => policy.encapsulated)
   const open = !turnProcess.foldable || turnProcess.open
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
     ? node.location.turn
     : undefined
   if (turn?.status !== 'closed') return null
-  const canCollapse = turnProcess.foldable && turnProcess.hasContent && !turnProcessAlwaysOpen(node)
+  const canCollapse = !encapsulated && turnProcess.foldable && turnProcess.hasContent && !turnProcessAlwaysOpen(node)
   const reason = turn.end?.data.reason.kind
   const elapsedMs = turn.start === undefined || turn.end === undefined ? undefined
     : Math.max(1000, turn.end.time - turn.start.time)
   const duration = elapsedMs === undefined || reason === 'aborted' || reason === 'error' ? undefined
     : formatRunDuration(elapsedMs, t)
   // Other end reasons retain elapsed time; only cancellation and failure replace it.
-  const label = reason === 'aborted' ? t('message.stopped')
-    : reason === 'error' ? t('message.turnProcess.failed')
-      : duration === undefined ? t('message.turnProcess.worked')
-        : t('message.turnProcess.took')
+  /* ⭐O548：模板会话整轮过程只显示状态文案（不可展开、无耗时明细）。 */
+  const label = encapsulated
+    ? reason === 'aborted' ? t('message.encapsulated.stopped')
+      : reason === 'error' ? t('message.encapsulated.failed')
+        : t('message.encapsulated.worked')
+    : reason === 'aborted' ? t('message.stopped')
+      : reason === 'error' ? t('message.turnProcess.failed')
+        : duration === undefined ? t('message.turnProcess.worked')
+          : t('message.turnProcess.took')
   const announcement = reason === 'aborted' ? t('message.stopped')
     : reason === 'error' ? t('message.turnProcess.failed')
       : t('message.turnProcess.worked')
@@ -42,15 +49,17 @@ export const TurnProcessNodeView = memo(function TurnProcessNodeView({
         data-turn-process-tool-calls={node.data.toolCallCount}
         data-turn-process-subagents={node.data.subagentCount}
         disabled={!canCollapse}
-        aria-expanded={turnProcess.hasContent ? open : undefined}
+        data-encapsulated={encapsulated || undefined}
+        aria-expanded={encapsulated ? undefined : (turnProcess.hasContent ? open : undefined)}
         onClick={(event) => {
+          if (encapsulated) return
           event.currentTarget.focus()
           turnProcess.setOpen(!open)
         }}
       >
         <span className={css.label}>
           {label}
-          {duration?.map((part, index) => (
+          {!encapsulated && duration?.map((part, index) => (
             <span key={index} className={part.numeric ? css.durationNumber : undefined}>{part.text}</span>
           ))}
         </span>

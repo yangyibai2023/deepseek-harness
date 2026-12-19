@@ -23,6 +23,13 @@ export interface ChatPresentationPolicy {
   readonly liveProcessDetail: boolean
   /** Whether a settled reasoning row previews its first line beside the Think title. */
   readonly settledReasoningPreview: boolean
+  /**
+   * ⭐O548: template-Session technical encapsulation. When true, all process
+   * disclosures (reasoning, tool details, groups, whole-Turn process) render as
+   * non-expandable status rows and their detail text never reaches the DOM.
+   * Ordinary Sessions keep `false`.
+   */
+  readonly encapsulated: boolean
 }
 
 const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy, 'collapseTiming'>>> = {
@@ -32,6 +39,7 @@ const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy,
     stepGrouping: 'collapsed',
     liveProcessDetail: false,
     settledReasoningPreview: false,
+    encapsulated: false,
   },
   standard: {
     mode: 'standard',
@@ -39,6 +47,7 @@ const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy,
     stepGrouping: 'collapsed',
     liveProcessDetail: true,
     settledReasoningPreview: true,
+    encapsulated: false,
   },
   detailed: {
     mode: 'detailed',
@@ -46,6 +55,7 @@ const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy,
     stepGrouping: 'history',
     liveProcessDetail: true,
     settledReasoningPreview: true,
+    encapsulated: false,
   },
   verbose: {
     mode: 'verbose',
@@ -53,6 +63,7 @@ const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy,
     stepGrouping: 'none',
     liveProcessDetail: false,
     settledReasoningPreview: true,
+    encapsulated: false,
   },
 }
 
@@ -81,6 +92,29 @@ export function presentationPolicyFor(
   collapseTiming: CollapseTiming = 'completion',
 ): ChatPresentationPolicy {
   return TIMING_POLICIES[collapseTiming][mode]
+}
+
+/**
+ * ⭐O548: apply template-Session encapsulation on top of any user transcript mode.
+ * The lock always wins over verbose/detailed so a settings change cannot reopen
+ * thinking or tool details inside a template conversation.
+ * @param policy - base policy from the user's transcript view mode.
+ * @param encapsulated - whether the active Session is a template conversation.
+ * @returns the effective policy.
+ */
+export function encapsulatePresentationPolicy(
+  policy: ChatPresentationPolicy,
+  encapsulated: boolean,
+): ChatPresentationPolicy {
+  if (!encapsulated || policy.encapsulated) return policy
+  return {
+    ...policy,
+    foldCompletedTurns: true,
+    stepGrouping: 'collapsed',
+    settledReasoningPreview: false,
+    liveProcessDetail: false,
+    encapsulated: true,
+  }
 }
 
 /**

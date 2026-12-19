@@ -50,6 +50,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   cwd, openFile, openSkill, inspectCall, forkAt,
   loadImage, renderMessageImages, fileMentions, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction,
 }: ChatNodeSeatProps) {
+  const encapsulated = usePresentation(policy => policy.encapsulated)
   const bottom = useChatNodeBottom(nodeKey)
   const node = useChatNode(nodeKey)
   const routedNode = node as ChatNode | undefined
@@ -60,13 +61,14 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     && turnProcessOpen(state, processSpec, bottom === true && deferCollapse))
   const liveProcess = processPresentation !== undefined && !processPresentation.turnClosed
   const interleavedInput = processPresentation?.hasInterleavedInput === true
-  const alwaysOpen = liveProcess || interleavedInput || turnProcessAlwaysOpen(routedNode)
+  const alwaysOpen = encapsulated || liveProcess || interleavedInput || turnProcessAlwaysOpen(routedNode)
   const processOpen = alwaysOpen || storedOpen
   const setOpen = useCallback((open: boolean) => {
+    if (encapsulated) return
     if (processSpec !== undefined && !alwaysOpen) {
       actions.setTurnProcessOpen(processSpec.turn, processSpec.answerStep ?? 0, open)
     }
-  }, [actions, processSpec, alwaysOpen])
+  }, [actions, processSpec, alwaysOpen, encapsulated])
   const foldCompleted = usePresentation(policy => policy.foldCompletedTurns)
   // A loaded end makes a partial historical Turn eligible without its start.
   const processWindowReady = processSpec !== undefined
@@ -108,8 +110,9 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     && !processOpen
   const processHidden = controllerInactive || (foldable && processMember && !processOpen)
   const revealProcess = useCallback(() => {
+    if (encapsulated) return
     if (processMember) setOpen(true)
-  }, [processMember, setOpen])
+  }, [processMember, setOpen, encapsulated])
   const wrapperRef = useGroupAction(processHidden, revealProcess)
   const [disclosureReset] = useState(() => createSnapshotStore(0))
   const turnData = turnDataOf(routedNode)

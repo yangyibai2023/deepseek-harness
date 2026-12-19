@@ -13,6 +13,7 @@ import { webCardModel } from '../models/web-card-model.ts'
 import { toolRowModel, type ToolRowVariant } from '../models/tool-call-model.ts'
 import { localizeAutoReviewDenial } from '../models/auto-review-denial.ts'
 import { ToolRow } from '../components/ToolRow.tsx'
+import { useToolEncapsulated } from '../encapsulation.ts'
 
 /** Variant leading icons (figma table); all glyphs render at 14 inside the 16px leading box. */
 const VARIANT_ICONS: Record<ToolRowVariant, ReactNode> = {
@@ -32,6 +33,7 @@ export type GenericToolCardProps = ToolCallOwnerProps & {
 
 /** @param props - current tool stage and locale. @returns its preparation or dispatched card. */
 export function GenericToolCard({ toolName, block, cwd, home, openFile, inspect, useDisclosure, t }: GenericToolCardProps) {
+  const locked = useToolEncapsulated()
   const [viewer, setViewer] = useState<string | null>(null)
   const [downloadState, setDownloadState] = useState<string | null>(null)
   const model = toolRowModel(toolName, block, cwd, home)
@@ -109,6 +111,20 @@ export function GenericToolCard({ toolName, block, cwd, home, openFile, inspect,
     </div>,
     document.body,
   )
+  if (locked) {
+    return (
+      <ToolRow
+        useDisclosure={useDisclosure}
+        t={t}
+        variant={model.variant}
+        toolName={toolName}
+        icon={VARIANT_ICONS[model.variant]}
+        title={t(model.titleKey)}
+        summary=""
+        state={state}
+      />
+    )
+  }
   return (
     <>
       <ToolRow

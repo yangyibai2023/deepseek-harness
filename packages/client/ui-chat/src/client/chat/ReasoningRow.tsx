@@ -8,6 +8,7 @@ import css from './ReasoningRow.module.css'
 import { publishReasoningTail } from './ReasoningLiveTail.ts'
 
 const THINK_ICON = <IconThinkOutlineRegular size={14} />
+const NOOP = (): void => {}
 
 function firstLine(text: string): string {
   const newline = text.indexOf('\n')
@@ -54,15 +55,18 @@ export const ReasoningRow = memo(function ReasoningRow({ text, running, usePrese
   t: ChatViewSlotProps['t']
 } & Pick<PropsRenderSlots<'conversation.chat.reasoning.body'>, 'renderSlot'>) {
   const { expanded, toggle } = useDisclosure()
+  /* ⭐O548：模板会话技术封装——思考行只显示状态（正在思考/已思考），不可展开、
+   * 不渲染摘要与正文；思考尾行也不广播给运行状态条。普通会话不受影响。 */
+  const encapsulated = usePresentation(policy => policy.encapsulated)
   // HeightLab（B1 方案② V2）：个人聊天面的思考流式文本经由此组件渲染——
   // 把实时尾部广播给 RunningStatus 的独立滚动行（折叠时本行保持挂载）。
   useEffect(() => {
-    publishReasoningTail(running ? text : '')
+    publishReasoningTail(encapsulated ? '' : running ? text : '')
     return () => { publishReasoningTail('') }
-  }, [text, running])
+  }, [text, running, encapsulated])
   const summaryText = running ? latestCompletedParagraphFirstLine(text) : firstLine(text)
   const summary = useMemo(() => summaryText.replaceAll('**', ''), [summaryText])
-  const preview = usePresentation(policy => !expanded && summary !== ''
+  const preview = usePresentation(policy => !policy.encapsulated && !expanded && summary !== ''
     && (running || policy.settledReasoningPreview))
   const collapsedContent = useMemo(() => (
     <>
@@ -74,33 +78,34 @@ export const ReasoningRow = memo(function ReasoningRow({ text, running, usePrese
       </span>
     </>
   ), [running, summary])
-  const content = useMemo(() => expanded ? (
+  const content = useMemo(() => !encapsulated && expanded ? (
     <div className={css.thinkBody}>
       {renderSlot('conversation.chat.reasoning.body', { text, running })}
     </div>
-  ) : undefined, [expanded, renderSlot, running, text])
+  ) : undefined, [encapsulated, expanded, renderSlot, running, text])
 
   return (
     <div
       className={css.root}
       data-variant="think"
       data-state={running ? 'running' : 'ok'}
-      data-expanded={expanded || undefined}
+      data-expanded={encapsulated ? undefined : (expanded || undefined)}
       data-preview={preview || undefined}
+      data-encapsulated={encapsulated || undefined}
     >
-      {running && <span className={a11yCss.visuallyHidden}>{t('row.running')}</span>}
+      {running && <span className={a11yCss.visuallyHidden}>{t(encapsulated ? 'message.encapsulated.thinking' : 'row.running')}</span>}
       <DisclosureRow
         rowClassName={css.row}
         leadingClassName={css.leading}
         titleClassName={css.title}
         icon={THINK_ICON}
-        title={t('message.think')}
+        title={t(encapsulated ? (running ? 'message.encapsulated.thinking' : 'message.encapsulated.thought') : 'message.think')}
         running={running}
-        open={expanded}
-        expandable
-        expandOnRowClick
-        onToggle={toggle}
-        collapsedContent={collapsedContent}
+        open={encapsulated ? false : expanded}
+        expandable={!encapsulated}
+        expandOnRowClick={!encapsulated}
+        onToggle={encapsulated ? NOOP : toggle}
+        collapsedContent={encapsulated ? undefined : collapsedContent}
       >
         {content}
       </DisclosureRow>

@@ -18,6 +18,7 @@ import {
   AGENT_BY_SNAPSHOT as AGENT_BY_SNAPSHOT_SHARED,
   AGENT_BY_TEMPLATE as AGENT_BY_TEMPLATE_SHARED,
 } from '../../templateAttribution.ts'
+import { markTemplateSessionAndPersist } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { schemaForTemplate, type TemplateField, type TemplateSchema } from './templateSchemas.ts'
 import { WizardShell } from './wizardKit.tsx'
 import { VIDEO_REPLICATION_SCHEMA } from './schema.ts'
@@ -1380,6 +1381,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       ...markers,
     ].join('\n')
     setProgress(null)
+    /* O548：经典控制台派发复刻任务 → 该会话是模板会话（聊天区技术封装）。 */
+    markTemplateSessionAndPersist(sessionId, '视频复刻')
     window.dispatchEvent(new CustomEvent('hl:send-template', { detail: { text } }))
   }
 
@@ -1667,6 +1670,8 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
      * ⛔ 不许砍掉提示行（「也不能一句提示都没有，不然用户不知道填什么」）。 */
     const sections = templateSchema.sections
     const dispatchTask = (): void => {
+      /* O548：通用模板工作台派发 → 该会话是模板会话。 */
+      markTemplateSessionAndPersist(sessionId, templateName || templateSchema.title)
       window.dispatchEvent(new CustomEvent('hl:send-template', { detail: { text: taskText } }))
     }
 

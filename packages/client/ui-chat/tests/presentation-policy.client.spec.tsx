@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import type { TranscriptViewMode } from '../src/chat-settings.ts'
-import { COLLAPSE_TIMINGS, derivePresentationPolicy, presentationPolicyFor, type ChatPresentationPolicy, type CollapseTiming } from '../src/client/presentation-policy.ts'
+import { COLLAPSE_TIMINGS, derivePresentationPolicy, encapsulatePresentationPolicy, presentationPolicyFor, type ChatPresentationPolicy, type CollapseTiming } from '../src/client/presentation-policy.ts'
 
 afterEach(cleanup)
 
@@ -16,7 +16,7 @@ describe('Chat presentation policy', () => {
     ['verbose', false, 'none', true, false],
   ] as const)('maps %s to stable presentation capabilities', (mode, foldCompletedTurns, stepGrouping, settledReasoningPreview, liveProcessDetail) => {
     const policy = presentationPolicyFor(mode)
-    expect(policy).toEqual({ mode, collapseTiming: 'completion', foldCompletedTurns, stepGrouping, settledReasoningPreview, liveProcessDetail })
+    expect(policy).toEqual({ mode, collapseTiming: 'completion', foldCompletedTurns, stepGrouping, settledReasoningPreview, liveProcessDetail, encapsulated: false })
     expect(presentationPolicyFor(mode)).toBe(policy)
     expect(presentationPolicyFor(mode, 'completion')).toBe(policy)
     const deferred = presentationPolicyFor(mode, 'next-input')
@@ -54,6 +54,22 @@ describe('Chat presentation policy', () => {
     mode.set('verbose')
     timing.set('completion')
     expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  it('encapsulates a template Session above every transcript mode', () => {
+    for (const mode of ['compact', 'standard', 'detailed', 'verbose'] as const) {
+      const base = presentationPolicyFor(mode)
+      const locked = encapsulatePresentationPolicy(base, true)
+      expect(locked.encapsulated).toBe(true)
+      expect(locked.settledReasoningPreview).toBe(false)
+      expect(locked.liveProcessDetail).toBe(false)
+      expect(locked.foldCompletedTurns).toBe(true)
+      expect(locked.stepGrouping).toBe('collapsed')
+      /* Ordinary Sessions keep the exact base policy object. */
+      expect(encapsulatePresentationPolicy(base, false)).toBe(base)
+      /* Already-encapsulated policy stays stable. */
+      expect(encapsulatePresentationPolicy(locked, true)).toBe(locked)
+    }
   })
 
   it('renders only consumers whose selected field changes', () => {

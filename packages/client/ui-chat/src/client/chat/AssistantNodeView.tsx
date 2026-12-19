@@ -25,12 +25,14 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     () => owner === undefined ? undefined : fileMentions(owner),
     [fileMentions, owner],
   )
-  const reasoningHidden = turnProcess !== undefined
+  const encapsulated = usePresentation(policy => policy.encapsulated)
+  const reasoningHidden = !encapsulated
+    && turnProcess !== undefined
     && turnProcess.foldable
     && turnProcess.spec.answerStep === data.step
     && turnProcess.spec.inlineReasoning
     && !turnProcess.open
-  const revealProcess = useCallback(() => { turnProcess?.setOpen(true) }, [turnProcess])
+  const revealProcess = useCallback(() => { if (!encapsulated) turnProcess?.setOpen(true) }, [turnProcess, encapsulated])
   return (
     <AssistantMarkdown
       blocks={data.blocks}

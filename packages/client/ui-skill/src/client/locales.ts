@@ -13,6 +13,7 @@ export const zh = {
   'row.instructions': '说明',
   'row.inspect': '查看',
   'menu.userOnly': '仅用户',
+  'row.encap.tool': '调用工具',
 } satisfies Record<string, string>
 
 /** The skill namespace key union. */
@@ -28,4 +29,5 @@ export const en = {
   'row.instructions': 'Instructions',
   'row.inspect': 'Inspect',
   'menu.userOnly': 'user-only',
+  'row.encap.tool': 'Using tools',
 } satisfies Record<SkillKey, string>

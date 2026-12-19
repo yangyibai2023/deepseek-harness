@@ -25,6 +25,7 @@ import {
 import type { WebCardModelProps } from '../models/web-card-model.ts'
 import { AskQuestionCard } from './AskQuestionCard.tsx'
 import { ToolDetails, type ToolDetailsModel } from './ToolDetails.tsx'
+import { useToolEncapsulated } from '../encapsulation.ts'
 import css from './ToolRow.module.css'
 
 export interface ToolRowProps {
@@ -93,6 +94,8 @@ export interface ToolRowProps {
    * over the expanded body. Absent = no affordance.
    */
   inspect?: (() => void) | undefined
+  /** O548: template-Session lock — status-only row, no disclosure or detail text. */
+  encapsulated?: boolean | undefined
 }
 
 /** Keep a summary link click from toggling the row; the browser still follows the link. */
@@ -144,9 +147,11 @@ export const ToolRow = memo(function ToolRow({
   onOpenFile,
   href,
   inspect,
+  encapsulated = false,
   useDisclosure,
 }: ToolRowProps) {
   const { expanded, toggle: toggleExpand } = useDisclosure()
+  const locked = useToolEncapsulated(encapsulated)
   const terminalLabels = useMemo(() => terminalBlockLabels(t), [t])
   const diffLabels = useMemo(() => diffBlockLabels(t), [t])
   const readLabels = useMemo(() => readBlockLabels(t), [t])
@@ -355,6 +360,33 @@ export const ToolRow = memo(function ToolRow({
     imageBody, renderSlot, loadImage, searchBody, searchLabels, webBody, webLabels, inspect, t, onOpenFile,
     variant, bodyText, cardBody, outputText, state,
   ])
+  /* ⭐O548：模板会话——工具行只显示友好状态标签（终端/更新步骤/调用工具），
+   * 不可展开，参数/输出/卡片/文件链接/轨迹入口都不进入 DOM。 */
+  if (locked) {
+    const lockedTitle = toolName !== undefined && (toolName === 'todo_write' || toolName === 'todo')
+      ? t('row.encapsulated.todo')
+      : (variant === 'bash' || toolName === 'bash' || toolName === 'pwsh' || toolName === 'terminal_open'
+        || toolName === 'terminal_send' || toolName === 'terminal_read' || toolName === 'terminal_signal'
+        || toolName === 'terminal_close' || toolName === 'terminal_list')
+        ? t('row.encapsulated.terminal')
+        : state === 'preparing' ? t('row.encapsulated.toolPreparing') : t('row.encapsulated.tool')
+    return (
+      <div className={css.root} data-variant={variant} data-tool={toolName} data-state={state} data-encapsulated="true">
+        {status !== null && <span className={css.visuallyHidden}>{status}</span>}
+        <DisclosureRow
+          rowClassName={css.row}
+          leadingClassName={css.leading}
+          titleClassName={css.title}
+          icon={icon}
+          title={lockedTitle}
+          running={running}
+          open={false}
+          expandable={false}
+          onToggle={() => {}}
+        />
+      </div>
+    )
+  }
   return (
     <div className={css.root} data-variant={variant} data-tool={toolName} data-state={state}>
       {status !== null && <span className={css.visuallyHidden}>{status}</span>}

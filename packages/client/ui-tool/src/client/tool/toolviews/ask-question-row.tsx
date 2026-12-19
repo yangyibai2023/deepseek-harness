@@ -12,6 +12,7 @@ import type { AskQuestionCardModel } from '../models/ask-question-card-model.ts'
 import { singleResultText } from '../models/raw-tool-call.ts'
 import { toolRowModel } from '../models/tool-call-model.ts'
 import { ToolRow } from '../components/ToolRow.tsx'
+import { useToolEncapsulated } from '../encapsulation.ts'
 import { QuestionToolRow } from '../components/QuestionToolRow.tsx'
 import { CONVERSATION_NS as NS } from '../../locale.ts'
 
@@ -342,6 +343,22 @@ export function AskQuestionRow({
       rowAction = () => false
       rowActionLabel = t('ask.review')
     }
+  }
+  const locked = useToolEncapsulated()
+  if (locked && rowAction !== undefined) {
+    /* O548: template Session keeps only the generic status row. */
+    return (
+      <ToolRow
+        useDisclosure={useDisclosure}
+        t={t}
+        variant={model.variant}
+        toolName={toolName}
+        icon={<IconQuestionOutlineRegular />}
+        title={t(model.titleKey)}
+        summary={summary}
+        state={state}
+      />
+    )
   }
   if (rowAction !== undefined) return (
     <QuestionToolRow useDisclosure={useDisclosure} t={t} summary={summary}

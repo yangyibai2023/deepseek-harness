@@ -73,6 +73,12 @@ export interface ToolCallCommonProps {
   loadImage: MessageImageLoader
   /** Inspect this call in the trajectory view when available. */
   inspect?: (() => void) | undefined
+  /**
+   * ⭐O548: template-Session technical encapsulation. When true the row renders
+   * as a non-expandable status label only (no args, output, cards, file links,
+   * or inspect affordance). Ordinary Sessions leave it absent/false.
+   */
+  encapsulated?: boolean | undefined
 }
 
 /** Stage-specific tool data; only start/result expose the dispatched call material. */

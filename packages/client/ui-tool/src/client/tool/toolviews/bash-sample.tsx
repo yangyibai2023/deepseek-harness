@@ -17,6 +17,7 @@ import {
   terminalFailed,
 } from '../models/terminal-card-model.ts'
 import { formatToolBody, toolRowModel, type ToolRowState } from '../models/tool-call-model.ts'
+import { useToolEncapsulated } from '../encapsulation.ts'
 import { CONVERSATION_NS as NS } from '../../locale.ts'
 import css from './bash-sample.module.css'
 
@@ -42,6 +43,7 @@ function stateStatus(state: ToolRowState, t: BashRowProps['t']): string | null {
  * @returns the Bash output row.
  */
 export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSessions, inspect, useDisclosure, t }: BashRowProps) {
+  const locked = useToolEncapsulated()
   const model = useMemo(() => toolRowModel(toolName, block), [toolName, block])
   // An omitted shell workdir is the session workspace; relative values resolve
   // against it before reaching the terminal primitive.
@@ -81,6 +83,20 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
     event.preventDefault()
     toggleExpand()
   }, [expandable, toggleExpand])
+  if (locked) {
+    /* O548: template Session — terminal rows are status-only, never expandable. */
+    return (
+      <div className={css.card}>
+        <div className={css.root} data-sample="bash" data-variant="bash" data-state={state} data-encapsulated="true">
+          <span className={css.leading}>{BASH_ICON}</span>
+          {status !== null && <span className={css.visuallyHidden}>{status}</span>}
+          <TextShimmer active={running}>
+            <TextShimmer className={css.title}>{t('row.encapsulated.terminal')}</TextShimmer>
+          </TextShimmer>
+        </div>
+      </div>
+    )
+  }
   const leading = open
     ? <IconChevronUpOutlineRegular className={css.chevron} />
     : expandable

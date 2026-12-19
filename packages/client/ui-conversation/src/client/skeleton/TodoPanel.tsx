@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import clsx from 'clsx'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -7,6 +7,8 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 // declare) and the payload type. Type-only by construction — the outlet is
 // free of host value imports, so no host Context merge enters this program.
 import type { TodoItem, TodoTiming, TodoTimingEntry } from '@deepseek-ai/dsh-tool-todo/client'
+import { useTemplateSession } from '../templateSession.ts'
+import { wrapTemplateTodos } from '../templateTodoView.ts'
 import {
   IconChecklistOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, StateDot,
   type StateDotState,
@@ -32,6 +34,12 @@ export interface TodoPanelProps {
    */
   showContinue?: boolean
   onContinue?: () => void
+  /** O548: template conversation — wrap step text into user-language business steps. */
+  templateEncapsulated?: boolean
+  /** O548: template display name used for the standard-step fallback. */
+  templateName?: string | null
+  /** O548: override the strip title in template conversations (「步骤」). */
+  titleKey?: 'todo.title' | 'todo.title.template'
 }
 
 /** Local exhaustiveness helper — client packages do not depend on `dsh-llm`. */
@@ -116,22 +124,30 @@ function stepState(item: TodoItem): StepState {
   return 'pending'
 }
 
-export function TodoPanel({ todos, t, timing, showContinue = false, onContinue }: TodoPanelProps) {
+export function TodoPanel({
+  todos, t, timing, showContinue = false, onContinue,
+  templateEncapsulated = false, templateName = null, titleKey = 'todo.title',
+}: TodoPanelProps) {
+  const view = useMemo(
+    () => wrapTemplateTodos(todos, timing, { encapsulated: templateEncapsulated, template: templateName }),
+    [todos, timing, templateEncapsulated, templateName],
+  )
   // HeightLab：有进行中项时自动展开（实时进度可见），全部完成或无活动时收起
-  const active = todos.some(item => item.status === 'in_progress')
-  const failed = todos.some(item => stepState(item) === 'failed')
+  const active = view.some(item => item.status === 'in_progress')
+  const failed = view.some(item => stepState(item) === 'failed')
   const [userToggled, setUserToggled] = useState<boolean | null>(null)
   /* HeightLab（2026-11-15）：失败时也自动展开——「卡住了但看不出来」是长任务
    * 最糟的体验，失败必须强制可见。 */
   const collapsed = userToggled ?? !(active || failed)
 
-  if (todos.length === 0) return null
+  if (view.length === 0) return null
 
-  const done = todos.filter(item => item.status === 'completed').length
-  const allDone = done === todos.length
+  const done = view.filter(item => item.status === 'completed').length
+  const allDone = done === view.length
 
   return (
-    <section className={css.root} data-testid="todo-panel" aria-label={t('todo.title')}>
+    <section className={css.root} data-testid="todo-panel" aria-label={t(titleKey)}
+      data-template-encapsulated={templateEncapsulated || undefined}>
       <div className={css.body}>
         {/* HeightLab（2026-11-15）：「继续」pill 必须与头部按钮**并列**，不能嵌在
          * 它里面——button 套 button 是非法 HTML，浏览器会把内层提出去，外层
@@ -146,9 +162,9 @@ export function TodoPanel({ todos, t, timing, showContinue = false, onContinue }
             style={{ flex: '1 1 auto', minWidth: 0 }}
           >
             <span className={css.lead} aria-hidden><IconChecklistOutlineRegular /></span>
-            <span className={css.title}>{t('todo.title')}</span>
+            <span className={css.title}>{t(titleKey)}</span>
             <span className={css.progress}>
-              {allDone ? t('todo.allDone', { n: todos.length }) : progressLabel(todos, t)}
+              {allDone ? t('todo.allDone', { n: view.length }) : progressLabel(view, t)}
             </span>
             <span className={css.chevron} aria-hidden>
               {collapsed ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
@@ -172,7 +188,7 @@ export function TodoPanel({ todos, t, timing, showContinue = false, onContinue }
         </div>
         {/* HeightLab（2026-11-15）：分段进度条——每段一步，一眼看出做到第几步。 */}
         <div className={css.segments} aria-hidden>
-          {todos.map((item, index) => {
+          {view.map((item, index) => {
             const state = stepState(item)
             const stateClass = state === 'done'
               ? css.segmentDone
@@ -192,9 +208,9 @@ export function TodoPanel({ todos, t, timing, showContinue = false, onContinue }
         </div>
         {!collapsed && (
           <ul className={css.list}>
-            {todos.map((item, index) => {
+            {view.map((item, index) => {
               const state = stepState(item)
-              const elapsed = elapsedLabel(timing?.entries[item.content], t)
+              const elapsed = elapsedLabel(timing?.entries[item.sourceKey], t)
               const showActiveForm = state === 'active' && item.activeForm !== undefined
               /* 结论只在已完成时展示；失败时把 error 当作结论行（标红）。 */
               const note = state === 'failed'
@@ -248,18 +264,19 @@ export function TodoPanel({ todos, t, timing, showContinue = false, onContinue }
 export type TodoDockProps = PropsRuntime<'conversation.input.dock'> & PropsLocale<'conversation'>
 
 /** Renders the current todo projection, or nothing when it is absent. */
-export function TodoDock({ useProjection, t, inputActions, useInput }: TodoDockProps) {
+export function TodoDock({ useProjection, t, inputActions, useInput, sessionId }: TodoDockProps) {
   const todos = useProjection('todos') ?? []
   /* HeightLab（2026-11-15）：派生耗时。独立投影，缺失时步骤行不显示耗时。 */
   const timing = useProjection('todoTiming')
   const phase = useInput(state => state.phase)
+  /* O548：模板会话——步骤文本包装成用户语言，标题改「步骤」；普通会话不变。 */
+  const templateSession = useTemplateSession(sessionId)
   // HeightLab：任务未全部完成且输入空闲 → 提供"继续执行"一键续跑
   //（premature-end 场景：轮次提前结束但清单未完成，用户无需手打"继续"）。
   const hasOpen = todos.some(item => item.status !== 'completed')
   const idle = phase === 'plain'
   const showContinue = hasOpen && idle
   const continueRun = (): void => {
-    if (!inputActions) return
     inputActions.setDraft('继续')
     inputActions.submit()
   }
@@ -274,6 +291,9 @@ export function TodoDock({ useProjection, t, inputActions, useInput }: TodoDockP
         t={t}
         showContinue={showContinue}
         onContinue={continueRun}
+        templateEncapsulated={templateSession.encapsulated}
+        templateName={templateSession.template}
+        titleKey={templateSession.encapsulated ? 'todo.title.template' : 'todo.title'}
       />
     </>
   )

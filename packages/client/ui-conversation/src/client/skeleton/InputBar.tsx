@@ -33,6 +33,7 @@ import { $getRoot } from 'lexical'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ComposerBarProps } from '../contract/slots.ts'
 import { DraftEditor } from '../input/editor/DraftEditor.tsx'
+import { refreshTemplateSession } from '../templateSession.ts'
 import {
   focusDraftEditor, installDraftFilePicker, installDraftKeymap, installDraftWheel,
   keepDraftFocus, revealDraftSelection,
@@ -254,6 +255,9 @@ export const InputBar = memo(function InputBar({
     const send = (event: Event): void => {
       const text = (event as CustomEvent<{ text?: unknown }>).detail.text
       if (typeof text !== 'string' || text === '') return
+      /* O548：模板任务派发后刷新本会话的模板归属（宿主 wizard-task 已写
+       * draft.hlTemplateChat / workflow 快照）——只有确认是模板会话才封装。 */
+      if (typeof sessionId === 'string' && sessionId !== '') void refreshTemplateSession(sessionId)
       inputActions.setDraft(text)
       window.setTimeout(() => { inputActions.submit() }, 80)
     }
@@ -376,7 +380,7 @@ export const InputBar = memo(function InputBar({
       window.removeEventListener('hl:submit-draft', submitDraft)
       window.removeEventListener('hl:insert-reference', insertReference)
     }
-  }, [inputActions, draft, editor])
+  }, [inputActions, draft, editor, sessionId])
 
   // A persisted draft arrives AFTER the unlock effect: DefaultConversationViews
   // adopts it in its own mount effect, and a parent's mount effect runs after

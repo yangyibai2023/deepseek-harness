@@ -26,6 +26,13 @@ import type {
   QuotaNoticeInjected, QuotaNoticeState, TurnTailOwnerProps,
 } from './contract/slots.ts'
 import type { ChatSnapshot } from './contract/snapshot.ts'
+import type { ChatPresentationPolicy } from './presentation-policy.ts'
+import {
+  refreshTemplateSession,
+  templateChatPackEnabled,
+  templateSessionFetched,
+  templateSessionObservable,
+} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
 import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
 import { ChatView } from './chat/ChatView.tsx'
@@ -38,7 +45,7 @@ import { en, NS, zh } from './locale.ts'
 import { TranscriptViewRow, type TranscriptViewRowInjected } from './settings/TranscriptViewRow.tsx'
 import { createChatStore } from './stores.ts'
 import { TranscriptViewPolicy } from './transcript-view.ts'
-import { derivePresentationPolicy } from './presentation-policy.ts'
+import { derivePresentationPolicy, encapsulatePresentationPolicy } from './presentation-policy.ts'
 import { CHAT_SETTINGS_NAMESPACE, DEFAULT_LINK_OPENING, DEFAULT_TRANSCRIPT_VIEW_MODE, type ChatSettings } from '../chat-settings.ts'
 import { LinkOpeningRow, type LinkOpeningRowInjected } from './settings/LinkOpeningRow.tsx'
 import { PerformanceUsageRow, type PerformanceUsageRowInjected } from './settings/PerformanceUsageRow.tsx'
@@ -88,6 +95,7 @@ export function apply(ctx: Context): void {
   // that newer hold alone.
   const quotaNoticeHolds = new Set<symbol>()
   const chatSources = new WeakMap<SessionBinding, ObservableSnapshot<ChatSnapshot>>()
+  const sessionPresentationSources = new WeakMap<SessionBinding, ObservableSnapshot<ChatPresentationPolicy>>()
   const quotaSubscriptions = new Set<() => Promise<void>>()
   ctx.effect(() => async () => {
     await Promise.all([...quotaSubscriptions].map(dispose => dispose()))
@@ -201,7 +209,35 @@ export function apply(ctx: Context): void {
   const performancePolicy = new PerformanceUsagePolicy(chatSettings)
   ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
   const performanceUsage = performancePolicy.mode
-  registerChatNodeRenderers(ctx, performanceUsage, presentation)
+
+  /* ⭐O548：按会话组合展示策略——模板会话强制技术封装（优先级压过 transcriptView
+   * 四档）；普通会话原样沿用用户档位。 */
+  const sessionPresentation = (binding: SessionBinding): ObservableSnapshot<ChatPresentationPolicy> => {
+    let source = sessionPresentationSources.get(binding)
+    if (source !== undefined) return source
+    const session = templateSessionObservable(binding.sessionId)
+    const combined: ObservableSnapshot<ChatPresentationPolicy> = {
+      getSnapshot: () => encapsulatePresentationPolicy(
+        presentation.getSnapshot(),
+        templateChatPackEnabled() && session.getSnapshot().encapsulated,
+      ),
+      subscribe: (listener) => {
+        if (!templateSessionFetched(binding.sessionId)) void refreshTemplateSession(binding.sessionId)
+        const stopBase = presentation.subscribe(listener)
+        const stopSession = session.subscribe(listener)
+        return () => { stopBase(); stopSession() }
+      },
+    }
+    sessionPresentationSources.set(binding, combined)
+    if (!templateSessionFetched(binding.sessionId)) void refreshTemplateSession(binding.sessionId)
+    source = combined
+    return source
+  }
+  const presentationFor = (sessionId: string): ObservableSnapshot<ChatPresentationPolicy> => {
+    const binding = ctx.sessions.binding(sessionId as SessionId)
+    return binding === undefined ? presentation : sessionPresentation(binding)
+  }
+  registerChatNodeRenderers(ctx, performanceUsage, presentationFor)
 
   ctx.slots.inject('settings.general.item', () => ctx.slots.register({
     name: 'settings.general.item',
@@ -230,7 +266,7 @@ export function apply(ctx: Context): void {
     const chat = chatSource(binding)
     const conversation = ctx.uiConversation.binding(binding)
     return {
-      hooks: { presentation },
+      hooks: { presentation: sessionPresentation(binding) },
       keyedHooks: {
         chatNode: key => chat.getSnapshot().nodes.source(key),
         chatNodeBottom: key => chat.getSnapshot().nodes.bottomSource(key),

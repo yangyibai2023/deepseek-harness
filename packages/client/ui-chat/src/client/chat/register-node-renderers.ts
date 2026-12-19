@@ -21,12 +21,12 @@ import { TurnTriggerNodeView } from './TurnTriggerNodeView.tsx'
  * through their own registration; the seat and the other renderers do not.
  * @param ctx - owning UI Conversation context.
  * @param performanceUsage - live statistics detail preference.
- * @param presentation - live presentation policy.
+ * @param presentationFor - per-Session live presentation policy (template encapsulation aware).
  */
 export function registerChatNodeRenderers(
   ctx: Context,
   performanceUsage: ObservableSnapshot<PerformanceUsageMode>,
-  presentation: ObservableSnapshot<ChatPresentationPolicy>,
+  presentationFor: (sessionId: string) => ObservableSnapshot<ChatPresentationPolicy>,
 ): void {
   ctx.effect(() => ctx.slots.registerFactory({
     name: 'conversation.chat.reasoning.content',
@@ -52,7 +52,7 @@ export function registerChatNodeRenderers(
     key: 'assistant-step',
     locale: NS,
     children: { 'conversation.chat.reasoning.body': { kind: 'single', scope: 'session' } },
-    inject: () => ({ hooks: { presentation } }),
+    inject: sessionId => ({ hooks: { presentation: presentationFor(String(sessionId)) } }),
   }, AssistantNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
     name: 'conversation.chat.node',
@@ -72,8 +72,12 @@ export function registerChatNodeRenderers(
     { name: 'conversation.chat.node', key: 'turn-error', locale: NS }, TurnErrorNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
     { name: 'conversation.chat.node', key: 'turn-max-tokens', locale: NS }, TurnMaxTokensNodeView))
-  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
-    { name: 'conversation.chat.node', key: 'turn-process', locale: NS }, TurnProcessNodeView))
+  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+    name: 'conversation.chat.node',
+    key: 'turn-process',
+    locale: NS,
+    inject: (sessionId: string) => ({ hooks: { presentation: presentationFor(sessionId) } }),
+  }, TurnProcessNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
     name: 'conversation.chat.node',
     key: 'turn-tail',

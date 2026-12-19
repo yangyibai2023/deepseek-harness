@@ -35,7 +35,10 @@
         "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-client-shortcuts"
       ],
-      "platform": "web"
+      "platform": "web",
+      "external": [
+        "@deepseek-ai/dsh-client-ui-conversation/client"
+      ]
     }
   },
   "scripts": {

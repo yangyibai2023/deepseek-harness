@@ -45,6 +45,7 @@ import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
 import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
 import { InputBar } from './skeleton/InputBar.tsx'
 import { todoDockEntry } from './skeleton/TodoPanel.tsx'
+import { installTemplateSessionEvents } from './templateSession.ts'
 import { installStopShortcut } from './stop-shortcut.ts'
 import { TRAJECTORY_VIEW_ID, resolveActiveView } from './view-selection.ts'
 import { en, NS, zh, type ConversationKey } from './locales.ts'
@@ -602,5 +603,6 @@ export function apply(ctx: Context, config: Config = Config({})): void {
     maxConcurrentFileUploads,
   })
   ctx.plugin(todoDockEntry)
+  ctx.effect(() => installTemplateSessionEvents(), 'ui-conversation: template session events')
   ctx.plugin(queueDockEntry)
 }

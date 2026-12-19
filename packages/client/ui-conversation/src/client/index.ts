@@ -79,6 +79,31 @@ export type {
 export type { ArbitrateKey, ArbitrateOutcome, DraftInput, DraftReference, DraftSnapshot, ReferenceInsert, TokenSpan } from './contract/draft-editor.ts'
 export type { ComposerBlock, ComposerBlocks } from './contract/composer-blocks.ts'
 
+/* ⭐O548（1219）：模板会话归属单一权威源 + 按会话技术封装状态。 */
+export {
+  AGENT_BY_TEMPLATE,
+  AGENT_BY_SNAPSHOT,
+  agentOfDraft,
+  agentOfWorkflow,
+  inferSessionAgent,
+  TITLE_BY_AGENT,
+  CONSOLE_TITLE_FALLBACK,
+  consoleTitleOf,
+} from './templateAttribution.ts'
+export type { SessionStateLike, InferredAgent } from './templateAttribution.ts'
+export type { TemplateSessionState } from './templateSession.ts'
+export {
+  deriveTemplateSessionState,
+  markTemplateSession,
+  markTemplateSessionAndPersist,
+  refreshTemplateSession,
+  resetTemplateSessionCacheForTests,
+  templateSessionFetched,
+  templateChatPackEnabled,
+  templateSessionObservable,
+  useTemplateSession,
+} from './templateSession.ts'
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Scope-addressed Conversation actions and per-Session input registry. */
@@ -87,3 +112,13 @@ declare module '@deepseek-ai/cordis' {
     uiConversation: import('./conversation/assembly.ts').UiConversation
   }
 }
+
+/* ⭐O548：模板会话任务清单包装器（纯函数，供测试与下游消费者复用）。 */
+export {
+  TEMPLATE_STANDARD_STEPS,
+  standardStepsForTemplate,
+  looksTechnical,
+  sanitizeUserStepText,
+  wrapTemplateTodos,
+} from './templateTodoView.ts'
+export type { TemplateTodoView, TemplateTodoWrapContext } from './templateTodoView.ts'
