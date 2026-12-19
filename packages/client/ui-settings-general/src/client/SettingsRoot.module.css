@@ -3,6 +3,13 @@
   flex: none;
   display: flex;
   align-items: center;
+  /* ⭐O578（1219 用户实测「手机/通知图标又挤到头像旁」）：本行会出现瞬时兄弟
+   * （桌面更新胶囊 / 连接状态指示，宽度可达 ~190px）。不换行时它们会把账户行
+   * 压到 87px，而账户行内 trigger 有 flex:none → 两个图标被推到 x≈178 贴到头像
+   * 旁，不再是右缘。允许换行 + 账户行最小内容宽度：装不下时把瞬时兄弟换到下一行，
+   * 账户行保持整行宽 → 图标永远钉在右缘；没有兄弟时仍是同一行。 */
+  flex-wrap: wrap;
+  row-gap: 4px;
   gap: 8px;
   width: calc(100% + 4px);
   margin: 4px -2px;
@@ -314,12 +321,13 @@
    * `flex: 1 1 auto; min-width: 0` 被压到内容宽，space-between 没有余量，
    * 右侧两个图标就贴到头像旁。加固：基准宽度 100%（只留可收缩的最小余地），
    * 右侧 actions 明确不收缩 + margin-left:auto 兜底钉在右缘。 */
-  flex: 1 1 100%;
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
   margin: 4px -4px;
   padding: 0 2px 0 8px;
   box-sizing: border-box;
-  min-width: 0;
+  /* ⭐O578：最小内容宽（头像+用户名+右侧两图标）——空间不足时换行而非被压扁。 */
+  min-width: max-content;
 }
 
 
@@ -523,4 +531,6 @@
   width: auto;
   margin: 0;
   padding: 0;
+  min-width: 0;
+  flex: none;
 }

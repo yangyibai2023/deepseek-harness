@@ -48,6 +48,9 @@ import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.ts
 import { SettingsDocumentStore } from './settings-document-store.ts'
 import { en, zh, type SettingsKey } from './locales.ts'
 
+/* O579：记忆入口摘除，组件 import 保留供回滚（避免 noUnusedLocals 报错）。 */
+void GlobalMemorySection
+
 /**
  * 数字人功能总开关（2026-10-22）。
  *
@@ -318,23 +321,23 @@ export function apply(ctx: ClientContext): void {
     label: () => '会员与积分',
   } as never, PlanCreditsSection))
 
-  /* ⭐O553（1219 用户令「用量还是需要的」）：恢复「用量」入口（会员与积分之后）。
-   * 暂沿用原实现（GlobalUsageSection），社区插件候选见 O553 调研清单待用户挑选。 */
+  /* ⭐O579（1219 用户令「记忆现在没有什么用，直接去掉；用量改成用量分析」）：
+   * 「记忆」入口摘除（GlobalMemorySection 组件保留，回滚=恢复本注释块）；
+   * 「用量」改名「用量分析」。 */
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'heightlab-usage',
     order: 30,
-    label: () => '用量',
+    label: () => '用量分析',
   }, GlobalUsageSection))
 
-  /* ⭐O553（1219 用户令「记忆也给去掉了？」）：恢复「记忆」入口（模型管理之后）。
-   * 暂沿用原实现（GlobalMemorySection），社区插件候选见 O553 调研清单待用户挑选。 */
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
-    id: 'heightlab-memory',
-    order: 50,
-    label: () => '记忆',
-  }, GlobalMemorySection))
+  // ⭐O579（1219）：记忆入口已摘除（用户令「不要它了」）。回滚 = 恢复下面注册块。
+  // ctx.slots.inject('settings.section', () => ctx.slots.register({
+  //   name: 'settings.section',
+  //   id: 'heightlab-memory',
+  //   order: 50,
+  //   label: () => '记忆',
+  // }, GlobalMemorySection))
 
   /* 数字人功能下线（2026-10-22 用户要求）。
    *
