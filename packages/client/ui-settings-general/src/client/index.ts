@@ -35,6 +35,7 @@ import { GlobalUsageSection } from './GlobalUsageSection.tsx'
 import { GlobalMemorySection } from './GlobalMemorySection.tsx'
 import { HeightLabAbout } from './HeightLabAbout.tsx'
 import { HeightLabPermissions } from './HeightLabPermissions.tsx'
+import { FilmSettingsSection } from './FilmSettingsSection.tsx'
 import { DesktopUpdateBadge } from './DesktopUpdateIndicator.tsx'
 import type { DesktopUpdateBridge } from '../types.ts'
 import { DesktopUpdateSource } from './desktop-update-source.ts'
@@ -338,6 +339,14 @@ export function apply(ctx: ClientContext): void {
   //   order: 50,
   //   label: () => '记忆',
   // }, GlobalMemorySection))
+
+  /* ⭐O585（1219 用户令）：智能剪辑台设置收进我们设置页。 */
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'heightlab-film',
+    order: 45,
+    label: () => '智能剪辑台',
+  } as never, FilmSettingsSection))
 
   /* 数字人功能下线（2026-10-22 用户要求）。
    *

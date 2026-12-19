@@ -32,27 +32,20 @@
   }
 }
 
+/* ⭐O578b（1219 用户令）：连接状态胶囊统一黑底白字（原黄色）；悬停只微调透明度。 */
 .warning {
-  background: var(--dsw-alias-state-warn-tertiary);
-  color: var(--dsw-alias-state-warn-label);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-label) 20%, transparent);
+  background: #0f1115;
+  color: #fff; /* hl-dark-ok */
+  border-color: transparent;
   cursor: pointer;
 }
 
 .warning:hover {
-  background: color-mix(
-    in srgb,
-    var(--dsw-alias-state-warn-tertiary),
-    var(--dsw-alias-state-warn-primary) 6%
-  );
+  background: #23262d;
 }
 
 .warning:active {
-  background: color-mix(
-    in srgb,
-    var(--dsw-alias-state-warn-tertiary),
-    var(--dsw-alias-state-warn-primary) 10%
-  );
+  background: #2c3038;
 }
 
 .warning:focus-visible {
@@ -61,9 +54,9 @@
 }
 
 .success {
-  background: var(--dsw-alias-state-success-tertiary);
-  color: var(--dsw-alias-state-success-primary);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 20%, transparent);
+  background: #0f1115;
+  color: #fff; /* hl-dark-ok */
+  border-color: transparent;
 }
 
 .icon {

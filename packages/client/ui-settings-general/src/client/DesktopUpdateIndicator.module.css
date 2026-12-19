@@ -7,10 +7,11 @@
   height: 28px;
   padding: 0 8px;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 20%, transparent);
+  /* ⭐O578b（1219 用户令）：状态胶囊统一黑底白字（与设置按钮同语言），不再用品牌蓝。 */
+  border: 1px solid transparent;
   border-radius: var(--dsw-radius-sm);
-  color: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 8%, transparent);
+  color: #fff; /* hl-dark-ok */
+  background: #0f1115;
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;

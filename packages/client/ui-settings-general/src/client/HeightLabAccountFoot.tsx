@@ -442,7 +442,7 @@ function AccountMenu({
   )
 }
 
-export function HeightLabAccountFoot({ wide, openSettings }: HeightLabAccountFootProps) {
+export function HeightLabAccountFoot({ wide, openSettings, statusIndicators }: HeightLabAccountFootProps) {
   // HeightLab：账户入口弹出「账户 / 设置」原生菜单（设置齿轮不再单独占位）。
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const [planUpgradeOpen, setPlanUpgradeOpen] = useState(false)
@@ -755,6 +755,11 @@ export function HeightLabAccountFoot({ wide, openSettings }: HeightLabAccountFoo
             {wide && <span className={css.triggerLabel}>{accountLabel}</span>}
           </button>
         </div>
+        {/* ⭐O578b（1219 用户令）：连接/更新状态固定放在头像右侧、通知按钮左侧的
+            中间空位（没有状态时不渲染，不挤压/覆盖图标）。 */}
+        {wide && statusIndicators !== undefined && statusIndicators !== null && (
+          <div className={css.accountIndicators} data-hl-account-indicators="">{statusIndicators}</div>
+        )}
         {wide && (
           <div className={css.accountActions}>
             {/* HeightLab（2026-10-19）：更多能力（原 ds-bot 的 Connect plugins），

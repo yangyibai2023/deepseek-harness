@@ -347,6 +347,19 @@
   margin-left: auto;
 }
 
+/* ⭐O578b（1219 用户令）：连接/更新状态胶囊固定在头像右侧、通知按钮左侧的
+   中间空位。flex:1 占住空隙并右对齐（贴近通知按钮而不贴头像）；无状态时该
+   容器不渲染，不占位、不挤压图标。胶囊本体由各自组件渲染（黑底白字）。 */
+.accountIndicators {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  overflow: hidden;
+}
+
 
 /* HeightLab：更新胶囊——仅在有可用更新时显示；黑底白字，
    高度与铃铛/手机一致（28px），宽度较旧版缩小约 30-40%

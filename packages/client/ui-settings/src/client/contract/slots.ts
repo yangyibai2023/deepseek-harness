@@ -9,6 +9,7 @@
  * ui-settings-general too.
  */
 
+import type { ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -152,4 +153,6 @@ export interface SettingsLauncherOwnerProps {
   openSettings: () => void
   /** @param id - registered onboarding editor to open explicitly. */
   openOnboarding: (id: string) => void
+  /** HeightLab O578b: connection/update status pills rendered between avatar and actions. */
+  statusIndicators?: ReactNode
 }

@@ -378,6 +378,25 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
     return () => window.clearTimeout(timer)
   }, [connectionIndicator])
 
+  /* ⭐O578b（1219 用户令）：「正在连接」「有新版本」两个状态不放在 triggerRow
+   * 尾部（会在宽度不够时掉到侧栏底部/挤图标），而是塞进账户行里——位于
+   * 头像右侧、手机/通知按钮左侧的中间空位；由 HeightLabAccountFoot 渲染。 */
+  const statusIndicators = wide ? (
+    <>
+      <ConnectionIndicator
+        state={desktopUpdate.presentation?.phase !== 'installing' ? connectionIndicator : undefined}
+        disconnectedLabel={t('connection.error')}
+        connectingLabel={t('connection.connecting')}
+        recoveredLabel={t('connection.connected')}
+        reconnectActionLabel={t('connection.reconnect')}
+        restartActionLabel={t('connection.restart')}
+        onReconnect={reconnect}
+      />
+      <DesktopUpdateIndicator wide={wide} hidden={connectionIndicator !== undefined && desktopUpdate.presentation?.phase !== 'installing'}
+        t={t} view={desktopUpdate} onOpen={openDesktopUpdate} />
+    </>
+  ) : undefined
+
   return (
     <>
       <div className={clsx(css.triggerRow, !wide && css.railRow)}>
@@ -385,6 +404,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
           wide, settingsOpen: open, openSettings: actions.open,
           ...(shortcut?.keys.length ? { settingsShortcut: { keys: shortcut.keys, aria: shortcut.aria } } : {}),
           openOnboarding: (id) => { close(); setRequestedOnboarding(id) },
+          statusIndicators,
         }, { fallback: <Tooltip disabled={open} label={t('trigger')} shortcutKeys={shortcut?.keys}>
           <button
             type="button"
@@ -398,17 +418,6 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
             {renderSlot('settings.trigger', { wide })}
           </button>
         </Tooltip> })}
-        <ConnectionIndicator
-          state={wide && desktopUpdate.presentation?.phase !== 'installing' ? connectionIndicator : undefined}
-          disconnectedLabel={t('connection.error')}
-          connectingLabel={t('connection.connecting')}
-          recoveredLabel={t('connection.connected')}
-          reconnectActionLabel={t('connection.reconnect')}
-          restartActionLabel={t('connection.restart')}
-          onReconnect={reconnect}
-        />
-        <DesktopUpdateIndicator wide={wide} hidden={connectionIndicator !== undefined && desktopUpdate.presentation?.phase !== 'installing'}
-          t={t} view={desktopUpdate} onOpen={openDesktopUpdate} />
       </div>
       {doctorOpen && <ConnectionDoctor onClose={() => setDoctorOpen(false)} />}
       {open && (

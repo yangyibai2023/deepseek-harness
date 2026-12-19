@@ -96,7 +96,9 @@
    * ⛔ 不要再加宽（>1/3 会盖住中间区的可点区域，用户点正文时误触）。
    * ⚠️ 感应带只在**折叠态**渲染，展开态不存在（见 AppFrame.tsx 的条件）。 */
   width: 93px;
-  z-index: 20;
+  /* ⭐O583（1219 用户实测「从更多能力打开剪辑台后左栏折叠按钮消失」）：hub/剪辑台
+   * 覆盖层 z-index 40，感应带与折叠按钮/浮层必须压在其上，否则折叠后无法再展开。 */
+  z-index: 59;
   /* 完全不可见：不可见但可命中 */
   background: transparent;
 }
@@ -108,7 +110,7 @@
   top: var(--hl-frame-gap, 8px);
   bottom: var(--hl-frame-gap, 8px);
   width: 280px;
-  z-index: 30;
+  z-index: 60;
   /* 折叠时整块推到屏幕外：位移量 = 自身宽 + 左边距，保证完全看不见 */
   transform: translateX(calc(-100% - var(--hl-frame-gap, 8px)));
   /* 与展开态同一块灰底 + 圆角，浮起来像一张卡（左右都圆，因为四周都有留白） */
@@ -160,7 +162,7 @@
   top: 6px;
   width: 28px;
   height: 28px;
-  z-index: 25;
+  z-index: 61;
   display: inline-flex;
   align-items: center;
   justify-content: center;
