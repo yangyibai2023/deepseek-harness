@@ -126,6 +126,8 @@ interface WizardSnapshot {
   wardrobeImgs?: PickedFile[]
   /** O176e：从资产空间选中的整装人物（形象+声音）。null/缺省 = 用户自己传图。 */
   characterAsset?: CharacterAssetRow | null
+  /** ⭐O555：用户是否点开了「自定义上传」人物照片（与选资产互斥；仅控制上传区展开）。 */
+  characterCustom?: boolean
   sceneImgs: PickedFile[]
   copyMode: 'keep' | 'rewrite' | 'keep_product' | 'full'
   voiceMode: 'keep' | 'ai' | 'asset'
@@ -446,6 +448,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [assetList, setAssetList] = useState<VoiceAssetRow[]>([])
   /* ⭐O176e：选中的人物资产（可空 = 用户自己传图，保持旧路径）。 */
   const [characterAsset, setCharacterAsset] = useState<CharacterAssetRow | null>(null)
+  /* ⭐O555（1219 用户实测「选了资产，下面上传框还在，体验不好」）：
+   * 人物来源互斥三选一——资产卡 / 「自定义上传」卡（点了才展开上传区）/ 都不选=保持原片。
+   * 选了资产时上传区整块不出现（照片保留在草稿里，切回自定义可恢复）。 */
+  const [characterCustom, setCharacterCustom] = useState(false)
   /** 人物资产清单（进「换人物」屏时按需加载）。 */
   const [characterList, setCharacterList] = useState<CharacterAssetRow[]>([])
   /* ⭐O497（1215 用户实测：形象定制里新建人物成功，回到本向导「换上你的人物」看不到，
@@ -829,6 +835,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         }
         if (Array.isArray(snap.productImgs)) setProductImgs(rehydrateImages(snap.productImgs))
         if (Array.isArray(snap.characterImgs)) setCharacterImgs(rehydrateImages(snap.characterImgs))
+        /* ⭐O555：恢复自定义上传展开态（旧快照没该字段：有照片且没选资产 → 视为自定义）。 */
+        if (typeof snap.characterCustom === 'boolean') setCharacterCustom(snap.characterCustom)
+        else if (Array.isArray(snap.characterImgs) && snap.characterImgs.length > 0
+          && (snap.characterAsset === undefined || snap.characterAsset === null)) setCharacterCustom(true)
         if (Array.isArray(snap.wardrobeImgs)) setWardrobeImgs(rehydrateImages(snap.wardrobeImgs))
         if (Array.isArray(snap.sceneImgs)) setSceneImgs(rehydrateImages(snap.sceneImgs))
         if (snap.copyMode === 'keep' || snap.copyMode === 'rewrite' || snap.copyMode === 'keep_product' || snap.copyMode === 'full') setCopyMode(snap.copyMode)
@@ -960,6 +970,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       wardrobeDesc,
       wardrobeImgs,
       characterAsset,
+      characterCustom,
       sceneImgs,
       copyMode,
       voiceMode,
@@ -1001,7 +1012,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     }, 800)
     return () => { if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current) }
   }, [hydrated, sessionId, stepDone, completedAt, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
-    characterImgs, characterMode, wardrobeDesc, wardrobeImgs, characterAsset, sceneImgs, copyMode, voiceMode, voiceAsset,
+    characterImgs, characterMode, wardrobeDesc, wardrobeImgs, characterAsset, characterCustom, sceneImgs, copyMode, voiceMode, voiceAsset,
     ratio, resolution, copyDraft,
     deliverable, sourceVideo, posterSets, resultNote, failureNote, source, visited, prog, generating])
 
@@ -1328,14 +1339,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       ? '- ⭐换场景：每段生成**必须传 scene_swap**（只写目标场景本身：空间/材质/陈设/光线氛围，按用户上传的场景图描述）；'
         + `⛔ scene_swap 里不要写人物/外观/动作/机位/运镜/字幕/台词；并把场景参考图按 image_urls 传参${sceneImgs.length > 0 ? '（用户已上传场景参考图）' : '（⚠️ 未检测到场景参考图，请提示用户先上传）'}。`
       : ''
-    const wardrobeSwapLine = contractView.wardrobe === 'replace'
+    /* ⭐O555/P0-3：服装能力的依据 = 描述 **或** 服装参考图（两条人物参考路径——资产人物/自定义上传——都走同一句）。 */
+    const hasWardrobeRef = wardrobeDesc.trim() !== '' || wardrobeImgs.length > 0
+    const wardrobeSwapLine = contractView.wardrobe === 'replace' && hasWardrobeRef
       ? (characterMode === 'full_person'
-        ? (wardrobeDesc.trim() !== ''
-          ? `- ⭐换整个人（服装补充）：每段生成可传 wardrobe_swap 补充服装要求（只写服装本身${wardrobeDesc.trim() !== '' ? `：${wardrobeDesc.trim()}` : ''}），⛔ 不要写脸/发型/动作/镜头/台词。`
-          : '')
-        : `- ⭐换服装（${modeBrief}）：每段生成**必须传 wardrobe_swap**（只写服装本身：款式/颜色/材质/版型/配饰`
+        ? '- ⭐换整个人（服装补充）：每段生成可传 wardrobe_swap 补充服装要求（只写服装本身：款式/颜色/材质/版型/配饰'
           + (wardrobeDesc.trim() !== '' ? `；用户指定：${wardrobeDesc.trim()}` : '')
-          + `）${wardrobeImgs.length > 0 ? '，并把服装参考图按 image_urls 传参' : ''}；`
+          + `）${wardrobeImgs.length > 0 ? '，并把服装参考图按 image_paths 传参' : ''}；覆盖人物参考图里的衣服，⛔ 不要写脸/发型/动作/镜头/台词。`
+        : `- ⭐换服装（${modeBrief}）：每段生成**必须传 wardrobe_swap**（只写服装本身：款式/颜色/材质/版型/配饰`
+          + (wardrobeDesc.trim() !== '' ? `；用户指定：${wardrobeDesc.trim()}` : '；按服装参考图描述')
+          + `）${wardrobeImgs.length > 0 ? '，并把服装参考图按 image_paths 传参' : ''}；`
           + '⛔ wardrobe_swap 里不要写脸/发型/动作/镜头/台词，⛔ 不要写「参考视频」。'
           + (characterMode === 'wardrobe_only'
             ? '⛔ 只换服装：脸/五官/发型/肤色/手部保持原片，⛔ 不换脸。'
@@ -3175,59 +3188,82 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         {characterNeedsFace
           ? (
             <>
+              {/* ⭐O555（1219 用户实测「选了资产，下面上传框还在，体验不好」）：
+               * 人物来源互斥三选一——资产卡 / 「自定义上传」卡（点了才展开上传区）/ 都不选=保持原片。
+               * 选资产即收起上传区（照片保留草稿，切回自定义可恢复）。 */}
               <div className={css.wizSub}>
-                从「我的资产」里选一个现成人物，或自己传 1~3 张照片；都不选 = 保持原片人物。
+                人物参考（三选一）：从「我的资产」里选一个现成人物，或点「自定义上传」传 1~3 张照片；都不选 = 保持原片人物。
               </div>
               {(characterAsset === null && characterImgs.length === 0 && changes.character)
                 ? <div className={css.wizSub} style={{ color: '#8a6d3b' }}>还没选人物参考：这一项将按「保持原片人物」处理（不会换人）。</div>
                 : null}
-              {/* ⭐O176e：现成人物资产（一段视频 = 形象+声音）。选中后优先于上传的照片。 */}
-              {characterList.length > 0 ? (
-                <div className={css.wizChoices}>
-                  {characterList.map((a) => {
-                    const on = characterAsset?.ref === a.ref
-                    return (
-                      <button
-                        key={a.ref}
-                        type="button"
-                        className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
-                        onClick={() => {
-                          /* ⭐⭐⭐O176g/O498：选人物不再自动改声音（声音由契约/选声音屏决定）；
-                           * 只负责选中人物 + 把人物偏好落盘（下游读 video-pref.json）。 */
-                          const next = on ? null : a
-                          setCharacterAsset(next)
-                          /* ⭐O531：选了自带原声的人物资产，默认就用他本人的声音（H3 原生 audio_urls，不走 TTS）；
-                           * ⭐O533（1218 审计）：只在该用户尚未手动改过声音档时应用默认，避免覆盖用户显式选择
-                           * （voiceModeTouchedRef 在点击声音卡时置位）。 */
-                          if (next !== null && hasSpeech && !voiceModeTouchedRef.current
-                            && (next.audioUrl !== null || contractView.copy === 'rewrite')) {
-                            setVoiceMode('asset')
-                            setVoiceAsset(null)
-                          } else if (next === null && voiceMode === 'asset' && voiceAsset === null) {
-                            setVoiceMode('ai')
-                          }
-                          void persistCharacterPreference(next)
-                        }}
-                      >
-                        <span className={css.wizChoiceTitle}>{a.name}</span>
-                        <span className={css.wizChoiceDesc}>
-                          {!hasSpeech
-                            ? '形象（原片无口播：声音保留原片）'
-                            : a.audioUrl !== null ? '形象 + 声音' : '只有形象（另配声音资产）'}
-                          {on ? ' · 已选，点一下取消' : ''}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-              ) : null}
-              {characterList.length > 0 ? (
-                <div className={css.wizSub} style={{ marginTop: 2 }}>或者自己传照片：</div>
-              ) : null}
-              {imagePicker('character', characterImgs, 3, i => setCharacterImgs(characterImgs.filter((_, idx) => idx !== i)))}
-              {characterAsset !== null && characterImgs.length > 0 ? (
-                <div className={css.wizSub}>已选资产人物时，上传的照片不会被使用。</div>
-              ) : null}
+              {/* ⭐O176e：现成人物资产（一段视频 = 形象+声音）。 */}
+              <div className={css.wizChoices}>
+                {characterList.map((a) => {
+                  const on = characterAsset?.ref === a.ref && !characterCustom
+                  return (
+                    <button
+                      key={a.ref}
+                      type="button"
+                      className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
+                      onClick={() => {
+                        /* ⭐⭐⭐O176g/O498：选人物不再自动改声音（声音由契约/选声音屏决定）；
+                         * 只负责选中人物 + 把人物偏好落盘（下游读 video-pref.json）。 */
+                        const next = on ? null : a
+                        if (next !== null) setCharacterCustom(false)
+                        setCharacterAsset(next)
+                        /* ⭐O531：选了自带原声的人物资产，默认就用他本人的声音（H3 原生 audio_urls，不走 TTS）；
+                         * ⭐O533（1218 审计）：只在该用户尚未手动改过声音档时应用默认，避免覆盖用户显式选择
+                         * （voiceModeTouchedRef 在点击声音卡时置位）。
+                         * ⭐O555/P0-4：同时预选该人物原声为当前音量资产——声音屏不用再点一次同一个人。 */
+                        if (next !== null && hasSpeech && !voiceModeTouchedRef.current
+                          && (next.audioUrl !== null || contractView.copy === 'rewrite')) {
+                          setVoiceMode('asset')
+                          setVoiceAsset(next.audioUrl !== null
+                            ? { id: `charvoice:${next.ref}`, name: `${next.name}（形象定制原声）`, audioUrl: next.audioUrl, isCharacterVoice: true }
+                            : null)
+                        } else if (next === null && voiceMode === 'asset' && voiceAsset === null) {
+                          setVoiceMode('ai')
+                        }
+                        void persistCharacterPreference(next)
+                      }}
+                    >
+                      <span className={css.wizChoiceTitle}>{a.name}</span>
+                      <span className={css.wizChoiceDesc}>
+                        {!hasSpeech
+                          ? '形象（原片无口播：声音保留原片）'
+                          : a.audioUrl !== null ? '形象 + 声音' : '只有形象（另配声音资产）'}
+                        {on ? ' · 已选，点一下取消' : ''}
+                      </span>
+                    </button>
+                  )
+                })}
+                <button
+                  type="button"
+                  className={`${css.wizChoice} ${characterCustom ? css.wizChoiceOn : ''}`}
+                  onClick={() => {
+                    const next = !characterCustom
+                    setCharacterCustom(next)
+                    if (next && characterAsset !== null) {
+                      setCharacterAsset(null)
+                      void persistCharacterPreference(null)
+                    }
+                  }}
+                >
+                  <span className={css.wizChoiceTitle}>{characterCustom ? '✓ 自定义上传' : '＋ 自定义上传'}</span>
+                  <span className={css.wizChoiceDesc}>
+                    自己传 1~3 张人物照片{characterImgs.length > 0 ? `（草稿已存 ${characterImgs.length} 张）` : ''}
+                  </span>
+                </button>
+              </div>
+              {characterCustom
+                ? (
+                  <div style={{ marginTop: 2 }}>
+                    <div className={css.wizSub}>上传人物照片（1~3 张；再点一次「自定义上传」可收起）：</div>
+                    {imagePicker('character', characterImgs, 3, i => setCharacterImgs(characterImgs.filter((_, idx) => idx !== i)))}
+                  </div>
+                )
+                : null}
             </>
           )
           : null}
@@ -3236,8 +3272,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             <>
               <div className={css.wizSub}>
                 {characterMode === 'full_person'
-                  ? '服装随人物参考一起换；想补充说明或指定某套服装，可写在下面（选填）。'
-                  : '把原片的衣服配饰换成新服装：写清款式/颜色/材质，或传 1~3 张服装参考图。'}
+                  ? '服装（可选）：默认随人物参考一起换；想指定某套服装，可写描述或传参考图（覆盖人物参考里的衣服）。'
+                  : '把原片的衣服配饰换成新服装：写清款式/颜色/材质，或传 1~3 张服装参考图（至少填一项）。'}
               </div>
               <div
                 style={{
