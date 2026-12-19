@@ -53,7 +53,8 @@ export interface PlanCatalog2026 {
   boosterEligible?: boolean
 }
 
-type Tab = 'p' | 'e' | 'c' | 'b'
+/* ⭐O564 修订（用户令）：新增「体验套餐」独立标签（在「个人版」左侧）；默认仍停在「个人版」。 */
+type Tab = 't' | 'p' | 'e' | 'c' | 'b'
 
 function priceText(t: PlanTier2026View): string {
   return (t.videoCreditsPerSecond / 1000).toFixed(2)
@@ -87,7 +88,7 @@ function FeatureLine({ text }: { text: string }): React.ReactElement {
 export function PlanUpgrade2026({ close: _close }: { close: () => void }): React.ReactElement {
   const [data, setData] = useState<PlanCatalog2026 | null>(null)
   const [loadError, setLoadError] = useState<string>()
-  const [tab, setTab] = useState<Tab>('p')
+  const [tab, setTab] = useState<Tab>('p') /* 默认「个人版」，不默认体验套餐 */
   const [busyKey, setBusyKey] = useState<string>()
   const [error, setError] = useState<string>()
   const [agreementAccepted, setAgreementAccepted] = useState(true)
@@ -216,7 +217,7 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
   const trial = tiers.find(t => t.id === 'trial')
   const solo = tiers.find(t => t.id === 'solo')
   const enterprise = tiers.filter(t => t.id !== 'trial' && t.id !== 'solo')
-  /* ⭐O564 修订（用户截屏）：体验套餐只在「个人版」tab（个人版卡片左侧）；「套餐对比」保持原四档四列。 */
+  /* ⭐O564 修订（用户截屏/二次纠正）：体验套餐是独立 tab（位于「个人版」左侧），默认仍显示「个人版」；「套餐对比」保持原四档四列。 */
   const compareTiers = tiers.filter(t => t.id !== 'trial')
   /* ⭐O564：体验套餐不可购买加油包（仅四档付费会员可购）。 */
   const boosterBlocked = data.boosterEligible === false
@@ -332,7 +333,10 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
 
       <div className={css.tabs}>
         <div className={css.tabBox} role="tablist" aria-label="套餐分类">
-          {([['p', '个人版'], ['e', '企业版'], ['c', '套餐对比'], ['b', '加油包']] as const).map(([key, label]) => (
+          {(trial !== undefined
+            ? ([['t', '体验套餐'], ['p', '个人版'], ['e', '企业版'], ['c', '套餐对比'], ['b', '加油包']] as const)
+            : ([['p', '个人版'], ['e', '企业版'], ['c', '套餐对比'], ['b', '加油包']] as const)
+          ).map(([key, label]) => (
             <button
               key={key} type="button" role="tab" aria-selected={tab === key}
               className={tab === key ? `${css.tab} ${css.tabOn}` : css.tab}
@@ -344,9 +348,12 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
 
       {error !== undefined && <div className={css.error} role="alert">下单失败：{error}</div>}
 
+      {tab === 't' && trial !== undefined && (
+        <div className={css.cardsRow}>{renderCard(trial, selectedId === trial.id)}</div>
+      )}
+
       {tab === 'p' && (
         <div className={css.cardsRow}>
-          {trial !== undefined && renderCard(trial, selectedId === trial.id)}
           {solo !== undefined && renderCard(solo, selectedId === solo.id)}
         </div>
       )}
