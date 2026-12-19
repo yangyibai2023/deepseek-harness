@@ -285,7 +285,7 @@ export const InputBar = memo(function InputBar({
      *
      * 用户只看到模板名（如「中文爽剧带货」）；发送时序列化为 detail.prompt
      * （完整执行指令，含 skill 路径）。这样商业版界面上不会出现
-     * `heightlab-studio-router` / `~/.heightlab/yunj-skills/...` 这类内部细节。
+     * `heightlab-studio-router` / `~/.heightlab/heightlab-skills/...` 这类内部细节。
      *
      * 为什么走芯片而不是 setDraft：芯片是整体不可分割的实体（删除即整块删），
      * 用户可以接着在后面补充需求，两者一起发送。这正是「选中一个东西」的语义。

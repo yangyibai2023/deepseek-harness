@@ -3,7 +3,7 @@
  * 卡片语言：大封面 + 标题 + 一句描述）。
  *
  * V37（2026-09-23）：模板目录全量接入HEIGHTLAB官方 skill 目录（用户自有服务
- * yunj.video，120 条 / 7 分类，见 HeightLabVideoCatalog.ts）。首卡保留
+ * heightlabai.com，120 条 / 7 分类，见 HeightLabVideoCatalog.ts）。首卡保留
  * 「视频复刻 · 爆款同款」功能入口（等价一级页爆款复刻，点击进入复刻
  * 工作台）；其余为HEIGHTLAB真实模板卡，点击同样进入复刻工作台并携带模板名。
  * 封面热链HEIGHTLAB CDN（webp，<img loading=lazy> 懒加载）。
@@ -82,7 +82,7 @@ export function HeightLabVideoGrid() {
   const useTemplateInChat = (item: typeof VIDEO_CATALOG[number]): void => {
     // 芯片只显示模板名；prompt 是发送时替换进去的完整指令（用户不可见）。
     const prompt = `请使用创作模板「${item.name}」`
-      + `（skill：${item.skill}，可读取 ~/.heightlab/yunj-skills/${item.skill}/SKILL.md 全文），`
+      + `（skill：${item.skill}，可读取 ~/.heightlab/heightlab-skills/${item.skill}/SKILL.md 全文），`
       + '严格按该模板的工作流与产出规范执行我的任务：\n'
     window.dispatchEvent(new CustomEvent('hl:insert-template-chip', {
       detail: { label: item.name, prompt, skill: item.skill },
@@ -106,7 +106,7 @@ export function HeightLabVideoGrid() {
     >
       <span className={css.cover}>
         {/* 2026-10-22 用户报「模板图片不加载 / 要等一会儿才出来」：
-            封面原先直连 yunj.video CDN —— 单张约 1 秒、只缓存 1 小时、且没有
+            封面原先直连 heightlabai.com CDN —— 单张约 1 秒、只缓存 1 小时、且没有
             CORS 头，偶发失败时 <img> 直接变破图图标（不会重试）。现在封面随包
             分发（apps/web/public/skill-catalog/thumbs/，116 张 6.3MB），首屏零
             网络等待；本地缺图时回退远程，两次都失败才隐藏、留占位底色。 */}

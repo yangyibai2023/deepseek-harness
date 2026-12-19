@@ -59,7 +59,7 @@ const LABELS: Partial<Record<Screen, string>> = {
 const TRANSIENT: Screen[] = ['planning', 'generating']
 
 /**
- * 七种模式（对齐章程 §1 与 `heightlab-studio-ecommerce-images` 的 YJ-401-01~07）。
+ * 七种模式（对齐章程 §1 与 `heightlab-studio-ecommerce-images` 的 HL-401-01~07）。
  * ⛔ 用户没说清就必须先问——不要静默采用 01。
  */
 const MODES = [
@@ -407,7 +407,7 @@ export function DianshangWizard(props: TemplateWizardProps): ReactNode {
       '【模板创作任务】电商图片 · 生成方案',
       '（执行前先读章程 skill：`heightlab-agent-dianshang`。读不到就如实说明，不要凭猜测执行）',
       '',
-      `模式：**${modeName}**（YJ-401-${mode}）`,
+      `模式：**${modeName}**（HL-401-${mode}）`,
       `商品图（用户上传）：${productImgs.map(p => p.path).filter(Boolean).join('、') || '（未上传）'}`,
       productName !== '' ? `商品名称：${productName}` : '商品名称：（未填，如能从图识别请填，不能则留空）',
       sellingPoints !== '' ? `核心卖点：${sellingPoints}` : '核心卖点：（未填，只能使用图里能直接看到的客观特征，⛔ 不要编造功效/参数）',
@@ -474,7 +474,7 @@ export function DianshangWizard(props: TemplateWizardProps): ReactNode {
       '【模板创作任务】电商图片 · 开始生成',
       '（执行前先读章程 skill：`heightlab-agent-dianshang`）',
       '',
-      `模式：**${modeName}**（YJ-401-${mode}）｜数量：**${String(count)} 张**｜尺寸：${sizeText}`,
+      `模式：**${modeName}**（HL-401-${mode}）｜数量：**${String(count)} 张**｜尺寸：${sizeText}`,
       hasProductImg ? `商品图（已归一化后作为参考）：${productImgs.map(p => p.path).filter(Boolean).join('、')}` : '',
       planDraft.trim() !== '' ? `【已确认的逐张方案】\n${planDraft.trim()}` : '',
       '',

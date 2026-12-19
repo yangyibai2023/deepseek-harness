@@ -37,7 +37,9 @@ export type HeroCategory =
  * 用户只要求对齐；对齐由 flex 容器（display:inline-flex+alignItems:center）
  * 与 display:block 共同保证，实测 0.3px。 */
 const artSvg = { fill: 'none', viewBox: '0 0 36 36', style: { display: 'block', flexShrink: 0 } }
-const S = { stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+/* O562（1219）：图标线条收细到 2.1（36 网格 → 16px 渲染约 0.93px），更接近原生
+ * Outline 图标集；对齐由统一的 18px 图标槽 + 18px 行高的文字槽保证。 */
+const S = { stroke: 'currentColor', strokeWidth: 2.1, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
 const ArtAll = (): ReactNode => (
   <svg {...artSvg} width={16} height={16} aria-hidden="true">
@@ -141,12 +143,12 @@ const AGENT_BY_CARD_NAME: Readonly<Record<string, string>> = {
 export const HERO_ALL_ITEMS: Array<{ name: string; short: string; tagline: string; refId: string; chatOnly?: boolean }> = [
   { name: '爆款视频复刻', short: '爆款', tagline: '对标爆款，逐镜复刻', refId: 'skill-test-41-baokuan-1bi1-duibiao-fuke' },
   { name: '口播视频制作', short: '口播', tagline: '真人感口播，一键成片', refId: 'skill-test-38-jimeng-zixuan-changjing-koubo' },
-  { name: '带货视频制作', short: '带货', tagline: 'UGC 带货，脚本到成片', refId: 'yj-301-original-ugc' },
+  { name: '带货视频制作', short: '带货', tagline: 'UGC 带货，脚本到成片', refId: 'hl-301-original-ugc' },
   { name: 'Vlog 视频制作', short: 'Vlog', tagline: '生活记录，电影感剪辑', refId: 'skill-test-05-shenghuo-weijuchang' },
   { name: '小红书图文生成', short: '小红', tagline: '种草图文，爆款排版', refId: 'skill-test-03-tandian-daka-zhongcao' },
-  { name: '电商图片制作', short: '电商', tagline: '主图详情，整套出图', refId: 'yj-401-original-main-detail' },
-  { name: '海报图片制作', short: '海报', tagline: '营销海报，品牌质感', refId: 'yj-401-commercial-poster' },
-  { name: 'PPT 一键生成', short: 'PPT', tagline: '一句话生成演示文稿', refId: 'yj-402-white-background-main', chatOnly: true },
+  { name: '电商图片制作', short: '电商', tagline: '主图详情，整套出图', refId: 'hl-401-original-main-detail' },
+  { name: '海报图片制作', short: '海报', tagline: '营销海报，品牌质感', refId: 'hl-401-commercial-poster' },
+  { name: 'PPT 一键生成', short: 'PPT', tagline: '一句话生成演示文稿', refId: 'hl-402-white-background-main', chatOnly: true },
 ]
 
 type ResolvedHeroItem = typeof VIDEO_CATALOG[number] & {
@@ -253,7 +255,7 @@ export function openCatalogItem(item: HeroCardItem): void {
    * 接入顺序建议：一个模板的向导真机验证通过后，才加一行。 */
   /* key 用 **displayName**（HERO_ALL_ITEMS 里我们自己写的固定展示名），
    * 不用 item.id——id 来自 VIDEO_CATALOG 的解析结果，实测与 refId 不一致
-   * （点「海报图片制作」时拿到的是 yj-401-original-main-detail 的 schema）。
+   * （点「海报图片制作」时拿到的是 hl-401-original-main-detail 的 schema）。
    * displayName 是 resolveHeroItem 直接赋的 `entry.name`，是唯一稳定锚点。 */
   const AGENT_READY: Record<string, string> = {
     海报图片制作: 'poster',   // O175az 打样
@@ -287,7 +289,7 @@ export function openCatalogItem(item: HeroCardItem): void {
    * → `AGENT_READY[目录名]` 查不到 → 落到下面的 `hl-template-console` 旧工作台分支。
    *
    * 后果（实测）：旧工作台按 `skill` 取 schema，而目录项 skill 是
-   * `heightlab-studio-router` → `SKILL_ALIASES` 别名到 `yunjing-studio-original-ugc`
+   * `heightlab-studio-router` → `SKILL_ALIASES` 别名到 `heightlab-studio-original-ugc`
    * （16 字段）→ 再叠 4 个口播扩展 = **20 字段 / 标准模式 21 步**，
    * 标题还显示「原创 UGC 1.0 · 经典广告」。**名实完全不符**。
    *
@@ -393,6 +395,8 @@ const barStyle: CSSProperties = {
   /* O134（2026-11-28 用户六次拍板）：全页灰色统一——胶囊底/托盘底/侧栏底
    * 同一个 token（--dsw-specific-sidebar-fill），不再各调各的 rgba。 */
   background: 'var(--dsw-specific-sidebar-fill, #f9fafb)',
+  /* O562：加 1px 内描边（低对比）+ 选中药丸轻投影，层次更干净。 */
+  boxShadow: 'inset 0 0 0 1px var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.04))',
   /* 九轮拍板（2026-11-28）：容器内边距还原 4（七轮 3 把整条压矮了）；
    * 窄边框观感改由**加高白色药丸**实现（按钮上下 5→8px）——灰环占比
    * 变小=窄边框，且横排整体高度不缩。 */
@@ -430,22 +434,32 @@ export function HeroCategoryBar({ selected, onSelect, compact = false }: {
               aria-selected={active}
               onClick={() => { onSelect(id) }}
               style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6,
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                gap: 6, height: compact ? 30 : 34,
                 border: 'none',
                 background: active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'transparent',
                 color: active ? 'var(--dsw-alias-label-primary, #1a1a1a)' : 'var(--dsw-alias-label-secondary, #666)',
                 /* O134 十六轮：压缩态药丸收窄（6/9 vs 完整态 8/13）——挤压态
                  * 一排 6 颗正好放下（16 轮实锤：8/13 在 413px 里换行）。 */
                 borderRadius: 999, flexShrink: 1, minWidth: 0,
-                padding: compact ? '6px 9px' : '8px 13px', fontSize: 13, cursor: 'pointer',
+                padding: compact ? '0 9px' : '0 13px', fontSize: 13, lineHeight: 1, cursor: 'pointer',
                 transition: 'background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease',
-                boxShadow: active ? '0 1px 4px rgba(0,0,0,0.10)' : 'none',
+                boxShadow: active
+                  ? '0 1px 2px rgba(0,0,0,0.06), 0 0 0 0.5px rgba(0,0,0,0.04)'
+                  : 'none',
+                whiteSpace: 'nowrap',
               }}
               onMouseEnter={(e) => { if (!active) e.currentTarget.style.color = 'var(--dsw-alias-label-primary, #1a1a1a)' }}
               onMouseLeave={(e) => { if (!active) e.currentTarget.style.color = 'var(--dsw-alias-label-secondary, #666)' }}
             >
-              <Art />
-              <span style={{ fontWeight: active ? 600 : 400 }}>{compact ? PILL_SHORT[id] : label}</span>
+              {/* O562：图标与文字各占固定 18px 行高槽（alignItems:center + lineHeight:18），
+               * 消除 svg 基线与文字字框高度差导致的「图标略高/不齐」。 */}
+              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 18, height: 18, flexShrink: 0 }}>
+                <Art />
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', height: 18, lineHeight: '18px', fontWeight: active ? 600 : 400, letterSpacing: '0.01em' }}>
+                {compact ? PILL_SHORT[id] : label}
+              </span>
             </button>
           )
         })}

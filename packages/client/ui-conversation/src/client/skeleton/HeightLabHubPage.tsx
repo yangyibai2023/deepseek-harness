@@ -198,55 +198,55 @@ export const STUDIO_CARDS: StudioCard[] = [
 export const MODULE_TEMPLATE_IDS: Record<string, readonly string[]> = {
   // 达人带货：主播系 + 服装博主/试穿系 + 安利/种草系 + 主理人系
   'influencer-selling': [
-    'yj-320-adaptive-scene-host', 'yj-320-car-host', 'yj-320-host-product-showcase', 'yj-320-fashion-store-presenter',
-    'yj-320-female-fashion-blogger', 'yj-320-male-fashion-blogger', 'yj-320-male-fashion-first-frame',
-    'yj-320-fashion-beat-change', 'yj-320-garment-product-only', 'skill-test-21-nvzhuang-jiefang-shichuan',
+    'hl-320-adaptive-scene-host', 'hl-320-car-host', 'hl-320-host-product-showcase', 'hl-320-fashion-store-presenter',
+    'hl-320-female-fashion-blogger', 'hl-320-male-fashion-blogger', 'hl-320-male-fashion-first-frame',
+    'hl-320-fashion-beat-change', 'hl-320-garment-product-only', 'skill-test-21-nvzhuang-jiefang-shichuan',
     'skill-test-19-nvzhuang-dian-shangshen', 'skill-test-18-nvzhuang-bozhu-chuanda', 'skill-test-20-nanzhuang-xingnan-anli',
     'skill-test-22-chaoliu-nanzhuang-duijing', 'skill-test-31-quanneng-zhongcao-nvzhubo', 'skill-test-14-zhenren-koubei-anli',
     'skill-test-16-jietou-luren-anli', 'skill-test-39-chenei-suishoupai-tongqin-anli', 'skill-test-32-quanpinlei-wanneng-daihuo',
-    'yj-320-brand-craftsman', 'yj-320-export-factory-owner', 'yj-320-warehouse-owner', 'yj-320-struggling-creator',
-    'yj-320-craftsman-live-clip', 'skill-test-23-pinpai-zhuliren-jiangxin', 'skill-test-09-maican-zhuliren-shuaimai',
+    'hl-320-brand-craftsman', 'hl-320-export-factory-owner', 'hl-320-warehouse-owner', 'hl-320-struggling-creator',
+    'hl-320-craftsman-live-clip', 'skill-test-23-pinpai-zhuliren-jiangxin', 'skill-test-09-maican-zhuliren-shuaimai',
   ],
   // 产品评测：开箱/对比实测/横评/痛点/用前用后/证言/探店
   'product-review': [
-    'yj-320-unboxing-review', 'skill-test-10-zhenshi-kaixiang-ceping', 'yj-320-comparison-test',
-    'skill-test-11-yinghe-hengping-shice', 'yj-320-pain-unbox-review', 'yj-320-pain-first-five-shot',
+    'hl-320-unboxing-review', 'skill-test-10-zhenshi-kaixiang-ceping', 'hl-320-comparison-test',
+    'skill-test-11-yinghe-hengping-shice', 'hl-320-pain-unbox-review', 'hl-320-pain-first-five-shot',
     'skill-test-35-tongdian-chaixiang-bidan-sanlian', 'skill-test-34-tongdian-baoji-yizhao',
-    'skill-test-12-yongqian-yonghou-fanzhuan', 'yj-320-before-after', 'yj-320-testimonial',
-    'yj-320-store-reviewer', 'skill-test-03-tandian-daka-zhongcao',
+    'skill-test-12-yongqian-yonghou-fanzhuan', 'hl-320-before-after', 'hl-320-testimonial',
+    'hl-320-store-reviewer', 'skill-test-03-tandian-daka-zhongcao',
   ],
   // 直播切片：原生/主理人/高光逼单
   'live-clip': [
-    'yj-320-live-clip', 'yj-320-craftsman-live-clip', 'skill-test-42-zhibo-qiepian-gaoguang-bidan',
+    'hl-320-live-clip', 'hl-320-craftsman-live-clip', 'skill-test-42-zhibo-qiepian-gaoguang-bidan',
   ],
   // IP 口播：口播系 + 一镜到底 + 主播系（与带货主播系有意重叠）
   'ip-talk': [
     'skill-test-38-jimeng-zixuan-changjing-koubo', 'skill-test-40-jianshenfang-8miao-baofa-koubo',
-    'yj-320-gym-one-shot', 'yj-320-warehouse-one-take', 'yj-320-adaptive-scene-host',
-    'yj-320-host-product-showcase', 'yj-320-car-host', 'yj-320-fashion-store-presenter',
+    'hl-320-gym-one-shot', 'hl-320-warehouse-one-take', 'hl-320-adaptive-scene-host',
+    'hl-320-host-product-showcase', 'hl-320-car-host', 'hl-320-fashion-store-presenter',
   ],
-  // 知识讲解：沉浸式教程 ×2 + YJ-402 图解全家桶（图解=该模块的讲解载体）
+  // 知识讲解：沉浸式教程 ×2 + HL-402 图解全家桶（图解=该模块的讲解载体）
   'knowledge-tutorial': [
-    'yj-320-tutorial-howto', 'skill-test-17-chenjin-shoubashou-jiaocheng',
-    'yj-402-attribute-guide', 'yj-402-benefits-infographic', 'yj-402-brand-closing-banner',
-    'yj-402-components-structure', 'yj-402-feature-matrix', 'yj-402-how-to-use',
-    'yj-402-lifestyle-scene', 'yj-402-materials-story', 'yj-402-multi-angle-showcase',
-    'yj-402-packaging-detail', 'yj-402-routine-context', 'yj-402-white-background-main',
-    'yj-402-wide-hero-banner',
+    'hl-320-tutorial-howto', 'skill-test-17-chenjin-shoubashou-jiaocheng',
+    'hl-402-attribute-guide', 'hl-402-benefits-infographic', 'hl-402-brand-closing-banner',
+    'hl-402-components-structure', 'hl-402-feature-matrix', 'hl-402-how-to-use',
+    'hl-402-lifestyle-scene', 'hl-402-materials-story', 'hl-402-multi-angle-showcase',
+    'hl-402-packaging-detail', 'hl-402-routine-context', 'hl-402-white-background-main',
+    'hl-402-wide-hero-banner',
   ],
   // 情景短剧：剧情/宫斗/爽剧/微剧场/冲突/抢购/货架
   'drama-short': [
-    'yj-320-dramatic-short', 'yj-320-palace-drama', 'skill-test-01-gongdou-daihuo-duanju',
+    'hl-320-dramatic-short', 'hl-320-palace-drama', 'skill-test-01-gongdou-daihuo-duanju',
     'skill-test-04-zhongwen-shuangju-daihuo', 'skill-test-05-shenghuo-weijuchang',
-    'skill-test-06-zhalie-chongtu-lanjie', 'yj-320-extreme-conflict', 'yj-320-crowd-rush',
-    'yj-320-supermarket-rush', 'skill-test-07-chaoshi-hongqiang-jianlou',
+    'skill-test-06-zhalie-chongtu-lanjie', 'hl-320-extreme-conflict', 'hl-320-crowd-rush',
+    'hl-320-supermarket-rush', 'skill-test-07-chaoshi-hongqiang-jianlou',
     'skill-test-08-hongqiang-jiaqiang-bidan', 'skill-test-37-shangchao-shipai-huojia-qiangjing',
     'skill-test-25-lingshou-caopanshou-huojia',
   ],
   // 访谈视频：街访四条 + 评论区对话体（双人圆桌暂无直接模板，先以模板集上线）
   'interview-video': [
-    'yj-320-street-interview', 'interview-dialogue-video', 'yj-320-fashion-street-interview',
-    'skill-test-21-nvzhuang-jiefang-shichuan', 'yj-320-comment-reply', 'skill-test-15-pinglunqu-kaigang-huidui',
+    'hl-320-street-interview', 'interview-dialogue-video', 'hl-320-fashion-street-interview',
+    'skill-test-21-nvzhuang-jiefang-shichuan', 'hl-320-comment-reply', 'skill-test-15-pinglunqu-kaigang-huidui',
   ],
 }
 
@@ -724,14 +724,14 @@ const ArtDocsPpt = (): ReactNode => {
 /* 分类卡定义（图片/文案/文档）：点分类卡 → hl:start-module（新会话 +
  * 右栏该组模板网格）。文档（PPT）模板等用户素材，进入后显示整理中空态。 */
 const COPY_CARDS: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; ids: readonly string[] }> = [
-  { key: 'copy-baseline', name: '策略基底', desc: '品牌事实、语气与客户画像——一切文案的地基', svg: <ArtCopyStrategy />, ids: ['yj-101-brand-dna', 'yj-102-brand-voice', 'yj-103-icp-persona'] },
-  { key: 'copy-strategy', name: '创意策略', desc: '用户之声审计、开场钩子引擎、创意简报与创意解码——洞察到协议', svg: <ArtCopyCreative />, ids: ['yj-201-voc-audit', 'yj-202-hook-engine', 'yj-203-creative-brief', 'yj-204-creative-research'] },
-  { key: 'copy-product', name: '商品文案', desc: '商品标题、搜索词与卖点短句——直接可上架', svg: <ArtCopyProduct />, ids: ['yj-320-product-seo-support'] },
+  { key: 'copy-baseline', name: '策略基底', desc: '品牌事实、语气与客户画像——一切文案的地基', svg: <ArtCopyStrategy />, ids: ['hl-101-brand-dna', 'hl-102-brand-voice', 'hl-103-icp-persona'] },
+  { key: 'copy-strategy', name: '创意策略', desc: '用户之声审计、开场钩子引擎、创意简报与创意解码——洞察到协议', svg: <ArtCopyCreative />, ids: ['hl-201-voc-audit', 'hl-202-hook-engine', 'hl-203-creative-brief', 'hl-204-creative-research'] },
+  { key: 'copy-product', name: '商品文案', desc: '商品标题、搜索词与卖点短句——直接可上架', svg: <ArtCopyProduct />, ids: ['hl-320-product-seo-support'] },
 ]
 
 const IMAGE_CARDS: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; ids: readonly string[] }> = [
-  { key: 'image-edit', name: '商品出图与改图', desc: '对标复刻、海报、试穿换装、改字与批量出图', svg: <ArtImageEdit />, ids: ['yj-401-benchmark-replica', 'yj-401-commercial-poster', 'yj-401-custom-batch-edit', 'yj-401-fashion-tryon', 'yj-401-image-text-edit', 'yj-401-original-main-detail', 'yj-401-product-model'] },
-  { key: 'image-infographic', name: '商品信息图', desc: '属性指南、卖点图解、场景图与白底主图——13 式信息图', svg: <ArtImageInfographic />, ids: ['yj-402-attribute-guide', 'yj-402-benefits-infographic', 'yj-402-brand-closing-banner', 'yj-402-components-structure', 'yj-402-feature-matrix', 'yj-402-how-to-use', 'yj-402-lifestyle-scene', 'yj-402-materials-story', 'yj-402-multi-angle-showcase', 'yj-402-packaging-detail', 'yj-402-routine-context', 'yj-402-white-background-main', 'yj-402-wide-hero-banner'] },
+  { key: 'image-edit', name: '商品出图与改图', desc: '对标复刻、海报、试穿换装、改字与批量出图', svg: <ArtImageEdit />, ids: ['hl-401-benchmark-replica', 'hl-401-commercial-poster', 'hl-401-custom-batch-edit', 'hl-401-fashion-tryon', 'hl-401-image-text-edit', 'hl-401-original-main-detail', 'hl-401-product-model'] },
+  { key: 'image-infographic', name: '商品信息图', desc: '属性指南、卖点图解、场景图与白底主图——13 式信息图', svg: <ArtImageInfographic />, ids: ['hl-402-attribute-guide', 'hl-402-benefits-infographic', 'hl-402-brand-closing-banner', 'hl-402-components-structure', 'hl-402-feature-matrix', 'hl-402-how-to-use', 'hl-402-lifestyle-scene', 'hl-402-materials-story', 'hl-402-multi-angle-showcase', 'hl-402-packaging-detail', 'hl-402-routine-context', 'hl-402-white-background-main', 'hl-402-wide-hero-banner'] },
 ]
 
 const DOCS_CARDS: ReadonlyArray<{ key: string; name: string; desc: string; svg: ReactNode; ids: readonly string[] }> = [

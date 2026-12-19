@@ -1663,7 +1663,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         const v = (templateValues[f.id] ?? '').trim()
         return v === '' ? [] : [`- ${f.label}：${v}`]
       })),
-      `- 官方 skill 全文：~/.heightlab/yunj-skills/${templateSchema.skill}/SKILL.md——必须先读取该文件并严格按其工作流与产出规范执行；本任务参数与其冲突时以 skill 为准。`,
+      `- 官方 skill 全文：~/.heightlab/heightlab-skills/${templateSchema.skill}/SKILL.md——必须先读取该文件并严格按其工作流与产出规范执行；本任务参数与其冲突时以 skill 为准。`,
     ].join('\n')
 
     /* ⭐⭐⭐O299b（2026-12-05 用户令「完全按照爆款复刻的规范来……坚决杜绝自己猜」）：

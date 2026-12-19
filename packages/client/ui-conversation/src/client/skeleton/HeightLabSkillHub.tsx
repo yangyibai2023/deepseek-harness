@@ -61,6 +61,9 @@ type UserSkill = {
 type Tab = 'official' | 'mine'
 /** ⛔ 下线开关：改 true 即恢复「技能市场 / 技能广场」两个页签。 */
 const SHOW_MARKET_AND_SQUARE: boolean = false
+/** ⭐O562（2026-12-19 用户令）：「官方精选」暂停开放（功能保留、内容为 0）。
+ * 官方精选页签与其技能全部隐藏；恢复时改 true 即可（SKILL_BODIES 数据保留）。 */
+const SHOW_OFFICIAL: boolean = false
 
 /** 在线市场的一条结果（与 /hl/skills/market 返回一致）。 */
 interface MarketSkill {
@@ -89,7 +92,7 @@ type SkillDialog =
   | { kind: 'delete'; skill: UserSkill }
 
 export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; embedded?: boolean }): ReactNode {
-  const [tab, setTab] = useState<Tab>('official')
+  const [tab, setTab] = useState<Tab>('mine')
   /* N7b（0.5.7 技能广场）：社区共享——浏览他人发布 / 发布我的 / 一键安装。 */
   interface SquareRow {
     id: number
@@ -142,7 +145,8 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
    * 不清就会在下次挂载时被再消费一次，表现为「关掉后又被弹回去」）。 */
   useEffect(() => {
     const applyTab = (tab?: Tab, refresh?: boolean): void => {
-      setTab(tab ?? 'mine')
+      /* O562：官方精选已隐藏，指向 official 的旧链接统一落到「我的技能」。 */
+      setTab(!SHOW_OFFICIAL && tab === 'official' ? 'mine' : (tab ?? 'mine'))
       if (refresh !== false) refreshMine()
     }
     const onOpenSkill = (event: Event): void => {
@@ -159,12 +163,12 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
   }, [refreshMine])
 
   /* 2026-11-09（用户实测「这些技能是不是真的能点击使用」）：官方精选的
-   * SKILL.md 本体在 `~/.heightlab/yunj-skills/<name>/`（随包模板播种），
+   * SKILL.md 本体在 `~/.heightlab/heightlab-skills/<name>/`（随包模板播种），
    * **不在** DSH 技能发现根（$DSH_HOME/skills、~/.agents/skills）——旧
    * prompt 只说「技能目录下 <name>/SKILL.md，可用 skill 工具读取」，Agent
    * 在发现根里找不到该技能，点了等于空转。现直接给绝对路径（fs 读取），
    * 并说明「不要等 skill 工具」。 */
-  /* ── O217（2026-12-03 实测）：原来这里硬编码 `~/.heightlab/yunj-skills/`，
+  /* ── O217（2026-12-03 实测）：原来这里硬编码 `~/.heightlab/heightlab-skills/`，
    * 而技能实际落在 `$DSH_HOME/skills/`（dev 是 ~/.heightlab-dev/dsh-home/skills）
    * → 模型拿到的是**不存在的路径**，只能靠猜。
    *
@@ -470,12 +474,15 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
   /* O216：技能广场已下线，publishMine 保留以便回滚；此处引用避免 TS unused。 */
   void publishMine
 
-  const official = Object.entries(SKILL_BODIES).map(([id, s]) => ({
-    id,
-    name: s.dir,
-    title: s.title,
-    body: s.body,
-  }))
+  /* O562：官方精选暂停开放 —— 返回空清单（功能保留、数据 0 条、页签隐藏）。 */
+  const official = SHOW_OFFICIAL
+    ? Object.entries(SKILL_BODIES).map(([id, s]) => ({
+      id,
+      name: s.dir,
+      title: s.title,
+      body: s.body,
+    }))
+    : []
 
   return (
     <div className={clsx(css.skillHubRoot, embedded && css.skillHubRootEmbedded)} data-hl-skill-hub="1">
@@ -490,8 +497,8 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
        * 「创建技能」→ 页签行右端的小按钮（我的技能页总能在同一位置找到它）。 */}
       <div className={css.skillHubTabs}>
         {([
-          ['official', `官方精选（${official.length}）`],
-          ['mine', `我的技能（${mySkills.length}）`],
+          ...(SHOW_OFFICIAL ? [['official', `官方精选（${official.length}）`] as [Tab, string]] : []),
+          ['mine', `我的技能（${mySkills.length}）`] as [Tab, string],
         ] as Array<[Tab, string]>).map(([id, label]) => (
           <button
             key={id}
@@ -605,7 +612,7 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
             ))}
           </div>
         )}
-        {tab === 'official' && (
+        {SHOW_OFFICIAL && tab === 'official' && (
           <div className={css.skillHubColumns}>
             {official.map(skill => (
               /* 2026-11-09（用户拍板「UI 必须和场景创作/资产空间统一」）：

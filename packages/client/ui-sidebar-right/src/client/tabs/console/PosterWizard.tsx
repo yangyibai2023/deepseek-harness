@@ -550,9 +550,9 @@ export function PosterWizard(props: TemplateWizardProps): ReactNode {
       '【模板创作任务】海报图片',
       /* ⭐O175cf（1202 全链审计）：**不要硬编码章程绝对路径**。
        *
-       * 原来硬编码了一条生产 home 下的绝对路径（`yunj-skills/<slug>/SKILL.md`）——
+       * 原来硬编码了一条生产 home 下的绝对路径（`heightlab-skills/<slug>/SKILL.md`）——
        * 三处全错：① 章程实际落在 `<home>/dsh-home/skills/<slug>/`（走 skill-sync
-       * 下发），不是 `yunj-skills`；② dev 环境 home 是 `~/.heightlab-dev`，
+       * 下发），不是 `heightlab-skills`；② dev 环境 home 是 `~/.heightlab-dev`，
        * 硬编码 `~/.heightlab` 必然读到生产目录；③ 该文件此前根本没下发过。
        *
        * 与复刻保持一致：**只按 skill 名路由**，由运行时自己解析路径。
