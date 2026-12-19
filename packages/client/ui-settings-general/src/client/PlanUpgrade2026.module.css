@@ -93,7 +93,9 @@
   padding: 5px;
   border-radius: 999px;
   background: var(--grp-bg);
-  border: 1px solid var(--row-line);
+  /* ⭐O565（1219 用户令）：去掉最外围灰框——与输入框下方灰色托盘一致的无边框风格。 */
+  border: none;
+  box-shadow: none;
 }
 
 .tab {
@@ -287,6 +289,90 @@
 
 .metricNum {
   color: var(--kb);
+}
+
+/* ⭐O565（1219 用户令）：视频单价说明符号（与文字同大小）+ 悬浮计费说明 */
+.priceHintWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: inherit;
+  color: var(--muted-2);
+  cursor: help;
+  outline: none;
+  vertical-align: baseline;
+}
+
+.priceHintIcon {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: inherit;
+  color: inherit;
+}
+
+.priceHintWrap:hover .priceHintIcon,
+.priceHintWrap:focus-within .priceHintIcon {
+  color: var(--kb);
+}
+
+.priceHintPanel {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translate(-50%, 4px);
+  width: 310px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #111827;
+  color: #f9fafb;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.55;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  z-index: 30;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.priceHintWrap:hover .priceHintPanel,
+.priceHintWrap:focus-within .priceHintPanel {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.priceHintHead {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.priceHintList {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.priceHintList li::before {
+  content: '· ';
+  opacity: 0.7;
+}
+
+.priceHintFoot {
+  display: block;
+  margin-top: 4px;
+  opacity: 0.72;
 }
 
 .metricSub {

@@ -60,6 +60,40 @@ function priceText(t: PlanTier2026View): string {
   return (t.videoCreditsPerSecond / 1000).toFixed(2)
 }
 
+/* ⭐O565（1219 用户令）：视频单价说明——「最低 X 元/秒」仅指生成输出；
+ * 使用模板/复刻时输入素材与高清再生成另行计费。符号与文字同大小，悬浮出提示。 */
+const VIDEO_PRICE_HINT_ITEMS: readonly string[] = [
+  '生成输出：按输出秒数 × 当前档位单价',
+  '参考视频：按输入秒数 × 同清晰度单价',
+  '参考图片：前 5 张免费，超出每张按次计费',
+  '参考音频：免费',
+  '提示词优化（Context IR）：每次按次计费',
+  '768P → 2K 高清再生成：按秒计费（即将上线）',
+]
+
+function PriceInfo({ price }: { price?: string }): React.ReactElement {
+  const head = price !== undefined
+    ? `「最低 ${price} 元/秒」仅指生成输出的起步单价；使用模板/复刻时，输入素材与输出都会计费。`
+    : '「最低 X 元/秒」仅指生成输出的起步单价；使用模板/复刻时，输入素材与输出都会计费。'
+  const title = [
+    head,
+    ...VIDEO_PRICE_HINT_ITEMS,
+    '最终以生成时页面显示的积分消耗为准。',
+  ].join('\n')
+  return (
+    <span className={css.priceHintWrap} tabIndex={0} title={title}>
+      <span className={css.priceHintIcon} aria-hidden="true">ⓘ</span>
+      <span className={css.priceHintPanel} role="tooltip">
+        <span className={css.priceHintHead}>{head}</span>
+        <ul className={css.priceHintList}>
+          {VIDEO_PRICE_HINT_ITEMS.map(item => <li key={item}>{item}</li>)}
+        </ul>
+        <span className={css.priceHintFoot}>最终以生成时页面显示的积分消耗为准。</span>
+      </span>
+    </span>
+  )
+}
+
 /** 对比表「图片额度」行（定档图：约 X 张 / 不限量）。 */
 function imageQuotaCell(t: PlanTier2026View): string {
   if (t.id === 'ef' || t.imageQuota.includes('不限量')) return '不限量'
@@ -258,7 +292,9 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
           </div>
           <div className={css.metricItem}>
             <span className={css.metricLabel}>视频单价</span>
-            <span className={css.metricValue}>最低 <span className={css.metricNum}>{priceText(t)}</span> 元/秒</span>
+            <span className={css.metricValue}>
+              最低 <span className={css.metricNum}>{priceText(t)}</span> 元/秒<PriceInfo price={priceText(t)} />
+            </span>
           </div>
           <div className={css.metricItem}>
             <span className={css.metricLabel}>图片额度</span>
@@ -307,7 +343,7 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
     )
   }
 
-  const compareRow = (label: string, cells: React.ReactNode[]): React.ReactNode => (
+  const compareRow = (label: React.ReactNode, cells: React.ReactNode[]): React.ReactNode => (
     <tr>
       <td className={`${css.cell} ${css.cellLabel}`}>{label}</td>
       {cells.map((cell, i) => <td key={String(i)} className={css.cell}>{cell}</td>)}
@@ -385,7 +421,7 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
                 {groupRow('额度')}
                 {compareRow('价格', compareTiers.map(t => <span key={t.id}>¥{t.amount.toLocaleString('zh-CN')}</span>))}
                 {compareRow('使用期', compareTiers.map(t => <span key={t.id}>永久使用</span>))}
-                {compareRow('视频单价', compareTiers.map(t => <span key={t.id}>最低 {priceText(t)} 元/秒</span>))}
+                {compareRow('视频单价', compareTiers.map(t => <span key={t.id}>最低 {priceText(t)} 元/秒<PriceInfo /></span>))}
                 {compareRow('图片额度', compareTiers.map(t => <span key={t.id}>{imageQuotaCell(t)}</span>))}
                 {groupRow('账号与模型')}
                 {compareRow('账号', compareTiers.map(t => <span key={t.id}>{accountCell(t)}</span>))}
