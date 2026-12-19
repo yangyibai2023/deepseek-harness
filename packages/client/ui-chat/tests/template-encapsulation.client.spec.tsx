@@ -9,13 +9,14 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { zh } from '../src/client/locale.ts'
 import { ReasoningRow } from '../src/client/chat/ReasoningRow.tsx'
+import type { AssistantMarkdownProps } from '../src/client/chat/AssistantMarkdown.tsx'
 import { useDisclosure } from '../src/client/chat/use-disclosure.ts'
 import { encapsulatePresentationPolicy, presentationPolicyFor } from '../src/client/presentation-policy.ts'
 
 afterEach(cleanup)
 
 const t = makeTranslate(zh, commonZh)
-const renderSlot: Parameters<typeof ReasoningRow>[0]['renderSlot'] = (_key, owner) => <span>{owner.text}</span>
+const renderSlot: AssistantMarkdownProps['renderSlot'] = (_key, owner: { text?: string }) => <span>{owner.text}</span>
 
 function lockedPresentation() {
   return bindSnapshotSelector(createSnapshotStore(encapsulatePresentationPolicy(presentationPolicyFor('verbose'), true)))
