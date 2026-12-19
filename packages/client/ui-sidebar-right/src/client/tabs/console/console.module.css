@@ -1098,8 +1098,10 @@
 .wizPreview video { max-height: 220px; width: auto; max-width: 100%; display: block; }
 
 /* ⭐O563 修订：选段页预览固定容器高度（元数据到达前后不跳动），视频 contain 居中。 */
+/* ⭐O573 修订（1219 用户截图令）：选段预览框太小看不到片段 → 放大到正常可看的大小。 */
 .wizTrimPreview {
-  height: 200px;
+  height: min(56vh, 420px);
+  min-height: 260px;
   align-items: center;
   background: #111;
 }

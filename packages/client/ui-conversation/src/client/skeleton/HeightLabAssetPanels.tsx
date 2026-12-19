@@ -373,6 +373,9 @@ export function VoiceClonePanel() {
   /* ⭐O234（2026-12-03 用户）音质档位：高保真 / 快速（价格不同，必须让用户选）。
    * 默认 hd —— 与后端 voice_studio 工具的默认一致。 */
   const [ttsModel, setTtsModel] = useState<'speech-2.8-hd' | 'speech-2.8-turbo'>('speech-2.8-hd')
+  /* ⭐O573 修订（1219 用户令）：声音克隆两种使用方式——「配音使用」暂未支持（灰显），
+   * 「在视频中使用」可用（克隆音色在爆款复刻 / 口播向导里选中后交给视频模型）。 */
+  const [usageMode, setUsageMode] = useState<'video' | 'tts'>('video')
 
   const loadVoices = useCallback(async (): Promise<void> => {
     try {
@@ -516,6 +519,45 @@ export function VoiceClonePanel() {
         backDisabled={wizardStep === 1 || cloning || busy}
       />
 
+      {/* ⭐O573 修订（1219 用户令）：使用方式二选一——配音使用灰显（暂未支持），在视频中使用可用。 */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={labelStyle}>使用方式</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            style={{
+              display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3,
+              padding: '10px 12px', border: 'none', borderRadius: 12,
+              background: 'rgba(127,127,127,0.05)', opacity: 0.5,
+              cursor: 'not-allowed', textAlign: 'left', fontFamily: 'inherit',
+              color: 'var(--dsw-alias-label-tertiary)',
+            }}
+          >
+            <span style={{ fontSize: 13, fontWeight: 600 }}>配音使用</span>
+            <span style={{ fontSize: 11 }}>暂未支持</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setUsageMode('video')}
+            aria-pressed={usageMode === 'video'}
+            style={{
+              display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3,
+              padding: '10px 12px', border: 'none', borderRadius: 12,
+              background: usageMode === 'video' ? 'rgba(17,17,17,0.9)' : 'rgba(127,127,127,0.07)',
+              cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit',
+              color: usageMode === 'video' ? '#fff' : 'var(--dsw-alias-label-primary)',
+            }}
+          >
+            <span style={{ fontSize: 13, fontWeight: 600 }}>在视频中使用</span>
+            <span style={{ fontSize: 11, color: usageMode === 'video' ? 'rgba(255,255,255,0.65)' : 'var(--dsw-alias-label-tertiary)' }}>
+              在爆款复刻 / 口播向导里选这条声音，生成时直接交给模型
+            </span>
+          </button>
+        </div>
+      </div>
+
       {/* ═══ 第 1 步 · 克隆我的声音（O297 标准模式：一屏一个主输入=上传录音） ═══ */}
       {wizardStep === 1 && (
         <>
@@ -650,13 +692,15 @@ export function VoiceClonePanel() {
             })}
           </div>
 
-          <div style={cardStyle}>
-            <div style={labelStyle}>输入文案朗读</div>
+          {/* ⭐O573 修订（1219 用户令）：配音使用暂未支持——整卡灰显、控件禁用（保留结构可回滚）。 */}
+          <div style={{ ...cardStyle, opacity: 0.55 }}>
+            <div style={labelStyle}>输入文案朗读 · 配音使用（暂未支持）</div>
             {readyVoices.length > 0 && (
               <div style={rowStyle}>
                 <span style={hintStyle}>使用声音：</span>
                 <select
                   value={selected}
+                  disabled
                   onChange={event => setSelected(event.target.value)}
                   style={{
                     padding: '6px 8px', fontSize: '12px',
@@ -701,9 +745,9 @@ export function VoiceClonePanel() {
             <textarea
               style={textFieldStyle()}
               value={text}
-              placeholder="输入要朗读的文案"
+              placeholder="配音使用暂未支持"
               onChange={event => setText(event.target.value)}
-              disabled={busy}
+              disabled
             />
             {(() => {
               const chars = billableChars(text)
@@ -718,11 +762,18 @@ export function VoiceClonePanel() {
               )
             })()}
             <div style={rowStyle}>
-              <Button variant="primary" size="md" disabled={busy} onClick={() => void speak()}>
+              <Button variant="primary" size="md" disabled onClick={() => void speak()}>
                 {busy ? '正在合成…' : '开始朗读'}
               </Button>
               {audioUrl !== null && <audio src={audioUrl} controls style={{ height: '32px', flex: 1, minWidth: '180px' }} />}
             </div>
+          </div>
+          {/* ⭐O573 修订（1219 用户令）：「在视频中使用」说明——当前可直接使用的路径。 */}
+          <div style={{ ...cardStyle, background: 'rgba(127,127,127,0.05)' }}>
+            <div style={labelStyle}>在视频中使用</div>
+            <p style={hintStyle}>
+              在「爆款复刻」或「口播视频」向导的声音页选「用我的资产声音」，挑中这条声音后，生成视频时会直接交给模型使用，无需另外配音。
+            </p>
           </div>
         </>
       )}

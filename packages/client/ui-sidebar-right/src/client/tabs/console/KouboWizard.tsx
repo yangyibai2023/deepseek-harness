@@ -3465,16 +3465,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
               <div className={css.wizChoiceDesc}>{r.desc}</div>
             </button>
           ))}
+          {/* ⭐O573 修订（1219 用户截图令）：「更多比例」放进网格 1:1 方图右侧（第 4 格），点击后在下方展开另外 3 档。 */}
+          <button
+            type="button"
+            className={`${css.wizChoice} ${VIDEO_MORE_RATIOS.some(o => o.id === ratio) ? css.wizChoiceOn : ''}`}
+            onClick={() => setMoreRatioOpen(v => !v)}
+          >
+            <div className={css.wizChoiceTitle}>{VIDEO_MORE_RATIOS.some(o => o.id === ratio) ? `✓ ${ratio}` : '更多比例'}</div>
+            <div className={css.wizChoiceDesc}>{moreRatioOpen ? '点击收起' : '3:4 / 4:3 / 21:9'}</div>
+          </button>
         </div>
-        {/* ⭐O573（1219 用户令）：模型不支持自定义任意比例 → 「更多比例」展示另外 3 档。 */}
-        <button
-          type="button"
-          className={`${css.wizBtn} ${css.wizBtnGhost}`}
-          style={{ width: '100%', textAlign: 'left', justifyContent: 'space-between', display: 'flex' }}
-          onClick={() => setMoreRatioOpen(v => !v)}
-        >
-          <span>{moreRatioOpen ? '▾' : '▸'} 更多比例（模型支持的另外 3 档：3:4 / 4:3 / 21:9）{VIDEO_MORE_RATIOS.some(o => o.id === ratio) ? ` · 已选 ${ratio}` : ''}</span>
-        </button>
         {moreRatioOpen ? (
           <div className={css.wizChoices}>
             {VIDEO_MORE_RATIOS.map(r => (
