@@ -181,6 +181,9 @@ export function apply(ctx: ClientContext): void {
           load: () => {
             if (available) directory.load().catch(() => { /* surfaced on the store */ })
           },
+          /* ⭐O551：设置页「默认模型」保存后调用 —— 清目录缓存并重拉，
+           * 新会话的 state.current 随之切到最新默认模型。 */
+          refresh: () => { models.refreshCatalog() },
           select: (selection: ModelSelection) => available
             ? directory.select(selection)
             : Promise.resolve(undefined),

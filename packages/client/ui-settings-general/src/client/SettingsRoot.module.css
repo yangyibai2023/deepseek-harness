@@ -302,13 +302,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   /* 2026-11-07（用户实测「通知/手机被挤到左边」）：本行是 settings.launcher
    * 的内容，直接被渲染进 .triggerRow（display:flex）成为**flex 子项**。
    * 原来的 `width: calc(100% + 8px)` 在 flex 收缩下被压回内容宽 ——
    * space-between 没有余量可分配，三个按钮就全挤在左侧。
    * 改为 flex:1 1 auto 撑满父容器剩余宽度（负 margin 保留原来与折叠按钮
    * 同列的外挑 8px）。 */
-  flex: 1 1 auto;
+  /* ⭐O551（1219 用户偶发反馈「头像、手机图标、通知按钮挤到头像旁」）：
+   * 根因 = .triggerRow 里出现瞬时兄弟（连接状态/更新胶囊）时，本行
+   * `flex: 1 1 auto; min-width: 0` 被压到内容宽，space-between 没有余量，
+   * 右侧两个图标就贴到头像旁。加固：基准宽度 100%（只留可收缩的最小余地），
+   * 右侧 actions 明确不收缩 + margin-left:auto 兜底钉在右缘。 */
+  flex: 1 1 100%;
+  width: 100%;
   margin: 4px -4px;
   padding: 0 2px 0 8px;
   box-sizing: border-box;
@@ -327,6 +334,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+  flex: none;
   /* 双保险：即使父行宽度计算再出意外，也把通知/手机钉在右缘。 */
   margin-left: auto;
 }

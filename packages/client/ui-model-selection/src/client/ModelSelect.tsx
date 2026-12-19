@@ -202,7 +202,7 @@ export function shortModelLabel(
 }
 
 export function ModelSelect(
-  { locked, available, directory, load, select, t }:
+  { locked, available, directory, load, select, refresh, t }:
   ModelSelectInjected & { locked: boolean } & PropsLocale<'model'>,
 ) {
   const state = useSyncExternalStore(
@@ -280,6 +280,18 @@ export function ModelSelect(
       loadMapping()
     }
   }, [available])
+
+  /* ⭐O551：设置页保存默认模型后，强制刷新 Host 模型目录 + 模型映射，
+   * 否则新会话的模型按钮仍显示旧默认值（用户实测「设置了但不生效」）。 */
+  useEffect(() => {
+    const onMappingChanged = (): void => {
+      loadMapping()
+      if (refresh !== undefined) refresh()
+      else reload()
+    }
+    window.addEventListener('hl:model-mapping-changed', onMappingChanged)
+    return () => { window.removeEventListener('hl:model-mapping-changed', onMappingChanged) }
+  }, [refresh])
 
   // HeightLab：把「是否自定义模型」广播给 Agent 选择器。
   useEffect(() => {

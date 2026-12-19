@@ -41,8 +41,6 @@ import { GeneralSection } from './GeneralSection.tsx'
 import { CurrentVersionRow } from './CurrentVersionRow.tsx'
 import { DeveloperToolsRow, type DeveloperToolsRowInjected } from './DeveloperToolsRow.tsx'
 import { FusionRow } from './FusionRow.tsx'
-import { GlobalUsageSection } from './GlobalUsageSection.tsx'
-import { GlobalMemorySection } from './GlobalMemorySection.tsx'
 import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
 import { SettingsDocumentStore } from './settings-document-store.ts'
@@ -304,7 +302,9 @@ export function apply(ctx: ClientContext): void {
     name: 'settings.section',
     id: 'heightlab-account',
     // 2026-11-01：个人资料独立成菜单（余额/套餐/积分已拆往「套餐与积分」）
-    order: 5,
+    // ⭐O551（1219 用户确认设置菜单排序）：通用设置(0) → 权限引导(10) →
+    // 个人资料(20) → 套餐与积分(30) → 模型(40) → 本地模型(50) → 关于(60)。
+    order: 20,
     label: () => '个人资料',
   }, HeightLabAccount))
 
@@ -312,30 +312,28 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'heightlab-plan-credits',
-    order: 6,
+    order: 30,
     label: () => '套餐与积分',
   } as never, PlanCreditsSection))
 
-  // HeightLab（2026-10-19 用户拍板）：ds-bot 的「用量」很好用，复制一份到全局
-  // 设置，作为个人模式也能看的用量监测。团队设置里的「用量」保留不动——两处
-  // 同一个页面组件、同一份 usage.sqlite 台账，只是入口不同（不产生第二套数据）。
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
-    id: 'heightlab-usage',
-    // 2026-11-01：让位给「套餐与积分」（order 6），顺延一位。
-    order: 7,
-    label: () => '用量',
-  }, GlobalUsageSection))
+  /* ⭐O551（1219 用户令「DSBOT 功能已经下线，设置菜单的用量/记忆保留不对」）：
+   * 「用量」挂的是 ds-bot 的用量页（按 Bot/模型分类），ds-bot 下线后该入口无意义
+   * → 从设置菜单摘除。组件与挂载只注释保留，回滚 = 取消本段注释 + 恢复 order。 */
+  // ctx.slots.inject('settings.section', () => ctx.slots.register({
+  //   name: 'settings.section',
+  //   id: 'heightlab-usage',
+  //   order: 7,
+  //   label: () => '用量',
+  // }, GlobalUsageSection))
 
-  // HeightLab（2026-10-19 用户拍板）：ds-bot 的「长期记忆」是我们原来没有的
-  // 能力，复制一份到全局设置——个人模式也能看每个 Bot 记住了什么。编辑仍用
-  // ds-bot 原生面板（切到团队 surface 后打开），数据同一份。
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
-    id: 'heightlab-memory',
-    order: 8,
-    label: () => '记忆',
-  }, GlobalMemorySection))
+  /* ⭐O551（1219 用户令）：ds-bot 的「长期记忆」随 DSBOT 下线一并摘除。
+   * 组件与挂载只注释保留，回滚 = 取消本段注释。 */
+  // ctx.slots.inject('settings.section', () => ctx.slots.register({
+  //   name: 'settings.section',
+  //   id: 'heightlab-memory',
+  //   order: 8,
+  //   label: () => '记忆',
+  // }, GlobalMemorySection))
 
   /* 数字人功能下线（2026-10-22 用户要求）。
    *
@@ -364,7 +362,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'heightlab-permissions',
-    order: 9,
+    order: 10,
     label: () => '权限引导',
   } as never, HeightLabPermissions))
 
@@ -372,7 +370,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'heightlab-about',
-    order: 120,
+    order: 60,
     label: () => '关于',
   }, HeightLabAbout))
 }

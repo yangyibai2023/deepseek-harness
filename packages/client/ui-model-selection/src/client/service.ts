@@ -57,6 +57,11 @@ export class ModelDirectoryResolver extends Service {
     ctx.remote.$on('credentials/reference-updated', () => { this.catalog.refresh() })
   }
 
+  /** ⭐O551：设置页保存默认模型后强制刷新 Host 目录（default 取最新 agent-default-model）。 */
+  refreshCatalog(): void {
+    this.catalog.refresh()
+  }
+
   /**
    * Resolve the per-session shared directory (lazy; the scope disposer
    * removes and disposes it). Unknown sessions fail loud.

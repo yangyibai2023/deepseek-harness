@@ -121,7 +121,8 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'models',
-    order: 10,
+    /* ⭐O551（1219 用户确认设置菜单排序）：通用(0) → 权限引导(10) → 个人资料(20) → 套餐与积分(30) → 模型(40) → 本地模型(50) → 关于(60)。 */
+    order: 40,
     label: () => t('nav'),
     inject: injected,
     children: {
