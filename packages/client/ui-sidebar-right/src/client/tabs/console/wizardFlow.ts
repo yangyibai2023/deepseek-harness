@@ -45,7 +45,7 @@
 
 /** 复刻向导的全部屏（含瞬时态）。 */
 export type FlowScreen =
-  | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
+  | 'upload' | 'analyzing' | 'analyzeResult' | 'trim' | 'select'
   | 'product' | 'character' | 'scene'
   | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera'
   | 'copyPreview' | 'copyChoice' | 'copyVoice'
@@ -305,7 +305,9 @@ export function needsCopyChoice(c: WizardChanges, source?: SourceFacts): boolean
  * （先确认文案，再决定谁念）。改动这里会让用户的截图重新出现，门禁会拦。
  */
 export function buildWizardOrder(c: WizardChanges, source?: SourceFacts): FlowScreen[] {
-  const order: FlowScreen[] = ['upload', 'analyzing', 'analyzeResult', 'select']
+  /* ⭐O563（1219 用户令）：拆解完成后先「选复刻片段」（默认全片）→ 再选改造项。
+   * 无条件出现（与改造项无关），放在 analyzeResult 与 select 之间。 */
+  const order: FlowScreen[] = ['upload', 'analyzing', 'analyzeResult', 'trim', 'select']
   if (c.product) order.push('product')
   if (c.character) order.push('character')
   if (c.scene) order.push('scene')

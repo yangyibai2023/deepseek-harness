@@ -51,7 +51,7 @@ function stripCopyReplacementNotes(raw: string): string {
 import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 
 type Screen =
-  | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
+  | 'upload' | 'analyzing' | 'analyzeResult' | 'trim' | 'select'
   | 'product' | 'character' | 'scene'
   | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera'
   | 'copyChoice' | 'copyVoice'
@@ -209,6 +209,7 @@ const STAGE_FLOOR: Record<string, number> = { '拆解': 18, '方案确认': 38, 
 const SCREEN_LABELS: Partial<Record<Screen, string>> = {
   upload: '上传原片',
   analyzeResult: '拆解结果',
+  trim: '选复刻片段',
   select: '选改造项',
   product: '换产品',
   character: '换人物',
@@ -566,6 +567,22 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   /* O175 v16：成片/原片绝对路径（模型交付时经 workflow_stage 回传，结果页播放器用）。 */
   const [deliverable, setDeliverable] = useState<string | null>(null)
   const [sourceVideo, setSourceVideo] = useState<string | null>(null)
+  /* ⭐⭐⭐O563（1219 用户令）：拆解完成后「选复刻片段」——双拖柄时间轴 + 起止秒输入 +
+   * 分镜快捷选 + 画面预览；默认全片（不改=原行为）；选段由宿主 /hl/trim 落盘并切 source_trim.mp4。 */
+  const [trimDuration, setTrimDuration] = useState(0)
+  const [trimStart, setTrimStart] = useState(0)
+  const [trimEnd, setTrimEnd] = useState(0)
+  const [trimSaving, setTrimSaving] = useState(false)
+  const [trimError, setTrimError] = useState('')
+  const [trimSourcePath, setTrimSourcePath] = useState('')
+  const trimTouchedRef = useRef(false)
+  const trimBarRef = useRef<HTMLDivElement | null>(null)
+  const trimVideoRef = useRef<HTMLVideoElement | null>(null)
+  const trimDragRef = useRef<'start' | 'end' | null>(null)
+  const trimStartRef = useRef(0)
+  const trimEndRef = useRef(0)
+  trimStartRef.current = trimStart
+  trimEndRef.current = trimEnd
   /* ⭐O502：点「下一步」时先查拆解缓存（同一视频重测直接复用上次分析，不再重跑模型）。 */
   const [cacheChecking, setCacheChecking] = useState(false)
   /* O175 v16：标题封面真链路——模型回传 3 组「标题+封面图路径」，结果页渲染。 */
@@ -591,7 +608,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   useEffect(() => { hydratedRef.current = hydrated }, [hydrated])
   useEffect(() => {
     if (!hydrated || sessionId === '') return
-    if (screen !== 'analyzeResult' && screen !== 'select') return
+    if (screen !== 'analyzeResult' && screen !== 'trim' && screen !== 'select') return
     let cancelled = false
     void (async () => {
       try {
@@ -623,7 +640,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * 只在 analyzeResult 屏拉一次；失败/无 manifest → sceneSummary=null（退回旧摘要文案）。 */
   useEffect(() => {
     if (!hydrated || sessionId === '') return
-    if (screen !== 'analyzeResult') return
+    if (screen !== 'analyzeResult' && screen !== 'trim') return
     let cancelled = false
     void (async () => {
       try {
@@ -646,6 +663,96 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     })()
     return () => { cancelled = true }
   }, [hydrated, sessionId, screen])
+  /* ⭐O563：进选段屏时读原片时长与已保存的选段（/hl/trim）。默认全片；用户没动过就不覆盖。 */
+  useEffect(() => {
+    if (!hydrated || sessionId === '') return
+    if (screen !== 'trim') return
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch(`/hl/trim?session=${encodeURIComponent(sessionId)}`)
+        const j = (await res.json()) as {
+          ok?: boolean
+          known?: boolean
+          durationSec?: number
+          trim?: { start?: number; end?: number } | null
+          sourceVideo?: string
+        }
+        if (cancelled) return
+        const dur = typeof j.durationSec === 'number' && Number.isFinite(j.durationSec) ? j.durationSec : 0
+        if (j.ok === true && j.known === true && dur > 0) {
+          setTrimDuration(dur)
+          if (!trimTouchedRef.current) {
+            const ts = typeof j.trim?.start === 'number' && Number.isFinite(j.trim.start) ? j.trim.start : 0
+            const te = typeof j.trim?.end === 'number' && Number.isFinite(j.trim.end) ? j.trim.end : dur
+            setTrimStart(Math.max(0, Math.min(dur, ts)))
+            setTrimEnd(Math.max(0, Math.min(dur, te)))
+          }
+          if (typeof j.sourceVideo === 'string' && j.sourceVideo !== '') setTrimSourcePath(j.sourceVideo)
+          setTrimError('')
+        } else {
+          const fallback = sourceFacts.durationSec > 0 ? sourceFacts.durationSec : (sceneSummary?.duration ?? 0)
+          if (fallback > 0) {
+            setTrimDuration(fallback)
+            if (!trimTouchedRef.current) { setTrimStart(0); setTrimEnd(fallback) }
+          }
+          const p = sourceVideo ?? source?.path ?? ''
+          if (p !== '') setTrimSourcePath(p)
+        }
+      } catch { /* 宿主不在线 → 保持当前值 */ }
+    })()
+    return () => { cancelled = true }
+  }, [hydrated, sessionId, screen])
+  /* ⭐O563：双拖柄拖动（起/止任一端；互不越过，最短 2s）——拖起点/终点同时 seek 预览画面。 */
+  useEffect(() => {
+    if (screen !== 'trim') return
+    const clampStart = (t: number, curEnd: number, dur: number): number => Math.max(0, Math.min(t, Math.max(0, Math.min(dur, curEnd) - 2)))
+    const clampEnd = (t: number, curStart: number, dur: number): number => Math.max(Math.min(dur, curStart + 2), Math.min(dur, t))
+    /* ⭐O563 修订（用户实测「拖动时页面抖动」）：拖拽时 seek 合并到每帧一次（rAF），
+     * 且把时间量化到 0.01s——避免每个 pointermove 都触发视频解码与无谓重渲染。 */
+    let seekRaf: number | null = null
+    let pendingSeek: number | null = null
+    const scheduleSeek = (at: number): void => {
+      pendingSeek = at
+      if (seekRaf !== null) return
+      seekRaf = window.requestAnimationFrame(() => {
+        seekRaf = null
+        const target = pendingSeek
+        pendingSeek = null
+        const v = trimVideoRef.current
+        if (v !== null && target !== null) { try { v.currentTime = Math.max(0, target) } catch { /* 忽略 */ } }
+      })
+    }
+    const onMove = (ev: PointerEvent): void => {
+      const kind = trimDragRef.current
+      if (kind === null) return
+      const el = trimBarRef.current
+      if (el === null) return
+      const r = el.getBoundingClientRect()
+      if (r.width <= 0 || trimDuration <= 0) return
+      const t = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * trimDuration
+      trimTouchedRef.current = true
+      if (kind === 'start') {
+        const ns = Math.round(clampStart(t, trimEndRef.current, trimDuration) * 100) / 100
+        setTrimStart(prev => (prev === ns ? prev : ns))
+        scheduleSeek(ns)
+      } else {
+        const ne = Math.round(clampEnd(t, trimStartRef.current, trimDuration) * 100) / 100
+        setTrimEnd(prev => (prev === ne ? prev : ne))
+        scheduleSeek(Math.max(0, ne - 0.05))
+      }
+    }
+    const onUp = (): void => { trimDragRef.current = null }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      if (seekRaf !== null) window.cancelAnimationFrame(seekRaf)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [screen, trimDuration])
   /* 回退导航：曾到达过的屏序列（只追加、去重，供「上一步」与步骤跳转）。 */
   const [visited, setVisited] = useState<Screen[]>([])
   /* O175 v8：兜底按钮只在引擎真正空闲时亮（替代纯 45s 定时——引擎还在跑也
@@ -718,7 +825,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   useEffect(() => {
     try {
       const s = sessionStorage.getItem('hl-wiz-demo-screen')
-      const valid: Screen[] = ['upload', 'analyzing', 'analyzeResult', 'select', 'product', 'character', 'scene', 'copyChoice', 'copyVoice', 'specs', 'generating', 'result']
+      const valid: Screen[] = ['upload', 'analyzing', 'analyzeResult', 'trim', 'select', 'product', 'character', 'scene', 'copyChoice', 'copyVoice', 'specs', 'generating', 'result']
       if (s !== null && (valid as string[]).includes(s)) setScreen(s as Screen)
     } catch { /* 忽略 */ }
   }, [])
@@ -1221,6 +1328,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     markers.push('  · 分镜简报：每镜的景别/运镜/动作/时长（拆解已提取）')
     markers.push('  ⛔不要重新推理分镜——拆解结果已经是可执行的复刻任务，直接按它生成。')
     if (source?.path !== undefined) markers.push(`[用户上传了一个视频，本地路径：${source.path}]`)
+    /* ⭐O563：用户选了复刻片段（非全片）→ 告知模型只做这一段；工具层已按选段自动给裁剪视图。 */
+    if (trimDuration > 0 && trimEnd - trimStart < trimDuration - 0.05) {
+      markers.push(`[用户已选择只复刻原片 ${trimStart.toFixed(2)}s–${trimEnd.toFixed(2)}s（时长 ${(trimEnd - trimStart).toFixed(2)}s）——只做这一段；镜头/分段/台词/字幕时间轴都已按选段前移从 0 起，切原片与抽帧一律用任务目录里的 source_trim.mp4]`)
+    }
     /* ⭐O175v（1130 用户拍板「封面产品一定是我们视频里的产品」）：三类图必须**各自标注**。
      * 旧实现把产品/人物/场景混成一条「[用户上传了一张图片，本地路径：…]」，
      * 模型拿到一串无标签路径，根本分不清哪张是产品 → 参考图用错是必然结果。
@@ -2557,7 +2668,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    *
    * ⚠️ 只在 select 之前（upload/analyzing/analyzeResult）用上界；
    *    select 屏本身也已知道用户要勾什么（changes 已可读），照实用真实值。 */
-  const beforeSelect = screen === 'upload' || screen === 'analyzing' || screen === 'analyzeResult'
+  const beforeSelect = screen === 'upload' || screen === 'analyzing' || screen === 'analyzeResult' || screen === 'trim'
   /* ⭐O498：上界也按原片事实算——无口播原片没有文案/声音两屏，不再虚报 12 步。 */
   const maxOrder = buildWizardOrder({ product: true, character: true, scene: true, copy: true }, sourceFacts)
   const totalSteps = beforeSelect ? maxOrder.length : order.length
@@ -3133,7 +3244,210 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         )}
         <div className={css.wizActions}>
           {ghostBtn('重新分析一遍', () => { setResultNote(''); setSceneSummary(null); dispatchTimeRef.current = Date.now() - 5000; dispatchAnalyze(); goNext('analyzing') })}
-          {primaryBtn('下一步', false, () => goNext('select'))}
+          {primaryBtn('下一步：选片段', false, () => goNext('trim'))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'trim') {
+    /* ⭐⭐⭐O563（1219 用户令）：拆完先选要复刻哪一段——类似剪辑台：拖两端 + 输入起止秒 +
+     * 分镜切点快捷选 + 画面预览；默认全片（不改 = 旧行为）。选段保存由宿主落盘并切
+     * source_trim.mp4；下游工具自动按选段裁剪视图工作（不重跑拆解、不重复上传）。 */
+    const dur = trimDuration > 0 ? trimDuration : Math.max(0.01, sourceFacts.durationSec || (sceneSummary?.duration ?? 0))
+    const s = Math.max(0, Math.min(trimStart, Math.max(0, dur)))
+    const e = Math.max(s, Math.min(trimEnd, dur))
+    const selLen = Math.max(0, e - s)
+    const fullSel = s <= 0.05 && e >= dur - 0.05
+    const selValid = selLen >= 2 - 1e-6 && dur > 0
+    const scenes = sceneSummary?.scenes ?? []
+    const trimUrl = trimSourcePath !== ''
+      ? `/hl/local-media?path=${encodeURIComponent(trimSourcePath)}`
+      : undefined
+    const applyStart = (raw: number): void => {
+      trimTouchedRef.current = true
+      if (!Number.isFinite(raw)) return
+      const ns = Math.max(0, Math.min(raw, Math.max(0, e - 2)))
+      setTrimStart(ns)
+      if (trimVideoRef.current !== null) { try { trimVideoRef.current.currentTime = ns } catch { /* 忽略 */ } }
+    }
+    const applyEnd = (raw: number): void => {
+      trimTouchedRef.current = true
+      if (!Number.isFinite(raw)) return
+      const ne = Math.max(Math.min(dur, s + 2), Math.min(dur, raw))
+      setTrimEnd(ne)
+      if (trimVideoRef.current !== null) { try { trimVideoRef.current.currentTime = Math.max(0, ne - 0.05) } catch { /* 忽略 */ } }
+    }
+    const selectFull = (): void => {
+      trimTouchedRef.current = true
+      setTrimStart(0)
+      setTrimEnd(dur)
+      if (trimVideoRef.current !== null) { try { trimVideoRef.current.currentTime = 0.02 } catch { /* 忽略 */ } }
+    }
+    const selectScene = (start: number, end: number): void => {
+      trimTouchedRef.current = true
+      const ns = Math.max(0, Math.min(start, dur))
+      const ne = Math.max(Math.min(dur, end), Math.min(dur, ns + 2))
+      setTrimStart(ns)
+      setTrimEnd(ne)
+      if (trimVideoRef.current !== null) { try { trimVideoRef.current.currentTime = ns } catch { /* 忽略 */ } }
+    }
+    const confirmTrim = async (): Promise<void> => {
+      if (!selValid || trimSaving) return
+      setTrimError('')
+      setTrimSaving(true)
+      try {
+        const res = await fetch('/hl/trim', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ session: sessionId, start: s, end: e, durationSec: dur, source: fullSel ? 'full' : 'manual' }),
+        })
+        const j = (await res.json()) as {
+          ok?: boolean
+          error?: string
+          durationSec?: number
+          trim?: { start?: number; end?: number } | null
+        }
+        if (j.ok !== true) {
+          setTrimError(typeof j.error === 'string' && j.error !== '' ? j.error : '选段没有保存成功，请重试。')
+          setTrimSaving(false)
+          return
+        }
+        if (typeof j.durationSec === 'number' && j.durationSec > 0 && sourceFacts.durationSec > 0) {
+          setSourceFacts({ ...sourceFacts, durationSec: j.durationSec })
+        }
+        setTrimSaving(false)
+        goNext('select')
+      } catch {
+        setTrimError('选段没有保存成功，请稍后重试。')
+        setTrimSaving(false)
+      }
+    }
+    return shell(
+      <>
+        <div className={css.wizTitle}>选择要复刻的片段</div>
+        <div className={css.wizSub}>拖两端的把手，或直接输入起止秒，选你要复刻的那一段；默认保留整条视频。</div>
+        {trimUrl !== undefined ? (
+          <div className={`${css.wizPreview} ${css.wizTrimPreview}`}>
+            {/* ⭐O563 修订（用户实测「初始灰色、点播放/拖动才出画面」）：src 固定不带动态 #t，
+             * preload=auto + 元数据就绪后 seek 到选段起点 → WebKit 立即渲染首帧；
+             * 拖动时不再改 src，避免整页重载闪烁/抖动。 */}
+            <video
+              ref={trimVideoRef}
+              src={trimUrl}
+              controls
+              muted
+              playsInline
+              preload="auto"
+              onLoadedMetadata={(ev) => {
+                const v = ev.currentTarget
+                const total = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : dur
+                const at = Math.max(0.02, Math.min(Math.max(0, total - 0.02), s))
+                try { v.currentTime = at } catch { /* 忽略 */ }
+              }}
+              onLoadedData={(ev) => {
+                const v = ev.currentTarget
+                if (Math.abs(v.currentTime - Math.max(0.02, s)) < 0.01) return
+                const total = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : dur
+                try { v.currentTime = Math.max(0.02, Math.min(Math.max(0, total - 0.02), s)) } catch { /* 忽略 */ }
+              }}
+            />
+          </div>
+        ) : null}
+        <div className={css.wizTrimBar} ref={trimBarRef}>
+          <div className={css.wizTrimTrack} />
+          {dur > 0 ? (
+            <div
+              className={css.wizTrimRange}
+              style={{ left: `${(s / dur) * 100}%`, width: `${Math.max(0, ((e - s) / dur) * 100)}%` }}
+            />
+          ) : null}
+          {dur > 0 ? scenes.map(sc => (sc.start !== null && sc.start > 0 && sc.start < dur ? (
+            <span key={`tick-${String(sc.id)}`} className={css.wizTrimTick} style={{ left: `${(sc.start / dur) * 100}%` }} />
+          ) : null)) : null}
+          {dur > 0 ? (
+            <span
+              className={`${css.wizTrimHandle} ${css.wizTrimHandleStart}`}
+              style={{ left: `${(s / dur) * 100}%` }}
+              role="slider"
+              aria-label="片段起点"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(dur)}
+              aria-valuenow={Math.round(s)}
+              onPointerDown={(ev) => { ev.preventDefault(); trimDragRef.current = 'start' }}
+            />
+          ) : null}
+          {dur > 0 ? (
+            <span
+              className={`${css.wizTrimHandle} ${css.wizTrimHandleEnd}`}
+              style={{ left: `${(e / dur) * 100}%` }}
+              role="slider"
+              aria-label="片段终点"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(dur)}
+              aria-valuenow={Math.round(e)}
+              onPointerDown={(ev) => { ev.preventDefault(); trimDragRef.current = 'end' }}
+            />
+          ) : null}
+        </div>
+        <div className={css.wizTrimTimes}>
+          <span>0s</span>
+          <span className={css.wizTrimSummary}>{fullSel ? `整条视频 · ${dur.toFixed(2)}s` : `保留 ${s.toFixed(2)}s – ${e.toFixed(2)}s · 时长 ${selLen.toFixed(2)}s`}</span>
+          <span>{dur.toFixed(2)}s</span>
+        </div>
+        <div className={css.wizTrimInputs}>
+          <label className={css.wizTrimField}>
+            <span>从第几秒开始</span>
+            <input
+              type="number"
+              step={0.1}
+              min={0}
+              max={Math.max(0, e - 2)}
+              value={Number(s.toFixed(2))}
+              onChange={ev => applyStart(Number(ev.target.value))}
+              disabled={dur <= 0}
+            />
+          </label>
+          <label className={css.wizTrimField}>
+            <span>截止到第几秒</span>
+            <input
+              type="number"
+              step={0.1}
+              min={Math.min(dur, s + 2)}
+              max={dur}
+              value={Number(e.toFixed(2))}
+              onChange={ev => applyEnd(Number(ev.target.value))}
+              disabled={dur <= 0}
+            />
+          </label>
+        </div>
+        {scenes.length > 0 ? (
+          <>
+            <div className={css.wizSectionTitle}>按分镜选</div>
+            <div className={css.wizTrimSceneRow}>
+              {scenes.map(sc => (sc.start !== null && sc.end !== null ? (
+                <button
+                  key={`pick-${String(sc.id)}`}
+                  type="button"
+                  className={`${css.wizTrimSceneChip} ${Math.abs(s - sc.start) < 0.06 && Math.abs(e - Math.min(dur, sc.end)) < 0.06 ? css.wizTrimSceneChipOn : ''}`}
+                  onClick={() => selectScene(sc.start ?? 0, sc.end ?? 0)}
+                >
+                  镜 {sc.id} · {sc.start.toFixed(1)}–{Math.min(dur, sc.end).toFixed(1)}s
+                </button>
+              ) : null))}
+            </div>
+          </>
+        ) : null}
+        <div className={css.wizSub} style={{ marginTop: 4, minHeight: 40 }}>
+          {fullSel
+            ? '当前保留整条视频；要只复刻其中一段，拖动上方把手或点分镜。'
+            : `只复刻这段（${selLen.toFixed(2)}s）：后续拆解结果、生成和合成都会自动只做这一段。`}
+        </div>
+        {trimError !== '' ? <div className={css.wizSub} style={{ color: '#b45309' }}>{trimError}</div> : null}
+        <div className={`${css.wizActions} ${css.wizActionsTrim}`}>
+          {ghostBtn('上一步', () => goLook('analyzeResult'))}
+          {ghostBtn('恢复整条', () => selectFull())}
+          {primaryBtn(trimSaving ? '保存中…' : (fullSel ? '下一步' : '确认并下一步'), !selValid || trimSaving || dur <= 0, () => { void confirmTrim() })}
         </div>
       </>,
     )
