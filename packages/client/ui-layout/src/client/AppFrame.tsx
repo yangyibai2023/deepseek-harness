@@ -288,12 +288,36 @@ export function AppFrame({
   }, [])
   // Opening on a narrow frame collapses the left sidebar. Eligibility must
   // include that space before the occupant's first shown report arrives.
-  const normal = computeColumns(viewport, !layoutInfo.rightbarShown && narrow ? 0 : sidebarPreference, rightbarPreference, collapsedWidth)
   const cols = computeColumns(viewport, sidebarPreference, layoutInfo.rightbarTrack ? rightbarPreference : 0, collapsedWidth)
   const colsRef = useRef(cols)
   colsRef.current = cols
-  const rightbarWidth = useRef(normal.rightbar)
-  rightbarWidth.current = normal.rightbar
+  /* ⭐O593-A（1220 用户实测「右侧边栏拉宽到一定值后卡片边界消失、与输入框融合」）：
+   * cols.rightbar 按「整帧宽 viewport」算，而 grid 内容区实际是 viewport - 2×framePad，
+   * 再加上列间距与中心列最小宽（CENTER_MIN），grid 会把第三列压窄（实测请求 850 →
+   * grid 列 796，而面板拿到 820，多出 24px 向左溢出，盖住 4px 灰缝和中间卡片圆角）。
+   * 这里按 grid 的真实约束算出第三列实际宽度，传给右栏槽；面板宽度永远 ≤ 列宽，
+   * 卡片之间的灰缝与圆角边界始终存在。 */
+  const gridContent = Math.max(0, viewport - framePad * 2)
+  const gridColGap = (() => {
+    const el = frameRef.current
+    if (el === null) return 4
+    const raw = getComputedStyle(el).getPropertyValue('--hl-frame-col-gap').trim()
+    const n = Number.parseFloat(raw)
+    return Number.isFinite(n) && n >= 0 ? n : 4
+  })()
+  /* ⚠️ 不能用 layoutInfo.rightbarTrack 作为门控：RightbarSeat 首次展开时
+   * track 尚未上报（它要等 syncPresentation 的 useLayoutEffect 才置位），
+   * 若这里返回 0 会让 canShow=false → RightbarSeat 的 useLayoutEffect 立刻
+   * 把刚展开的面板又 setExpanded(false)，所有右侧栏都打不开（O593-A 回归）。
+   * 未上报 track 时按「可容纳的右栏列宽」给出 canShow 宽度。 */
+  const rightbarCandidate = layoutInfo.rightbarTrack && cols.rightbar > 0
+    ? cols.rightbar
+    : clampWidth(rightbarPreference, RIGHTBAR_MIN, viewport * RIGHTBAR_MAX_RATIO)
+  const gridRightbarWidth = rightbarCandidate > 0
+    ? Math.max(0, Math.min(rightbarCandidate, gridContent - cols.sidebar - gridColGap * 2 - CENTER_MIN))
+    : 0
+  const rightbarWidth = useRef(gridRightbarWidth)
+  rightbarWidth.current = gridRightbarWidth
 
   // The drag base is the rendered width captured at drag start (grabbing a
   // concession-clamped panel must not jump back to the stored preference);
@@ -460,7 +484,7 @@ export function AppFrame({
       <>
         <CenterColumn>{main}</CenterColumn>
         <RightbarColumn>
-          {renderSlot('rightbar', { width: normal.rightbar, viewportWidth: viewport, canShow: normal.rightbar > 0 })}
+          {renderSlot('rightbar', { width: gridRightbarWidth, viewportWidth: viewport, canShow: gridRightbarWidth > 0 })}
         </RightbarColumn>
       </>
       <div className={css.bottomRow} data-shell-bottom>
@@ -502,10 +526,10 @@ export function AppFrame({
           onEnd={onDragEnd}
         />
       )}
-      {layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
+      {layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && gridRightbarWidth > 0 && (
         <DragHandle
           side="rightbar"
-          left={viewport - framePad * 2 - normal.rightbar}
+          left={viewport - framePad * 2 - gridRightbarWidth}
           onStart={onRightbarStart}
           onDrag={onRightbarDrag}
           onEnd={onDragEnd}

@@ -38,6 +38,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* O593-A：面板宽度不得超过右侧栏列（防止拉宽后向左溢出盖住灰缝与中间卡片圆角）。 */
+  max-width: 100%;
   pointer-events: none;
 }
 
