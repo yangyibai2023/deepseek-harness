@@ -6,6 +6,7 @@
  * token held by the host.
  */
 import { useEffect, useRef, useState } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 
 interface VoiceItem {
   voice_reference: string
@@ -125,6 +126,9 @@ export function HeightLabVoices() {
   const [audioPreview, setAudioPreview] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
+  /* ⭐O550 F1：删除确认/结果提示统一走原生 Modal 与内联提示（替代 window.confirm/alert）。 */
+  const [notice, setNotice] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const mediaRef = useRef<{ stream: MediaStream; recorder: MediaRecorder; chunks: Blob[] } | null>(null)
   const timerRef = useRef<number | null>(null)
 
@@ -269,19 +273,20 @@ export function HeightLabVoices() {
     }
   }
 
-  const remove = async (ref: string): Promise<void> => {
-    if (!window.confirm('确定删除该声音克隆吗？删除后不可恢复。')) return
+  const doRemove = async (ref: string): Promise<void> => {
+    setPendingDelete(null)
     setBusyRef(ref)
+    setNotice(null)
     try {
       const r = await fetch(`/hl/voices/${encodeURIComponent(ref)}`, { method: 'DELETE' })
       const data = await r.json().catch(() => ({}))
       if (data?.ok) {
         refresh()
       } else {
-        window.alert(data?.message ?? '删除失败，请稍后重试。')
+        setNotice(data?.message ?? '删除失败，请稍后重试。')
       }
     } catch {
-      window.alert('删除失败，请稍后重试。')
+      setNotice('删除失败，请稍后重试。')
     } finally {
       setBusyRef(null)
     }
@@ -300,6 +305,7 @@ export function HeightLabVoices() {
         </button>}
       </div>
       {error && <div style={{ opacity: 0.8, fontSize: 13, color: '#d64545' }}>{error}</div>}
+      {notice !== null && <div role="alert" style={{ fontSize: 13, color: 'var(--dsw-alias-label-danger, #c0392b)' }}>{notice}</div>}
       {!error && loading && items.length === 0 && (
         <div style={{ opacity: 0.6, fontSize: 13 }}>正在加载声音列表……</div>
       )}
@@ -324,7 +330,7 @@ export function HeightLabVoices() {
             type="button"
             style={buttonStyle}
             disabled={busyRef === item.voice_reference}
-            onClick={() => { void remove(item.voice_reference) }}
+            onClick={() => { setPendingDelete(item.voice_reference) }}
           >
             {busyRef === item.voice_reference ? '删除中…' : '删除'}
           </button>
@@ -385,6 +391,22 @@ export function HeightLabVoices() {
           </div>
         </div>
       )}
+      <Modal
+        open={pendingDelete !== null}
+        onClose={() => { setPendingDelete(null) }}
+        title="删除声音克隆"
+        closeLabel="关闭"
+        footer={(
+          <>
+            <Button variant="outline" onClick={() => { setPendingDelete(null) }}>取消</Button>
+            <Button variant="primary" onClick={() => { if (pendingDelete !== null) void doRemove(pendingDelete) }}>删除</Button>
+          </>
+        )}
+      >
+        <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' }}>
+          确定删除该声音克隆吗？删除后不可恢复。
+        </div>
+      </Modal>
     </div>
   )
 }

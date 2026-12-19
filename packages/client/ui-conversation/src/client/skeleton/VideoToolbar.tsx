@@ -238,6 +238,8 @@ export function VideoToolbar() {
   const [characterNameModal, setCharacterNameModal] = useState(false)
   const [characterNameInput, setCharacterNameInput] = useState('')
   const [characterPendingName, setCharacterPendingName] = useState('')
+  /* ⭐O550 F1：克隆失败提示改为内联（替代 window.alert；本组件当前为下线死代码，保留可回滚）。 */
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null)
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
   const voiceInputRef = useRef<HTMLInputElement | null>(null)
   const characterInputRef = useRef<HTMLInputElement | null>(null)
@@ -486,7 +488,7 @@ export function VideoToolbar() {
         const msg = typeof data.message === 'string' && data.message !== ''
           ? data.message
           : '声音克隆没有成功，请稍后重试；若持续失败请检查登录状态或账户额度。'
-        window.alert(msg)
+        setVoiceNotice(msg)
         return
       }
       for (let i = 0; i < 30; i++) {
@@ -960,6 +962,11 @@ export function VideoToolbar() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {voiceNotice !== null && (
+        <div role="alert" style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 1200, maxWidth: 420, padding: '10px 14px', borderRadius: 10, background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', boxShadow: 'var(--dsw-elevation-prominent)', fontSize: 13 }}>
+          {voiceNotice}
         </div>
       )}
       <div ref={measureRef} className={`${css.toolbar} ${css.measure}`} aria-hidden>

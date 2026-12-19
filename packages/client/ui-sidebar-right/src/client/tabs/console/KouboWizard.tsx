@@ -36,6 +36,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './console.module.css'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 import { PRESENTATION_STYLES, buildPresentationStoryboardLine, isKouboPresentationChoice, resolvePresentationProfile, type KouboPresentationChoice } from './kouboPresentation.js'
@@ -3243,39 +3244,18 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    *
    * ⛔ 不给假承诺：不提示"正在搜索"这类做不到的状态。 */
   const renderRefPicker = (): ReactNode => (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(0,0,0,.32)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}
-      onClick={() => { setRefPickerOpen(false) }}
-    >
-      <div
-        style={{
-          background: 'var(--dsw-alias-bg-base, #fff)', borderRadius: 14,
-          boxShadow: '0 16px 48px rgba(0,0,0,.22)', padding: '20px 22px',
-          width: 420, maxWidth: '92vw', maxHeight: '84vh', overflow: 'auto',
-        }}
-        onClick={(e) => { e.stopPropagation() }}
-      >
-        <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>从爆款里挑一个</div>
-        <div className={css.wizSub} style={{ marginBottom: 10 }}>
-          把你想参考的爆款视频文案贴进来（或只贴标题）。我会保留它的结构，换成你的主题。
-        </div>
-        <div style={BOX}>
-          <textarea
-            rows={6}
-            value={refPasteText}
-            placeholder={'粘贴爆款文案或标题，例如：\n真正值得花心思的全屋定制，看的根本不是展厅里那面墙多好看…'}
-            onChange={e => setRefPasteText(e.target.value)}
-            style={{ ...INP, resize: 'vertical', lineHeight: 1.6 }}
-          />
-        </div>
-        <div className={css.wizActions}>
-          <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`}
-            onClick={() => { setRefPickerOpen(false) }}>取消</button>
-          <button type="button"
-            className={`${css.wizBtn} ${css.wizBtnPrimary} ${refPasteText.trim() === '' ? css.wizBtnDisabled : ''}`}
+    /* ⭐O550 F2：参考爆款选择改用设计系统 Modal（替代裸 fixed 遮罩与自绘卡片）。 */
+    <Modal
+      open
+      onClose={() => { setRefPickerOpen(false) }}
+      title="从爆款里挑一个"
+      description="把你想参考的爆款视频文案贴进来（或只贴标题）。我会保留它的结构，换成你的主题。"
+      closeLabel="关闭"
+      footer={(
+        <>
+          <Button variant="outline" onClick={() => { setRefPickerOpen(false) }}>取消</Button>
+          <Button
+            variant="primary"
             disabled={refPasteText.trim() === ''}
             onClick={() => {
               const t = refPasteText.trim()
@@ -3286,10 +3266,21 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
               if (topic.trim() === '') setTopic(firstLine)
               setRefPickerOpen(false)
             }}
-          >用它</button>
-        </div>
+          >用它</Button>
+        </>
+      )}
+    >
+      <div style={BOX}>
+        <textarea
+          rows={6}
+          data-modal-autofocus
+          value={refPasteText}
+          placeholder={'粘贴爆款文案或标题，例如：\n真正值得花心思的全屋定制，看的根本不是展厅里那面墙多好看…'}
+          onChange={e => setRefPasteText(e.target.value)}
+          style={{ ...INP, resize: 'vertical', lineHeight: 1.6 }}
+        />
       </div>
-    </div>
+    </Modal>
   )
 
   /* ════════ 三、各屏 ════════ */

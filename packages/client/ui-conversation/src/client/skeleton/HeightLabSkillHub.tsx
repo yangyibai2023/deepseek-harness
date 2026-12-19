@@ -9,6 +9,7 @@
 import clsx from 'clsx'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useState } from 'react'
+import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { SKILL_BODIES } from './HeightLabSkillBodies.ts'
 import { skillArtwork, skillArtStyle } from './HeightLabSkillArtwork.tsx'
 import css from './HeightLabSkillHub.module.css'
@@ -81,6 +82,12 @@ function loadUserSkills(): Promise<UserSkill[]> {
     .catch(() => [])
 }
 
+type SkillDialog =
+  | { kind: 'rename'; skill: UserSkill; value: string }
+  | { kind: 'icon'; skill: UserSkill; value: string }
+  | { kind: 'share'; skill: UserSkill; spaces: Array<{ id: string; name: string }>; targetId: string }
+  | { kind: 'delete'; skill: UserSkill }
+
 export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; embedded?: boolean }): ReactNode {
   const [tab, setTab] = useState<Tab>('official')
   /* N7b（0.5.7 技能广场）：社区共享——浏览他人发布 / 发布我的 / 一键安装。 */
@@ -97,6 +104,8 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
   const [mine, setMine] = useState<UserSkill[] | null>(null)
   /* O216：创建技能从「页签」改成「弹层/内联表单」——用独立开关控制。 */
   const [createOpen, setCreateOpen] = useState(false)
+  /* ⭐O550 F1：改名/换头像/共享/删除统一走原生 Modal（替代 window.prompt/confirm）。 */
+  const [dialog, setDialog] = useState<SkillDialog | null>(null)
   /* O216（用户：「现有的这些 13 个技能应该是官方精选，我的技能页是用户沉淀的，
    * 没有的话就是零」）：把接口返回的官方技能过滤掉。
    * 判据来自宿主 `/hl/skills` 的 `isOfficial` 字段（云端下发清单命中）。
@@ -232,20 +241,13 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
    * ⛔ 不改目录名 —— 目录名是 DSH 的技能标识（skill 工具按名加载），
    *   改了会让「使用」按钮拼接的路径失效。所以「改名」只改展示名。
    */
-  const editSkillMeta = async (
+  const openSkillDialog = (next: SkillDialog): void => { setDialog(next) }
+
+  const applySkillMeta = async (
     skill: UserSkill,
     mode: { nameOnly?: boolean; iconOnly?: boolean },
+    value: string,
   ): Promise<void> => {
-    const current = skill.displayName !== undefined && skill.displayName !== '' ? skill.displayName : skill.name
-    /* 换头像：给一组预设 + 允许自填（不引图片上传，避免额外存储与配额问题；
-     * emoji 足够表达，且渲染成本最低）。 */
-    const ICONS = ['🧩', '⚡', '🎯', '📐', '🧠', '🔧', '📦', '🎨', '📝', '🚀', '💡', '🗂️']
-    const promptText = mode.iconOnly === true
-      ? `更换「${current}」的头像：输入一个 emoji（或留空=恢复自动生成）\n\n可选：${ICONS.join(' ')}`
-      : `重命名「${current}」：输入新的展示名（留空=恢复目录名）`
-    const input = window.prompt(promptText, mode.iconOnly === true ? (skill.icon ?? '') : current)
-    if (input === null) return
-    const value = input.trim()
     const body: Record<string, unknown> = { name: skill.name }
     if (mode.iconOnly === true) body.icon = value
     else body.displayName = value
@@ -280,7 +282,7 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
    *
    * ⛔ 不再走云端 skillhub 广场（那个已按用户要求下线）。
    */
-  const shareSkill = async (name: string): Promise<void> => {
+  const openShareDialog = async (skill: UserSkill): Promise<void> => {
     try {
       const res = await fetch('/hl/collab/spaces')
       const d = await res.json().catch(() => ({}))
@@ -289,18 +291,17 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
         setNotice('还没有协作空间——先到「共享协作」页新建一个，再回来共享技能')
         return
       }
-      /* 选目标空间：单空间直接确认，多空间让用户选编号。 */
-      let target = spaces[0]
-      if (spaces.length > 1) {
-        const list = spaces.map((sp, i) => `${i + 1}. ${sp.name}`).join('\n')
-        const pick = window.prompt(`把「${name}」共享到哪个协作空间？输入编号：\n\n${list}`, '1')
-        if (pick === null) return
-        const idx = Number(pick) - 1
-        if (!Number.isInteger(idx) || idx < 0 || idx >= spaces.length) { setNotice('编号无效'); return }
-        target = spaces[idx]
-      }
-      if (target === undefined) return
-      /* 取技能正文一起带过去（对方拿到就能直接用）。 */
+      const first = spaces[0]
+      if (first === undefined) return
+      openSkillDialog({ kind: 'share', skill, spaces, targetId: first.id })
+    } catch {
+      setNotice('共享失败（协作服务不可达）')
+    }
+  }
+
+  const shareSkillTo = async (skill: UserSkill, target: { id: string; name: string }): Promise<void> => {
+    const name = skill.name
+    try {
       const contentRes = await fetch(`/hl/skills/content?name=${encodeURIComponent(name)}`)
       const contentData = await contentRes.json().catch(() => ({}))
       if (contentData?.ok !== true || typeof contentData.content !== 'string') {
@@ -327,6 +328,19 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
       else setNotice(`共享失败：${String(shareData?.error ?? '未知原因')}`)
     } catch {
       setNotice('共享失败（协作服务不可达）')
+    }
+  }
+
+  const confirmDialog = (): void => {
+    if (dialog === null) return
+    const current = dialog
+    setDialog(null)
+    if (current.kind === 'rename') void applySkillMeta(current.skill, { nameOnly: true }, current.value.trim())
+    else if (current.kind === 'icon') void applySkillMeta(current.skill, { iconOnly: true }, current.value.trim())
+    else if (current.kind === 'delete') deleteUserSkill(current.skill.name)
+    else {
+      const target = current.spaces.find(sp => sp.id === current.targetId)
+      if (target !== undefined) void shareSkillTo(current.skill, target)
     }
   }
 
@@ -632,7 +646,7 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
                     type="button"
                     className={css.skillHubIconBtn}
                     title="更换头像"
-                    onClick={() => { void editSkillMeta(skill, { iconOnly: true }) }}
+                    onClick={() => { openSkillDialog({ kind: 'icon', skill, value: skill.icon ?? '' }) }}
                   >
                     {skill.icon !== undefined && skill.icon !== ''
                       ? <span style={{ fontSize: 22, lineHeight: 1 }}>{skill.icon}</span>
@@ -646,7 +660,7 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
                     type="button"
                     className={css.skillHubMiniBtn}
                     title="重命名"
-                    onClick={() => { void editSkillMeta(skill, { nameOnly: true }) }}
+                    onClick={() => { openSkillDialog({ kind: 'rename', skill, value: skill.displayName !== undefined && skill.displayName !== '' ? skill.displayName : skill.name }) }}
                   >
                     改名
                   </button>
@@ -672,7 +686,7 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
                   <button
                     type="button"
                     className={css.skillHubAction}
-                    onClick={() => { void shareSkill(skill.name) }}
+                    onClick={() => { void openShareDialog(skill) }}
                   >
                     共享
                   </button>
@@ -680,7 +694,7 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
                     type="button"
                     className={css.skillHubAction}
                     data-danger="1"
-                    onClick={() => { if (window.confirm(`删除技能「${skill.name}」？`)) deleteUserSkill(skill.name) }}
+                    onClick={() => { openSkillDialog({ kind: 'delete', skill }) }}
                   >
                     删除
                   </button>
@@ -746,6 +760,66 @@ export function HeightLabSkillHub({ onClose, embedded }: { onClose: () => void; 
           </div>
         )}
       </div>
+      {dialog !== null && (
+        <Modal
+          open
+          onClose={() => { setDialog(null) }}
+          title={dialog.kind === 'rename' ? '重命名技能' : dialog.kind === 'icon' ? '更换头像' : dialog.kind === 'share' ? '共享技能' : '删除技能'}
+          closeLabel="关闭"
+          footer={(
+            <>
+              <Button variant="outline" onClick={() => { setDialog(null) }}>取消</Button>
+              <Button
+                variant="primary"
+                disabled={dialog.kind === 'share' && dialog.targetId === ''}
+                onClick={confirmDialog}
+              >
+                {dialog.kind === 'delete' ? '删除' : dialog.kind === 'share' ? '共享' : '保存'}
+              </Button>
+            </>
+          )}
+        >
+          {dialog.kind === 'delete' && (
+            <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' }}>
+              确定删除技能「{dialog.skill.name}」？删除后不可恢复。
+            </div>
+          )}
+          {dialog.kind === 'share' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)', marginBottom: 4 }}>
+                把「{dialog.skill.name}」共享到哪个协作空间？
+              </div>
+              {dialog.spaces.map(sp => (
+                <label key={sp.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, lineHeight: '20px', cursor: 'pointer' }}>
+                  <input
+                    type="radio"
+                    name="skill-share-space"
+                    checked={dialog.targetId === sp.id}
+                    onChange={() => { setDialog(d => d !== null && d.kind === 'share' ? { ...d, targetId: sp.id } : d) }}
+                  />
+                  {sp.name}
+                </label>
+              ))}
+            </div>
+          )}
+          {dialog.kind === 'rename' && (
+            <Input
+              value={dialog.value}
+              placeholder="新的展示名（留空=恢复目录名）"
+              data-modal-autofocus
+              onChange={(e) => { setDialog(d => d !== null && (d.kind === 'rename' || d.kind === 'icon') ? { ...d, value: e.target.value } : d) }}
+            />
+          )}
+          {dialog.kind === 'icon' && (
+            <Input
+              value={dialog.value}
+              placeholder="输入一个 emoji（留空=恢复自动生成）"
+              data-modal-autofocus
+              onChange={(e) => { setDialog(d => d !== null && (d.kind === 'rename' || d.kind === 'icon') ? { ...d, value: e.target.value } : d) }}
+            />
+          )}
+        </Modal>
+      )}
     </div>
   )
 }

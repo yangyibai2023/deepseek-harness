@@ -14,7 +14,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
-  ConnectionIndicator, Tooltip, useModalLayer,
+  Button, ConnectionIndicator, Modal, Tooltip, useModalLayer,
   IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconCloseOutlineRegular, IconDataOutlineMedium,
   IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -35,6 +35,8 @@ function ConnectionDoctor({ onClose }: { onClose: () => void }) {
   } | null>(null)
   const [busy, setBusy] = useState<'idle' | 'exporting' | 'resetting'>('idle')
   const [note, setNote] = useState<string>('')
+  /* ⭐O550 F1：重置确认走原生 Modal（替代 window.confirm）。 */
+  const [confirmReset, setConfirmReset] = useState(false)
   useEffect(() => {
     let alive = true
     fetch('/hl/boot-diag')
@@ -54,7 +56,7 @@ function ConnectionDoctor({ onClose }: { onClose: () => void }) {
       .finally(() => setBusy('idle'))
   }
   const resetWorkspace = () => {
-    if (!window.confirm('重置工作区索引？\n\n会话文件全部保留，仅重建工作区索引（原索引自动备份）。重置后需要重启应用。')) return
+    setConfirmReset(false)
     setBusy('resetting')
     fetch('/hl/workspace/reset', { method: 'POST' })
       .then(r => r.json())
@@ -65,17 +67,25 @@ function ConnectionDoctor({ onClose }: { onClose: () => void }) {
       .finally(() => setBusy('idle'))
   }
   const errors = diag?.recentErrors ?? []
-  return createPortal(
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 9999, display: 'flex',
-      alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.35)',
-    }} onClick={onClose}>
-      <div style={{
-        width: 440, maxWidth: '90vw', background: 'var(--dsw-alias-bg-layer-1, #fff)',
-        borderRadius: 12, padding: 20, boxShadow: '0 12px 40px rgba(0,0,0,0.25)',
-        fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-primary, #1a1a1a)',
-      }} onClick={e => e.stopPropagation()}>
-        <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>连接长时间未恢复</div>
+  return (
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        title="连接长时间未恢复"
+        closeLabel="关闭"
+        footer={(
+          <>
+            <Button variant="outline" disabled={busy !== 'idle'} onClick={exportDiag}>
+              {busy === 'exporting' ? '导出中…' : '导出诊断包'}
+            </Button>
+            <Button variant="outline" disabled={busy !== 'idle'} onClick={() => { setConfirmReset(true) }}>
+              {busy === 'resetting' ? '重置中…' : '重置工作区'}
+            </Button>
+            <Button variant="primary" onClick={onClose}>关闭</Button>
+          </>
+        )}
+      >
         <div style={{ color: 'var(--dsw-alias-label-secondary, #666)', marginBottom: 12 }}>
           界面服务一直在重试。可能原因：工作区数据异常、宿主服务未就绪。
           {diag?.workspace !== undefined && (
@@ -92,20 +102,24 @@ function ConnectionDoctor({ onClose }: { onClose: () => void }) {
           }}>{errors.slice(-6).join('\n')}</pre>
         )}
         {note !== '' && <div style={{ margin: '8px 0', color: 'var(--dsw-alias-label-secondary, #666)' }}>{note}</div>}
-        <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
-          <button type="button" disabled={busy !== 'idle'} onClick={exportDiag} style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-l1, #ddd)', background: 'transparent', cursor: 'pointer' }}>
-            {busy === 'exporting' ? '导出中…' : '导出诊断包'}
-          </button>
-          <button type="button" disabled={busy !== 'idle'} onClick={resetWorkspace} style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-l1, #ddd)', background: 'transparent', cursor: 'pointer', color: 'var(--dsw-alias-label-danger, #c33)' }}>
-            {busy === 'resetting' ? '重置中…' : '重置工作区'}
-          </button>
-          <button type="button" onClick={onClose} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: 'var(--dsw-alias-state-business-primary, #1a1a1a)', color: '#fff', cursor: 'pointer' }}>
-            关闭
-          </button>
+      </Modal>
+      <Modal
+        open={confirmReset}
+        onClose={() => { setConfirmReset(false) }}
+        title="重置工作区索引"
+        closeLabel="关闭"
+        footer={(
+          <>
+            <Button variant="outline" onClick={() => { setConfirmReset(false) }}>取消</Button>
+            <Button variant="primary" onClick={resetWorkspace}>重置</Button>
+          </>
+        )}
+      >
+        <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary, #666)' }}>
+          会话文件全部保留，仅重建工作区索引（原索引自动备份）。重置后需要重启应用。
         </div>
-      </div>
-    </div>,
-    document.body,
+      </Modal>
+    </>
   )
 }
 import { DesktopUpdateIndicator } from './DesktopUpdateIndicator.tsx'

@@ -6,85 +6,43 @@
  * 「关闭」。
  */
 
-import { useEffect } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Recommendation } from './HeightLabTemplates.ts'
 import { templateThumb } from './HeightLabTemplates.ts'
 
-const actionStyle: React.CSSProperties = {
-  border: '1px solid rgba(255,255,255,0.35)',
-  background: 'rgba(255,255,255,0.16)',
-  color: '#fff',
-  borderRadius: 10,
-  padding: '8px 18px',
-  fontSize: 13,
-  cursor: 'pointer',
-}
-
-const primaryStyle: React.CSSProperties = {
-  ...actionStyle,
-  background: '#fff',
-  color: '#111',
-  borderColor: '#fff',
-  fontWeight: 600,
-}
-
+/* ⭐O550 F2：模板大图预览改用设计系统 Modal（替代裸 fixed + 99999 黑底自绘层），
+ * 与设置/技能/资产等弹窗同一套遮罩、圆角、按钮与关闭交互。 */
 export function TemplatePreview({ item, onClose, onSame }: {
   item: Recommendation
   onClose: () => void
   onSame: () => void
 }) {
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 99999,
-        background: 'rgba(0,0,0,0.88)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 18,
-        padding: 24,
-        boxSizing: 'border-box',
-      }}
-      onClick={onClose}
+    <Modal
+      open
+      onClose={onClose}
+      title={item.title}
+      description={item.desc}
+      closeLabel="关闭"
+      footer={(
+        <>
+          <Button variant="outline" onClick={onClose}>关闭</Button>
+          <Button variant="primary" onClick={onSame}>做同款</Button>
+        </>
+      )}
     >
       <img
         src={templateThumb(item)}
         alt={item.title}
         style={{
-          maxWidth: '82%',
-          maxHeight: '68vh',
+          display: 'block',
+          width: '100%',
+          maxHeight: '52vh',
           objectFit: 'contain',
-          borderRadius: 16,
-          boxShadow: '0 24px 80px rgba(0,0,0,0.45)',
+          borderRadius: 'var(--dsw-radius-lg, 12px)',
+          background: 'var(--dsw-alias-bg-secondary, rgba(127,127,127,0.08))',
         }}
-        onClick={event => event.stopPropagation()}
       />
-      <div
-        style={{ textAlign: 'center', color: '#fff' }}
-        onClick={event => event.stopPropagation()}
-      >
-        <div style={{ fontSize: 16, fontWeight: 600, lineHeight: '24px' }}>{item.title}</div>
-        <div style={{ fontSize: 13, opacity: 0.7, lineHeight: '20px', marginTop: 4 }}>{item.desc}</div>
-      </div>
-      <div style={{ display: 'flex', gap: 10 }} onClick={event => event.stopPropagation()}>
-        <button type="button" style={primaryStyle} onClick={onSame}>
-          做同款
-        </button>
-        <button type="button" style={actionStyle} onClick={onClose}>
-          关闭
-        </button>
-      </div>
-    </div>
+    </Modal>
   )
 }

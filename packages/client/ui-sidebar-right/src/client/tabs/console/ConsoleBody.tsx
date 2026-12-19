@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 /* ⭐O190（2026-12-02）：模板归属单一权威源（与 index.ts 共用同一份表）。 */
 import {
   AGENT_BY_SNAPSHOT as AGENT_BY_SNAPSHOT_SHARED,
@@ -1408,20 +1409,22 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
   const renderAssetModal = (): ReactNode => {
     if (picker === null) return null
     const items = picker.slotId === 'voice' ? assetList.filter(a => a.kind === '声音') : assetList
+    /* ⭐O550 F2：资产选择弹窗改用设计系统 Modal（与设置/技能/模板预览同一套遮罩与卡片样式）。 */
     return (
-      <div className={css.maskLayer} onClick={() => setPicker(null)}>
-        <div className={css.assetModal} onClick={e => e.stopPropagation()}>
-          <div className={css.modalHead}>
-            <span className={css.modalTitle}>选择{picker.kind}素材</span>
-            <button type="button" className={css.modalClose} title="关闭" onClick={() => setPicker(null)}>×</button>
-          </div>
-          <div className={css.modalGrid}>
-            {items.length === 0
-              ? <div className={css.modalEmpty}>暂无{picker.kind}素材（上传过的素材会自动归档到这里；设置里的人物/场景/声音也会出现在此）</div>
-              : items.map(assetCard)}
-          </div>
+      <Modal
+        open
+        onClose={() => setPicker(null)}
+        title={`选择${picker.kind}素材`}
+        closeLabel="关闭"
+        className={css.assetModalModal ?? ''}
+        footer={<Button variant="outline" onClick={() => setPicker(null)}>关闭</Button>}
+      >
+        <div className={css.modalGrid}>
+          {items.length === 0
+            ? <div className={css.modalEmpty}>暂无{picker.kind}素材（上传过的素材会自动归档到这里；设置里的人物/场景/声音也会出现在此）</div>
+            : items.map(assetCard)}
         </div>
-      </div>
+      </Modal>
     )
   }
 

@@ -20,7 +20,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { RemoteThumb } from './RemoteThumb'
 /* O238：原菜单视图用的 css module 已无引用（三个 Manager 全用内联样式）。 */
 
@@ -800,6 +800,8 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
    * 超时后**如实**提示"还没好，稍后刷新看看"，不假装成功。 */
   const [turnaroundBusy, setTurnaroundBusy] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState<{ url: string; name: string } | null>(null)
+  /* ⭐O550 F1：重新生成三视图的二次确认走原生 Modal（替代 window.confirm）。 */
+  const [confirmTurnaround, setConfirmTurnaround] = useState<string | null>(null)
 
   const pollTurnaround = useCallback(async (reference: string): Promise<void> => {
     for (let i = 0; i < 40; i += 1) {
@@ -965,11 +967,7 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
               {ta === 'ready' && taUrl !== null ? (
                 <Button
                   variant="ghost" size="sm" disabled={taWorking}
-                  onClick={() => {
-                    if (window.confirm('重新生成三视图会再扣一次生图费用，确定吗？')) {
-                      void makeTurnaround(item.character_reference, true)
-                    }
-                  }}
+                  onClick={() => { setConfirmTurnaround(item.character_reference) }}
                 >
                   {taWorking ? '生成中…' : '重新生成'}
                 </Button>
@@ -999,6 +997,30 @@ function CharactersManager({ onBack }: { onBack: () => void }) {
           onClose={() => setZoomed(null)}
         />
       )}
+      <Modal
+        open={confirmTurnaround !== null}
+        onClose={() => { setConfirmTurnaround(null) }}
+        title="重新生成三视图"
+        closeLabel="关闭"
+        footer={(
+          <>
+            <Button variant="outline" onClick={() => { setConfirmTurnaround(null) }}>取消</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (confirmTurnaround !== null) void makeTurnaround(confirmTurnaround, true)
+                setConfirmTurnaround(null)
+              }}
+            >
+              重新生成
+            </Button>
+          </>
+        )}
+      >
+        <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' }}>
+          重新生成三视图会再扣一次生图费用，确定吗？
+        </div>
+      </Modal>
     </>
   )
 }

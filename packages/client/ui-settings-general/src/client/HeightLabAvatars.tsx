@@ -6,6 +6,7 @@
  * the host. Created avatars are immediately usable in chat (list_avatars).
  */
 import { useEffect, useState } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 
 interface AvatarItem {
   avatar_reference: string
@@ -174,10 +175,13 @@ export function HeightLabAvatars() {
   const [consent, setConsent] = useState(false)
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
+  /* ⭐O550 F1：删除确认/结果提示统一走原生 Modal 与内联提示（替代 window.confirm/alert）。 */
+  const [notice, setNotice] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
 
   const refresh = (): void => {
     fetch('/hl/avatars')
-      .then((r) => r.json())
+      .then(r => r.json())
       .then((data) => {
         if (data?.ok) {
           setItems(Array.isArray(data.items) ? data.items : [])
@@ -194,7 +198,7 @@ export function HeightLabAvatars() {
 
   // 有创建中的形象时每 8 秒自动刷新一次（后台 sweeper 会自动推进）。
   useEffect(() => {
-    if (!items.some((item) => item.status === 'training')) return
+    if (!items.some(item => item.status === 'training')) return
     const timer = window.setInterval(refresh, 8_000)
     return () => window.clearInterval(timer)
   }, [items])
@@ -255,7 +259,7 @@ export function HeightLabAvatars() {
       const ref = data.avatar_reference
       const opRef = data.operation_reference
       for (let i = 0; i < 60; i += 1) {
-        await new Promise((r) => window.setTimeout(r, 5_000))
+        await new Promise(r => window.setTimeout(r, 5_000))
         try {
           const sr = await fetch('/hl/avatars/status', {
             method: 'POST',
@@ -281,19 +285,20 @@ export function HeightLabAvatars() {
     }
   }
 
-  const remove = async (ref: string): Promise<void> => {
-    if (!window.confirm('确定删除该数字人形象吗？删除后不可恢复。')) return
+  const doRemove = async (ref: string): Promise<void> => {
+    setPendingDelete(null)
     setBusyRef(ref)
+    setNotice(null)
     try {
       const r = await fetch(`/hl/avatars/${encodeURIComponent(ref)}`, { method: 'DELETE' })
       const data = await r.json().catch(() => ({}))
       if (data?.ok) {
         refresh()
       } else {
-        window.alert(data?.message ?? '删除失败，请稍后重试。')
+        setNotice(data?.message ?? '删除失败，请稍后重试。')
       }
     } catch {
-      window.alert('删除失败，请稍后重试。')
+      setNotice('删除失败，请稍后重试。')
     } finally {
       setBusyRef(null)
     }
@@ -312,10 +317,11 @@ export function HeightLabAvatars() {
         </button>}
       </div>
       {error && <div style={{ opacity: 0.8, fontSize: 13, color: '#d64545' }}>{error}</div>}
+      {notice !== null && <div role="alert" style={{ fontSize: 13, color: 'var(--dsw-alias-label-danger, #c0392b)' }}>{notice}</div>}
       {!error && items.length === 0 && (
         <div style={{ opacity: 0.6, fontSize: 13 }}>还没有数字人形象，点击「新建形象」上传一张清晰正面照即可创建。</div>
       )}
-      {items.map((item) => (
+      {items.map(item => (
         <div key={item.avatar_reference} style={rowStyle}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
             <AvatarThumb item={item} onOpen={setViewing} />
@@ -331,7 +337,7 @@ export function HeightLabAvatars() {
             type="button"
             style={buttonStyle}
             disabled={busyRef === item.avatar_reference}
-            onClick={() => { void remove(item.avatar_reference) }}
+            onClick={() => { setPendingDelete(item.avatar_reference) }}
           >
             {busyRef === item.avatar_reference ? '删除中…' : '删除'}
           </button>
@@ -343,13 +349,13 @@ export function HeightLabAvatars() {
             src={viewing.preview_url ?? ''}
             alt={viewing.name ?? '形象预览'}
             style={largeImgStyle}
-            onClick={(e) => e.stopPropagation()}
+            onClick={e => e.stopPropagation()}
           />
         </div>
       )}
       {createOpen && (
         <div style={dialogOverlayStyle} onClick={() => { if (!creating) setCreateOpen(false) }}>
-          <div style={panelStyle} onClick={(e) => e.stopPropagation()}>
+          <div style={panelStyle} onClick={e => e.stopPropagation()}>
             <div style={{ fontWeight: 600, fontSize: 15 }}>新建数字人形象</div>
             <div style={{ opacity: 0.7, fontSize: 13 }}>
               上传一张清晰正面照，创建你自己的数字人形象。创建后可在对话中直接使用。
@@ -373,7 +379,7 @@ export function HeightLabAvatars() {
                   type="file"
                   accept="image/*"
                   style={{ display: 'none' }}
-                  onChange={(e) => pickImage(e.target.files?.[0])}
+                  onChange={e => pickImage(e.target.files?.[0])}
                 />
               </label>
             )}
@@ -384,7 +390,7 @@ export function HeightLabAvatars() {
                   type="file"
                   accept="image/*"
                   style={{ display: 'none' }}
-                  onChange={(e) => pickImage(e.target.files?.[0])}
+                  onChange={e => pickImage(e.target.files?.[0])}
                 />
               </label>
             )}
@@ -394,13 +400,13 @@ export function HeightLabAvatars() {
               placeholder="形象名字（可选，例如：王相宜）"
               style={inputStyle}
               maxLength={30}
-              onChange={(e) => setCreateName(e.target.value)}
+              onChange={e => setCreateName(e.target.value)}
             />
             <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}>
               <input
                 type="checkbox"
                 checked={consent}
-                onChange={(e) => setConsent(e.target.checked)}
+                onChange={e => setConsent(e.target.checked)}
                 style={{ marginTop: 2 }}
               />
               <span>我确认使用本人照片创建数字人形象，并同意肖像权授权。</span>
@@ -417,6 +423,22 @@ export function HeightLabAvatars() {
           </div>
         </div>
       )}
+      <Modal
+        open={pendingDelete !== null}
+        onClose={() => { setPendingDelete(null) }}
+        title="删除数字人形象"
+        closeLabel="关闭"
+        footer={(
+          <>
+            <Button variant="outline" onClick={() => { setPendingDelete(null) }}>取消</Button>
+            <Button variant="primary" onClick={() => { if (pendingDelete !== null) void doRemove(pendingDelete) }}>删除</Button>
+          </>
+        )}
+      >
+        <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)' }}>
+          确定删除该数字人形象吗？删除后不可恢复。
+        </div>
+      </Modal>
     </div>
   )
 }
