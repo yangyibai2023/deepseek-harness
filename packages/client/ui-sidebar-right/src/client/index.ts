@@ -27,6 +27,7 @@ import { registerSidebarShortcuts } from './shortcuts.ts'
  * 以前 index.ts 与 ConsoleBody.tsx 各写一份映射且判据不一致（前者只看 draft，
  * 后者看 workflow+draft）→ 「点用过模板的对话右栏不弹」。现统一到这里。 */
 import { inferSessionAgent } from './templateAttribution.ts'
+import { autoOpenAllowedOnCurrentPage } from './hub-guard.ts'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -341,6 +342,13 @@ export function apply(ctx: ClientContext): void {
      *   · 用户主动点击（overHub: true）→ 放行，保持 O44/O175 系行为。 */
     const openConsoleRetrying = (expand: boolean, opts?: { overHub?: boolean }): void => {
       if (expand && expandLoopRunning) return
+      /* ⭐O285 补漏（1219 实测「点更多能力时右栏弹了一下爆款复刻，再点才关」）：
+       * 自动恢复（openTab 本身会把右栏置为展开）的入口原来只在 tryExpand 循环里
+       * 复查 hub，**tryOpen 本体与 400ms 重试没有复查** —— 若自动恢复的 fetch 恰好
+       * 在用户点开 hub 之后才回来 / openTab 抛错进入重试，openTab 仍会在 hub 页
+       * 把右栏展开并露出上一次的「爆款复刻」。用户主动点击入口（overHub: true）
+       * 不受影响。 */
+      if (!autoOpenAllowedOnCurrentPage(opts?.overHub === true)) return
       // V40 修复：展开判定改 DOM 实测——isExpanded() 状态可能与 DOM 脱同步
       //（实测列宽 0 但状态=已展开 → 展开被跳过，面板挂在 0 宽列上位移出屏，
       // 用户看到「点了没反应」）。以侧栏列实际宽度为准，不足就强制切换。
@@ -348,10 +356,12 @@ export function apply(ctx: ClientContext): void {
         document.querySelector('[class*="rightbarCol"]')?.getBoundingClientRect().width ?? 0
       let attempt = 0
       const tryOpen = (): void => {
+        if (!autoOpenAllowedOnCurrentPage(opts?.overHub === true)) return
         attempt += 1
         try {
           controller.openTab(CONSOLE_KIND)
         } catch {
+          if (!autoOpenAllowedOnCurrentPage(opts?.overHub === true)) return
           if (attempt < 8) window.setTimeout(tryOpen, 400)
           return
         }
@@ -886,7 +896,16 @@ export function apply(ctx: ClientContext): void {
         } }
       },
     }
-    const onOpenConsole = (): void => { openConsoleRetrying(false) }
+    /* ⭐O285 补漏（1219）：`hl:open-console` 是自动恢复（ConsoleBody load 发现
+     * workflow.template=视频复刻）与用户开台共用的通道；其 openTab 会把右栏置为
+     * 展开。若此刻在 hub 页（更多能力/资产空间等），自动恢复不得压过 hub ——
+     * 用户主动开台走 overHub 白名单事件（open-module/template/start-replication）。
+     * 没有这条守卫时，点「更多能力」瞬间恰逢 ConsoleBody 恢复完成 → 右栏弹出
+     * 上一次的「爆款视频复刻」，再点一次更多能力才被 hub 的 collapse 收起。 */
+    const onOpenConsole = (): void => {
+      if (!autoOpenAllowedOnCurrentPage(false)) return
+      openConsoleRetrying(false)
+    }
     // HeightLab V40：模板工作台——首页模板卡点击（hl:open-template-console）
     // 打开创作控制台 tab；ConsoleBody 按 detail.skill 的 schema 渲染模板面板。
     const onOpenTemplateConsole = (): void => { openConsoleRetrying(true, { overHub: true }) }

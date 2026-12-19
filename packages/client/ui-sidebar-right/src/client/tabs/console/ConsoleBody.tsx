@@ -920,7 +920,10 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
             status: state.workflow.status ?? '',
             detail: state.workflow.detail ?? '',
           })
-          window.dispatchEvent(new CustomEvent('hl:open-console'))
+          /* O285 补漏（1219）：hub 页（更多能力/资产空间等）上不主动展开右栏。 */
+          try {
+            if (document.body.dataset.hlHub !== '1') window.dispatchEvent(new CustomEvent('hl:open-console'))
+          } catch { /* 非致命 */ }
         } else {
           // 新会话/无关会话：进度归零——绝不显示上一个会话的完成态。
           setProgress(null)
