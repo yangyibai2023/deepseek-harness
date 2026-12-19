@@ -53,7 +53,7 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
 
 export function FilmSettingsSection(_props: PropsRuntime<'settings.section'>) {
   const [prefs, setPrefs] = useState<FilmPrefs | null>(null)
-  const [version, setVersion] = useState<string>('')
+  const [canvasOn, setCanvasOn] = useState(false)
   const [error, setError] = useState('')
   const [themeMode, setThemeMode] = useState<FilmThemeMode>(() => readThemeMode())
 
@@ -75,9 +75,9 @@ export function FilmSettingsSection(_props: PropsRuntime<'settings.section'>) {
         if (alive) setPrefs(data)
       } catch { if (alive) setError('读取剪辑台设置失败') }
       try {
-        const r = await fetch('/hl/film/status', { cache: 'no-store' })
-        const data = await r.json() as { version?: string }
-        if (alive && typeof data.version === 'string') setVersion(data.version)
+        const r = await fetch('/hl/film/features', { cache: 'no-store' })
+        const data = await r.json() as { features?: { canvas?: boolean } }
+        if (alive && data.features !== undefined) setCanvasOn(data.features.canvas === true)
       } catch { /* 非致命 */ }
     })()
     return () => { alive = false }
@@ -94,6 +94,17 @@ export function FilmSettingsSection(_props: PropsRuntime<'settings.section'>) {
     } catch { setError('保存剪辑台设置失败') }
   }
 
+  /** ⭐O599（1220）：画布模式一键开关（默认关闭；下个版本内部服务化后再默认打开）。 */
+  const patchFeatures = async (next: { canvas: boolean }): Promise<void> => {
+    setError('')
+    setCanvasOn(next.canvas)
+    try {
+      await fetch('/hl/film/features', {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(next),
+      })
+    } catch { setError('保存剪辑台功能设置失败') }
+  }
+
   if (prefs === null) {
     return <div className={css.placeholder} style={{ padding: 16 }}>{error !== '' ? error : '加载中…'}</div>
   }
@@ -103,7 +114,7 @@ export function FilmSettingsSection(_props: PropsRuntime<'settings.section'>) {
     <div style={{ padding: '4px 0 24px', maxWidth: 640 }}>
       <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', marginBottom: 4 }}>智能剪辑台</div>
       <div style={{ fontSize: 12.5, color: 'var(--dsw-alias-label-tertiary)', marginBottom: 16 }}>
-        {version !== '' ? `剪辑内核版本：${version}` : '剪辑内核设置'}
+        剪辑台外观、预览与功能
       </div>
       {error !== '' && <div style={{ color: '#e05252', fontSize: 12.5, marginBottom: 8 }}>{error}</div>}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '10px 0' }}>
@@ -144,6 +155,12 @@ export function FilmSettingsSection(_props: PropsRuntime<'settings.section'>) {
           onChange={(v) => { void patch({ autoVersions: v }) }}
           label="自动保存编辑版本"
           hint="每次修改自动留一个可回滚的版本（占用少量磁盘）。"
+        />
+        <Toggle
+          checked={canvasOn}
+          onChange={(v) => { void patchFeatures({ canvas: v }) }}
+          label="画布模式（实验）"
+          hint="默认关闭。开启后在剪辑台左上角可切换到画布；画布内部分模型服务尚未接入内部配置，可能弹出外部账号登录。"
         />
       </div>
     </div>
