@@ -31,6 +31,8 @@ export interface PlanTier2026View {
   features: readonly string[]
   enterpriseExclusive: readonly string[]
   capacity: { images: number | 'unlimited'; videoSeconds: number }
+  /** ⭐O564：仅新用户限购一次（体验套餐）。 */
+  trialOnly?: boolean
 }
 
 export interface BoosterSku2026View {
@@ -45,6 +47,10 @@ export interface PlanCatalog2026 {
   tiers2026: readonly PlanTier2026View[]
   boosters2026: readonly BoosterSku2026View[]
   coreCapsules2026: readonly string[]
+  /** ⭐O564：当前用户是否有资格购买 ¥9.9 体验套餐（仅新用户限购一次）。 */
+  trialEligible?: boolean
+  /** ⭐O564：当前用户是否可购买加油包（仅四档付费会员；体验套餐不可）。 */
+  boosterEligible?: boolean
 }
 
 type Tab = 'p' | 'e' | 'c' | 'b'
@@ -164,10 +170,18 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
   }, [startCheckout, withAgreement])
 
   const buyBooster = useCallback((amount: number) => {
+    if (data?.boosterEligible === false) {
+      setError('加油包仅对四档会员开放；体验套餐不支持购买加油包。')
+      return
+    }
     withAgreement(() => { void startCheckout(amount, 'booster-custom', 'booster2026') })
-  }, [startCheckout, withAgreement])
+  }, [startCheckout, withAgreement, data])
 
   const submitCustom = useCallback(() => {
+    if (data?.boosterEligible === false) {
+      setError('加油包仅对四档会员开放；体验套餐不支持购买加油包。')
+      return
+    }
     const n = Number(customAmount)
     if (!Number.isInteger(n) || n < 100 || n % 100 !== 0) {
       setCustomError('自定义金额须 ≥100 且为 100 的整数倍')
@@ -175,7 +189,7 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
     }
     setCustomError(undefined)
     buyBooster(n)
-  }, [buyBooster, customAmount])
+  }, [buyBooster, customAmount, data])
 
   const acceptAgreement = useCallback(() => {
     setAgreementAccepted(true)
@@ -199,11 +213,17 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
   }
 
   const tiers = data.tiers2026
+  const trial = tiers.find(t => t.id === 'trial')
   const solo = tiers.find(t => t.id === 'solo')
-  const enterprise = tiers.filter(t => t.id !== 'solo')
+  const enterprise = tiers.filter(t => t.id !== 'trial' && t.id !== 'solo')
+  /* ⭐O564 修订（用户截屏）：体验套餐只在「个人版」tab（个人版卡片左侧）；「套餐对比」保持原四档四列。 */
+  const compareTiers = tiers.filter(t => t.id !== 'trial')
+  /* ⭐O564：体验套餐不可购买加油包（仅四档付费会员可购）。 */
+  const boosterBlocked = data.boosterEligible === false
 
   const renderCard = (t: PlanTier2026View, isHot: boolean): React.ReactNode => {
     const busy = busyKey === `${t.id}:${String(t.amount)}`
+    const trialBlocked = t.trialOnly === true && data.trialEligible === false
     return (
       <div
         key={t.id}
@@ -221,16 +241,20 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
         <div className={css.priceRow}>
           <span className={css.cur}>¥</span>
           <span className={css.price}>{t.amount.toLocaleString('zh-CN')}</span>
-          <span className={css.per}>／永久使用</span>
+          <span className={css.per}>{t.trialOnly === true ? '／新用户专享' : '／永久使用'}</span>
         </div>
         <button
           type="button"
           className={isHot ? `${css.cta} ${css.ctaHot}` : css.cta}
-          disabled={busyKey !== undefined}
-          onClick={() => { buyTier(t.id, t.amount) }}
-        >{busy ? '正在创建订单…' : '立即开通'}</button>
+          disabled={busyKey !== undefined || trialBlocked}
+          onClick={() => { if (!trialBlocked) buyTier(t.id, t.amount) }}
+        >{busy ? '正在创建订单…' : trialBlocked ? '仅新用户可购' : '立即开通'}</button>
         <div className={css.line} />
         <div className={css.metrics}>
+          <div className={css.metricItem}>
+            <span className={css.metricLabel}>套餐积分</span>
+            <span className={css.metricValue}>{t.credits.toLocaleString('zh-CN')} 积分</span>
+          </div>
           <div className={css.metricItem}>
             <span className={css.metricLabel}>视频单价</span>
             <span className={css.metricValue}>最低 <span className={css.metricNum}>{priceText(t)}</span> 元/秒</span>
@@ -267,10 +291,17 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
           </div>
         )}
         <div className={css.fitRow}>适合<span className={css.fitValue}>{t.badge}</span></div>
-        <div className={css.topup}>
-          <div className={css.topupTitle}>加油包 · 随用随充</div>
-          <div className={css.topupDesc}>额度用完随时加，100 元起充；加多少，还是你的会员单价。</div>
-        </div>
+        {t.trialOnly === true ? (
+          <div className={css.topup}>
+            <div className={css.topupTitle}>加油包 · 不可购买</div>
+            <div className={css.topupDesc}>体验套餐不支持购买加油包；仅付费四档会员可购。</div>
+          </div>
+        ) : (
+          <div className={css.topup}>
+            <div className={css.topupTitle}>加油包 · 随用随充</div>
+            <div className={css.topupDesc}>额度用完随时加，100 元起充；加多少，还是你的会员单价。</div>
+          </div>
+        )}
       </div>
     )
   }
@@ -313,8 +344,11 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
 
       {error !== undefined && <div className={css.error} role="alert">下单失败：{error}</div>}
 
-      {tab === 'p' && solo !== undefined && (
-        <div className={css.cardsRow}>{renderCard(solo, selectedId === solo.id)}</div>
+      {tab === 'p' && (
+        <div className={css.cardsRow}>
+          {trial !== undefined && renderCard(trial, selectedId === trial.id)}
+          {solo !== undefined && renderCard(solo, selectedId === solo.id)}
+        </div>
       )}
 
       {tab === 'e' && (
@@ -342,12 +376,12 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
               </thead>
               <tbody>
                 {groupRow('额度')}
-                {compareRow('价格', tiers.map(t => <span key={t.id}>¥{t.amount.toLocaleString('zh-CN')}</span>))}
-                {compareRow('使用期', tiers.map(t => <span key={t.id}>永久使用</span>))}
-                {compareRow('视频单价', tiers.map(t => <span key={t.id}>最低 {priceText(t)} 元/秒</span>))}
-                {compareRow('图片额度', tiers.map(t => <span key={t.id}>{imageQuotaCell(t)}</span>))}
+                {compareRow('价格', compareTiers.map(t => <span key={t.id}>¥{t.amount.toLocaleString('zh-CN')}</span>))}
+                {compareRow('使用期', compareTiers.map(t => <span key={t.id}>永久使用</span>))}
+                {compareRow('视频单价', compareTiers.map(t => <span key={t.id}>最低 {priceText(t)} 元/秒</span>))}
+                {compareRow('图片额度', compareTiers.map(t => <span key={t.id}>{imageQuotaCell(t)}</span>))}
                 {groupRow('账号与模型')}
-                {compareRow('账号', tiers.map(t => <span key={t.id}>{accountCell(t)}</span>))}
+                {compareRow('账号', compareTiers.map(t => <span key={t.id}>{accountCell(t)}</span>))}
                 {compareRow('全球全模型畅用', [yes, yes, yes, yes])}
                 {compareRow('自定义 API 接入', [no, yes, yes, yes])}
                 {compareRow('SOTA 级模型优先使用 · 免排队', [no, yes, yes, yes])}
@@ -375,11 +409,14 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
             <div className={css.boosterTitle}>加油包 · 随用随充</div>
             <div className={css.boosterDesc}>额度用完随时加，100 元起充；加多少，还是你的会员单价。</div>
           </div>
+          {boosterBlocked && (
+            <div className={css.boosterDesc}>加油包仅对四档会员开放；体验套餐不支持购买加油包。</div>
+          )}
           <div className={css.boosterRow}>
             {data.boosters2026.map(b => (
               <button
                 key={b.id} type="button" className={css.boosterBtn}
-                disabled={busyKey !== undefined}
+                disabled={busyKey !== undefined || boosterBlocked}
                 onClick={() => { buyBooster(b.amount) }}
               >¥{b.amount} · {b.displayCredits.toLocaleString('zh-CN')} 积分</button>
             ))}
@@ -389,11 +426,12 @@ export function PlanUpgrade2026({ close: _close }: { close: () => void }): React
               placeholder="自定义（100 的整数倍）"
               inputMode="numeric"
               aria-label="自定义加油包金额"
+              disabled={boosterBlocked}
               onChange={(e) => { setCustomAmount(e.target.value.replace(/[^\d]/g, '')); setCustomError(undefined) }}
             />
             <button
               type="button" className={css.boosterBtn}
-              disabled={busyKey !== undefined || customAmount === ''}
+              disabled={busyKey !== undefined || boosterBlocked || customAmount === ''}
               onClick={submitCustom}
             >充值</button>
           </div>
