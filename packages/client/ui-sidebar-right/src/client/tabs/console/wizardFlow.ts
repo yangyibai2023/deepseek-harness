@@ -47,6 +47,7 @@
 export type FlowScreen =
   | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
   | 'product' | 'character' | 'scene'
+  | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera'
   | 'copyPreview' | 'copyChoice' | 'copyVoice'
   | 'specs' | 'generating' | 'result' | 'cover' | 'analyzeFailed'
 
@@ -66,13 +67,22 @@ export function normalizeCharacterMode(v: unknown): CharacterMode {
     : DEFAULT_CHARACTER_MODE
 }
 
-/** 用户的四个改造勾选项 + 「换人物」子模式。 */
+/** 用户的四个改造勾选项 + 「换人物」子模式 + ⭐O557 更多可换元素。 */
 export interface WizardChanges {
   product: boolean
   character: boolean
   scene: boolean
   copy: boolean
   characterMode?: CharacterMode
+  /* ⭐O557（1219）：更多可换元素（默认折叠/默认不选；不勾 = 保持原片） */
+  accessory?: boolean
+  props?: boolean
+  light?: boolean
+  audio?: boolean
+  text?: boolean
+  effect?: boolean
+  action?: boolean
+  camera?: boolean
 }
 
 /** 原片事实（来自 media_profile.json；缺档案时用保守默认）。 */
@@ -121,6 +131,15 @@ export interface WizardContractView {
   faceSwapOnly: boolean
   wardrobeReplace: boolean
   fullPersonReplace: boolean
+  /* ⭐O557：更多可换元素层（与 mcp changeContract 逐项一致） */
+  accessory: 'keep' | 'replace'
+  props: 'keep' | 'replace'
+  light: 'keep' | 'replace'
+  audio: 'keep' | 'replace'
+  text: 'keep' | 'replace'
+  effect: 'keep' | 'replace'
+  action: 'keep' | 'replace'
+  camera: 'keep' | 'replace'
 }
 
 /** 与 mcp-tools changeContract.ts 同一套推导（门禁逐项比对）。 */
@@ -183,6 +202,14 @@ export function deriveWizardContract(input: {
     faceSwapOnly: characterMode === 'face_only' && !c.product && !(c.scene && !sceneRefMissing),
     wardrobeReplace,
     fullPersonReplace: characterMode === 'full_person',
+    accessory: c.accessory === true ? 'replace' : 'keep',
+    props: c.props === true ? 'replace' : 'keep',
+    light: c.light === true ? 'replace' : 'keep',
+    audio: c.audio === true ? 'replace' : 'keep',
+    text: c.text === true ? 'replace' : 'keep',
+    effect: c.effect === true ? 'replace' : 'keep',
+    action: c.action === true ? 'replace' : 'keep',
+    camera: c.camera === true ? 'replace' : 'keep',
   }
 }
 
@@ -222,6 +249,8 @@ export const TRANSIENT_SCREENS: readonly FlowScreen[] = ['analyzing', 'generatin
 /** 有没有任何改造项被勾选。 */
 export function hasAnyChange(c: WizardChanges): boolean {
   return c.product || c.character || c.scene || c.copy
+    || c.accessory === true || c.props === true || c.light === true || c.audio === true
+    || c.text === true || c.effect === true || c.action === true || c.camera === true
 }
 
 /**
@@ -280,6 +309,15 @@ export function buildWizardOrder(c: WizardChanges, source?: SourceFacts): FlowSc
   if (c.product) order.push('product')
   if (c.character) order.push('character')
   if (c.scene) order.push('scene')
+  /* ⭐O557：更多可换元素（默认不勾 → 步序与今日完全一致）。固定顺序插在场景之后、文案之前。 */
+  if (c.accessory) order.push('accessory')
+  if (c.props) order.push('props')
+  if (c.light) order.push('light')
+  if (c.audio) order.push('audio')
+  if (c.text) order.push('text')
+  if (c.effect) order.push('effect')
+  if (c.action) order.push('action')
+  if (c.camera) order.push('camera')
   /* ⭐O536（1218 用户实测「前面已经出来文案了，后面还得再选按原片结构重写」）：
    * 先选「文案怎么处理」（不换产品时才有此决策；换产品已由契约强制重写），
    * 再「确认文案」（看稿/改稿），最后「选声音」——先定怎么写、再看稿、再定谁念。 */

@@ -51,7 +51,9 @@ import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 
 type Screen =
   | 'upload' | 'analyzing' | 'analyzeResult' | 'select'
-  | 'product' | 'character' | 'scene' | 'copyChoice' | 'copyVoice'
+  | 'product' | 'character' | 'scene'
+  | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera'
+  | 'copyChoice' | 'copyVoice'
   | 'copyPreview' | 'specs' | 'generating' | 'result' | 'cover' | 'analyzeFailed'
 
 interface PickedFile {
@@ -128,6 +130,12 @@ interface WizardSnapshot {
   characterAsset?: CharacterAssetRow | null
   /** ⭐O555：用户是否点开了「自定义上传」人物照片（与选资产互斥；仅控制上传区展开）。 */
   characterCustom?: boolean
+  /** ⭐O557：更多可换元素的描述/参考图（默认折叠、默认不选）。 */
+  extraDesc?: Record<string, string>
+  extraImgs?: Record<string, PickedFile[]>
+  audioTrack?: string
+  textMode?: string
+  effectMode?: string
   sceneImgs: PickedFile[]
   copyMode: 'keep' | 'rewrite' | 'keep_product' | 'full'
   voiceMode: 'keep' | 'ai' | 'asset'
@@ -425,10 +433,27 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     scene: boolean
     copy: boolean
     characterMode: CharacterMode
+    accessory: boolean
+    props: boolean
+    light: boolean
+    audio: boolean
+    text: boolean
+    effect: boolean
+    action: boolean
+    camera: boolean
   }>({
     /* ⭐O504：换脸类模式已隐藏，默认改为「换整个人」（唯一验证过的身份替换路径）。 */
     product: false, character: false, scene: false, copy: false, characterMode: 'full_person',
+    /* ⭐O557：更多可换元素全部默认关闭（折叠区里勾选才打开）。 */
+    accessory: false, props: false, light: false, audio: false, text: false, effect: false, action: false, camera: false,
   })
+  /* ⭐O557：更多可换元素的值（默认折叠，勾选后才出现对应屏）。 */
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [extraDesc, setExtraDesc] = useState<Record<string, string>>({})
+  const [extraImgs, setExtraImgs] = useState<Record<'accessory' | 'props', PickedFile[]>>({ accessory: [], props: [] })
+  const [audioTrack, setAudioTrack] = useState<'keep' | 'calm' | 'upbeat' | 'focus' | 'warm' | 'custom'>('keep')
+  const [textMode, setTextMode] = useState<'keep' | 'rewrite' | 'remove'>('keep')
+  const [effectMode, setEffectMode] = useState<'keep' | 'rewrite' | 'remove'>('keep')
   const [productName, setProductName] = useState('')
   const [productImgs, setProductImgs] = useState<PickedFile[]>([])
   const [characterImgs, setCharacterImgs] = useState<PickedFile[]>([])
@@ -770,12 +795,20 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (snap.sourceMode === 'upload' || snap.sourceMode === 'link') setSourceMode(snap.sourceMode)
         if (typeof snap.linkUrl === 'string') setLinkUrl(snap.linkUrl)
         if (snap.changes !== undefined) {
-          const c = snap.changes as Partial<Record<'product' | 'character' | 'scene' | 'copy', boolean>>
+          const c = snap.changes as Partial<Record<'product' | 'character' | 'scene' | 'copy' | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera', boolean>>
           setChanges({
             product: c.product === true,
             character: c.character === true,
             scene: c.scene === true,
             copy: c.copy === true,
+            accessory: c.accessory === true,
+            props: c.props === true,
+            light: c.light === true,
+            audio: c.audio === true,
+            text: c.text === true,
+            effect: c.effect === true,
+            action: c.action === true,
+            camera: c.camera === true,
             /* ⭐O501/O504：旧快照没有 characterMode → 缺省；face_only/face_wardrobe 已隐藏，
              * 归一到 full_person（唯一验证过的身份替换路径）。 */
             characterMode: mapVisibleCharacterMode(
@@ -836,6 +869,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (Array.isArray(snap.productImgs)) setProductImgs(rehydrateImages(snap.productImgs))
         if (Array.isArray(snap.characterImgs)) setCharacterImgs(rehydrateImages(snap.characterImgs))
         /* ⭐O555：恢复自定义上传展开态（旧快照没该字段：有照片且没选资产 → 视为自定义）。 */
+        if (snap.extraDesc !== null && typeof snap.extraDesc === 'object' && !Array.isArray(snap.extraDesc)) setExtraDesc(snap.extraDesc as Record<string, string>)
+        if (snap.extraImgs !== null && typeof snap.extraImgs === 'object' && !Array.isArray(snap.extraImgs)) {
+          const ei = snap.extraImgs as Record<string, unknown>
+          setExtraImgs({ accessory: rehydrateImages(ei.accessory), props: rehydrateImages(ei.props) })
+        }
+        if (snap.audioTrack === 'keep' || snap.audioTrack === 'calm' || snap.audioTrack === 'upbeat' || snap.audioTrack === 'focus' || snap.audioTrack === 'warm' || snap.audioTrack === 'custom') setAudioTrack(snap.audioTrack)
+        if (snap.textMode === 'keep' || snap.textMode === 'rewrite' || snap.textMode === 'remove') setTextMode(snap.textMode)
+        if (snap.effectMode === 'keep' || snap.effectMode === 'rewrite' || snap.effectMode === 'remove') setEffectMode(snap.effectMode)
         if (typeof snap.characterCustom === 'boolean') setCharacterCustom(snap.characterCustom)
         else if (Array.isArray(snap.characterImgs) && snap.characterImgs.length > 0
           && (snap.characterAsset === undefined || snap.characterAsset === null)) setCharacterCustom(true)
@@ -971,6 +1012,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       wardrobeImgs,
       characterAsset,
       characterCustom,
+      extraDesc: extraDesc as Record<string, string>,
+      extraImgs: extraImgs as unknown as Record<string, PickedFile[]>,
+      audioTrack,
+      textMode,
+      effectMode,
       sceneImgs,
       copyMode,
       voiceMode,
@@ -1012,7 +1058,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     }, 800)
     return () => { if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current) }
   }, [hydrated, sessionId, stepDone, completedAt, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
-    characterImgs, characterMode, wardrobeDesc, wardrobeImgs, characterAsset, characterCustom, sceneImgs, copyMode, voiceMode, voiceAsset,
+    characterImgs, characterMode, wardrobeDesc, wardrobeImgs, characterAsset, characterCustom,
+    extraDesc, extraImgs, audioTrack, textMode, effectMode, sceneImgs, copyMode, voiceMode, voiceAsset,
     ratio, resolution, copyDraft,
     deliverable, sourceVideo, posterSets, resultNote, failureNote, source, visited, prog, generating])
 
@@ -1215,6 +1262,32 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     for (const f of sceneImgs) {
       if (f.path !== undefined) markers.push(`[用户上传了一张**场景**图片，本地路径：${f.path}]`)
     }
+    /* ⭐O557（1219）：更多可换元素（默认折叠/默认不选）。只有勾选且填了内容才下发指令。 */
+    for (const [slot, label] of [['accessory', '配饰'], ['props', '道具']] as const) {
+      for (const f of extraImgs[slot] ?? []) {
+        if (f.path !== undefined) markers.push(`[用户上传了一张**${label}**图片，本地路径：${f.path}]`)
+      }
+      const d = (extraDesc[slot] ?? '').trim()
+      if (d !== '') markers.push(`[用户指定的**目标${label}**：${d}]`)
+    }
+    if (changes.light && (extraDesc.light ?? '').trim() !== '') {
+      markers.push(`[用户要求更换**光线色调**：${(extraDesc.light ?? '').trim()}]`)
+    }
+    if (changes.action && (extraDesc.action ?? '').trim() !== '') {
+      markers.push(`[用户要求更换**动作/表演**：${(extraDesc.action ?? '').trim()}]`)
+    }
+    if (changes.camera && (extraDesc.camera ?? '').trim() !== '') {
+      markers.push(`[用户要求更换**镜头/节奏**：${(extraDesc.camera ?? '').trim()}]`)
+    }
+    if (changes.text) {
+      markers.push(`[用户要求处理**字幕/花字**：模式=${textMode}${textMode === 'rewrite' && (extraDesc.text ?? '').trim() !== '' ? `；新内容：${(extraDesc.text ?? '').trim()}` : ''}${textMode === 'remove' ? '（成片不要保留原片字幕/花字）' : ''}]`)
+    }
+    if (changes.effect) {
+      markers.push(`[用户要求处理**动效/转场**：模式=${effectMode}${effectMode === 'rewrite' && (extraDesc.effect ?? '').trim() !== '' ? `；新内容：${(extraDesc.effect ?? '').trim()}` : ''}${effectMode === 'remove' ? '（成片不要保留原片动效/转场）' : ''}]`)
+    }
+    if (changes.audio && audioTrack !== 'keep') {
+      markers.push(`[用户要求更换**背景配乐**：${audioTrack}]`)
+    }
     const req: string[] = []
     if (changes.product && productName.trim() !== '') req.push(`- 替换产品：${productName.trim()}`)
     /* ⭐O175v：换产品时先归一化再生成（用户 1130 拍板）。写成**硬令+说明原因**，
@@ -1387,10 +1460,22 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       `- 画幅：${ratio}`,
       '- 生成数量：1 条',
       /* ⭐O498：统一改造契约（向导唯一的真相，模型只照做） */
-      `- 本次改造契约：产品=${contractView.product === 'replace' ? '替换' : '保持原片'}｜人物=${contractView.character === 'replace' ? `替换（${modeBrief}；动作/镜头/节奏保持原片）` : '保持原片'}｜服装=${contractView.wardrobe === 'replace' ? '替换' : '保持原片'}｜场景=${contractView.scene === 'replace' ? '替换' : '保持原片'}｜声音=${voiceLayer}｜文案=${contractView.copy}`,
+      `- 本次改造契约：产品=${contractView.product === 'replace' ? '替换' : '保持原片'}｜人物=${contractView.character === 'replace' ? `替换（${modeBrief}；动作/镜头/节奏保持原片）` : '保持原片'}｜服装=${contractView.wardrobe === 'replace' ? '替换' : '保持原片'}｜场景=${contractView.scene === 'replace' ? '替换' : '保持原片'}｜声音=${voiceLayer}｜文案=${contractView.copy}`
+      + (MORE_LAYER_OPTIONS.filter(o => changes[o.key]).length > 0
+        ? `｜更多=${MORE_LAYER_OPTIONS.filter(o => changes[o.key]).map(o => o.title).join('、')}`
+        : ''),
       ...(characterSwapLine !== '' ? [characterSwapLine] : []),
       ...(wardrobeSwapLine !== '' ? [wardrobeSwapLine] : []),
       ...(sceneSwapLine !== '' ? [sceneSwapLine] : []),
+      /* ⭐O557：更多可换元素（仅勾选时出现；不勾 = 不下发任何额外改层指令，老流程逐字不变）。 */
+      ...(changes.accessory ? ['- ⭐换配饰：按用户指定的配饰描述/参考图替换原片中的对应佩戴物（手表/眼镜/项链/包/帽子等），只写配饰本身，⛔ 不写动作/机位/字幕。'] : []),
+      ...(changes.props ? ['- ⭐换道具：按用户指定的道具描述/参考图替换原片中的对应道具，只写道具本身，⛔ 不写动作/机位/字幕。'] : []),
+      ...(changes.light ? [`- ⭐换光线色调：按用户描述调整画面光线与色调${(extraDesc.light ?? '').trim() !== '' ? `（${(extraDesc.light ?? '').trim()}）` : ''}，⛔ 不要改变人物身份、产品外观与镜头结构。`] : []),
+      ...(changes.audio && audioTrack !== 'keep' ? [`- ⭐换配乐：成片背景音乐使用内置曲目 ${audioTrack}（合成时 heightlab_video_assemble 传 bgm_track=${audioTrack}、bgm_duck=true）；⛔ 不要替换原片人声。`] : []),
+      ...(changes.text ? [`- ⭐换字幕/花字：模式=${textMode}${textMode === 'rewrite' && (extraDesc.text ?? '').trim() !== '' ? `（新内容：${(extraDesc.text ?? '').trim()}）` : ''}${textMode === 'remove' ? '（成片去掉原片字幕/花字）' : ''}。`] : []),
+      ...(changes.effect ? [`- ⭐换动效/转场：模式=${effectMode}${effectMode === 'rewrite' && (extraDesc.effect ?? '').trim() !== '' ? `（新内容：${(extraDesc.effect ?? '').trim()}）` : ''}${effectMode === 'remove' ? '（成片去掉原片动效/转场）' : ''}。`] : []),
+      ...(changes.action ? [`- ⭐换动作表演：按用户描述调整人物动作与情绪${(extraDesc.action ?? '').trim() !== '' ? `（${(extraDesc.action ?? '').trim()}）` : ''}；⛔ 不要改变产品外观与镜头结构。`] : []),
+      ...(changes.camera ? [`- ⭐换镜头节奏：按用户描述调整景别/机位/运镜/节奏${(extraDesc.camera ?? '').trim() !== '' ? `（${(extraDesc.camera ?? '').trim()}）` : ''}；⛔ 不要改变人物身份与产品外观。`] : []),
       voiceLine,
       /* ⭐⭐⭐O281（2026-12-04 用户实测）：**字幕一律后期烧录，禁止让视频模型烧**。
        *
@@ -2402,11 +2487,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     } catch { return null }
   }
 
-  const pickImages = async (slot: 'product' | 'character' | 'scene' | 'wardrobe', files: FileList): Promise<void> => {
+  const pickImages = async (slot: 'product' | 'character' | 'scene' | 'wardrobe' | 'accessory' | 'props', files: FileList): Promise<void> => {
     const max = slot === 'product' ? 9 : 3
-    const setter = slot === 'product' ? setProductImgs : slot === 'character' ? setCharacterImgs : slot === 'wardrobe' ? setWardrobeImgs : setSceneImgs
-    const kind = slot === 'product' ? '产品' : slot === 'character' ? '人物' : slot === 'wardrobe' ? '服装' : '场景'
-    const current = slot === 'product' ? productImgs : slot === 'character' ? characterImgs : slot === 'wardrobe' ? wardrobeImgs : sceneImgs
+    const setter = slot === 'product' ? setProductImgs : slot === 'character' ? setCharacterImgs : slot === 'wardrobe' ? setWardrobeImgs : slot === 'scene' ? setSceneImgs : (next: PickedFile[]) => setExtraImgs(prev => ({ ...prev, [slot]: next }))
+    const kind = slot === 'product' ? '产品' : slot === 'character' ? '人物' : slot === 'wardrobe' ? '服装' : slot === 'scene' ? '场景' : slot === 'accessory' ? '配饰' : '道具'
+    const current = slot === 'product' ? productImgs : slot === 'character' ? characterImgs : slot === 'wardrobe' ? wardrobeImgs : slot === 'scene' ? sceneImgs : extraImgs[slot]
     const list = [...current]
     setUploadNote('')
     for (const file of Array.from(files).slice(0, max - list.length)) {
@@ -2485,7 +2570,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const _isLookingBack = screen !== progressScreen
   void _isLookingBack
 
-  const setChange = (key: 'product' | 'character' | 'scene' | 'copy', on: boolean): void => {
+  const setChange = (key: 'product' | 'character' | 'scene' | 'copy' | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera', on: boolean): void => {
     setChanges(c => ({ ...c, [key]: on }))
     /* 关掉某项改造后若当前屏正好在其子步骤，退回选择页（setScreen 放在
      * updater 外，保证 updater 纯函数）。 */
@@ -2508,7 +2593,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * 旧实现另立 `seq = ['product','character','scene','copyVoice']` + `changes[selKey]`，
    * 与步序是两份条件 ⇒ 不一致就出灰点（1214 事故）。 */
   const firstSubAfterSelect = (): Screen => nextNavigable(order, 'select') as Screen
-  const nextAfter = (cur: 'product' | 'character' | 'scene' | 'copyChoice' | 'copyVoice' | 'copyPreview'): Screen =>
+  const nextAfter = (cur: 'product' | 'character' | 'scene' | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera' | 'copyChoice' | 'copyVoice' | 'copyPreview'): Screen =>
     nextNavigable(order, cur) as Screen
 
   /* ⭐O501：换人物 4 模式（勾选卡片 + 派发文案共用同一份定义，⛔ 不在两处各写一遍）。 */
@@ -2522,6 +2607,25 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     { mode: 'face_wardrobe', title: '换脸 + 换服装', desc: '脸（五官、脸型、发型）换成参考人物 + 服装配饰换成新服装；动作、镜头保持原片（即将上线）', hidden: true },
     { mode: 'full_person', title: '换整个人', desc: '脸、发型、肤色、手部、身材、服装配饰全部换成参考人物' },
   ]
+
+  /* ⭐O557（1219）：更多可换元素（默认折叠）。每层独立、勾选才在步序里出现对应屏；不勾 = 保持原片。 */
+  const MORE_LAYER_OPTIONS: ReadonlyArray<{
+    key: 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera'
+    title: string
+    desc: string
+  }> = [
+    { key: 'accessory', title: '配饰', desc: '换手表、眼镜、项链、包、帽子等佩戴物' },
+    { key: 'props', title: '道具', desc: '换杯子、工具、摆件等画面里的道具' },
+    { key: 'light', title: '光线色调', desc: '调整时间、天气、冷暖、影棚感等氛围' },
+    { key: 'audio', title: '配乐/音效', desc: '更换背景音乐或环境声' },
+    { key: 'text', title: '字幕/花字', desc: '改写或去掉画面字幕、花字贴纸' },
+    { key: 'effect', title: '动效转场', desc: '替换或去掉原片的动效与转场' },
+    { key: 'action', title: '动作表演', desc: '调整人物动作与情绪表演（像素复刻慎用）' },
+    { key: 'camera', title: '镜头节奏', desc: '调整景别、机位、运镜与剪辑节奏（像素复刻慎用）' },
+  ]
+  const hasAnyReplacement = (c: { product: boolean; character: boolean; scene: boolean } & Record<string, unknown>): boolean =>
+    c.product || c.character || c.scene
+    || MORE_LAYER_OPTIONS.some(o => c[o.key] === true)
 
   /* —— 小部件 —— */
   const primaryBtn = (label: string, disabled: boolean, onClick: () => void): ReactNode => (
@@ -2569,14 +2673,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    *   既是最符合直觉的操作，也是唯一能被脚本/测试驱动的入口。
    */
   const imagePicker = (
-    kind: 'product' | 'character' | 'scene' | 'wardrobe',
+    kind: 'product' | 'character' | 'scene' | 'wardrobe' | 'accessory' | 'props',
     list: PickedFile[],
     max: number,
     onRemove: (idx: number) => void,
   ): ReactNode => {
     const full = list.length >= max
-    const zoneLabel = kind === 'product' ? '添加产品照片' : kind === 'character' ? '添加人物照片' : kind === 'wardrobe' ? '添加服装照片' : '添加场景照片'
-    const zoneHint = `JPG / PNG，最多 ${max} 张${kind === 'product' ? '（白底/实拍更准）' : kind === 'wardrobe' ? '（选填；传了就以图为准）' : ''}`
+    const zoneLabel = kind === 'product' ? '添加产品照片' : kind === 'character' ? '添加人物照片' : kind === 'wardrobe' ? '添加服装照片' : kind === 'scene' ? '添加场景照片' : kind === 'accessory' ? '添加配饰照片' : '添加道具照片'
+    const zoneHint = `JPG / PNG，最多 ${max} 张${kind === 'product' ? '（白底/实拍更准）' : kind === 'wardrobe' ? '（选填；传了就以图为准）' : kind === 'accessory' || kind === 'props' ? '（选填；传了就以图为准）' : ''}`
     const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>): void => {
       const files = Array.from(e.clipboardData?.files ?? []).filter(f => f.type.startsWith('image/'))
       if (files.length === 0) return
@@ -2634,7 +2738,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     )
   }
   /** 「+」格子：调起同一个文件选择器（复用隐藏 input 的 click）。 */
-  const pickAddMore = async (kind: 'product' | 'character' | 'scene' | 'wardrobe'): Promise<void> => {
+  const pickAddMore = async (kind: 'product' | 'character' | 'scene' | 'wardrobe' | 'accessory' | 'props'): Promise<void> => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = 'image/*'
@@ -3071,13 +3175,41 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           {item('product', '换产品', '把原片里的产品换成你的')}
           {item('scene', '换场景', '换成你的拍摄场景')}
         </div>
+        {/* ⭐O557（1219 用户令「更多未用元素都加进来并默认折叠」）：更多可换元素默认折叠不可见；
+         * 勾选后才在步序里插入对应屏；不勾保持原片。 */}
+        <div className={css.wizFieldBlock} style={{ marginTop: 8 }}>
+          <button
+            type="button"
+            className={`${css.wizBtn} ${css.wizBtnGhost}`}
+            style={{ width: '100%', textAlign: 'left', justifyContent: 'space-between', display: 'flex' }}
+            onClick={() => setMoreOpen(v => !v)}
+          >
+            <span>{moreOpen ? '▾' : '▸'} 更多可换（可选）{MORE_LAYER_OPTIONS.filter(o => changes[o.key]).length > 0 ? ` · 已选 ${MORE_LAYER_OPTIONS.filter(o => changes[o.key]).map(o => o.title).join('、')}` : ''}</span>
+          </button>
+          {moreOpen ? (
+            <div className={css.wizChoices} style={{ marginTop: 8 }}>
+              {MORE_LAYER_OPTIONS.map(o => (
+                <button
+                  key={o.key}
+                  type="button"
+                  className={`${css.wizChoice} ${changes[o.key] ? css.wizChoiceOn : ''}`}
+                  onClick={() => setChange(o.key, !changes[o.key])}
+                >
+                  <span className={css.wizChoiceTitle}>{changes[o.key] ? '✓ ' : ''}{o.title}</span>
+                  <span className={css.wizChoiceDesc}>{o.desc}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
         {/* ⭐O309：人/货/场自由组合（7 种），骨架永远不动。文案单独一屏选。 */}
         <div className={css.wizSub} style={{ marginTop: 8 }}>
-          {changes.character || changes.product || changes.scene
+          {hasAnyReplacement(changes)
             ? `已选：${[
               changes.character && `人物（${CHARACTER_MODE_OPTIONS.find(o => o.mode === characterMode)?.title ?? '只换脸'}）`,
               changes.product && '产品',
               changes.scene && '场景',
+              ...MORE_LAYER_OPTIONS.filter(o => changes[o.key]).map(o => o.title),
             ].filter(Boolean).join(' + ')}（原片动作/节奏/镜头保留）`
             : '不选 = 完全保持原片'}
         </div>
@@ -3086,7 +3218,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
               会绕开「文案确认 → 选声音」两屏（等于给了一条后门）。
               现在改成**沿步序走**（goNext(firstSubAfterSelect())），保证任何路径都经过声音屏。 */}
           {ghostBtn('全不选，保持原片', () => {
-            const next = { product: false, character: false, scene: false, copy: false, characterMode: 'full_person' as CharacterMode }
+            const next = { product: false, character: false, scene: false, copy: false, characterMode: 'full_person' as CharacterMode,
+              accessory: false, props: false, light: false, audio: false, text: false, effect: false, action: false, camera: false }
             setChanges(next)
             /* 步序依赖 changes，setState 是异步的 → 用 next 现算一次下一屏，
              * ⛔ 不能等重渲染后再读 changes（会拿到旧值）。 */
@@ -3309,6 +3442,199 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         <div className={css.wizActions}>
           {ghostBtn('跳过', () => goNext(nextAfter('character')))}
           {primaryBtn('下一步', false, () => goNext(nextAfter('character')))}
+        </div>
+      </>,
+    )
+  }
+
+  /* ⭐O557：更多可换元素屏（默认折叠；仅勾选后才进入）。统一「描述（选填）+ 参考图（选填）」形态，
+   * 与服装区同构；不填不传 = 按原片现状处理。 */
+  if (screen === 'accessory' || screen === 'props') {
+    const isAcc = screen === 'accessory'
+    const title = isAcc ? '换配饰' : '换道具'
+    const desc = isAcc
+      ? '把原片里的手表、眼镜、项链、包、帽子等配饰换成新的：写清款式/颜色/材质，或传 1~3 张参考图。'
+      : '把原片里的杯子、工具、摆件等道具换成新的：写清外观/材质，或传 1~3 张参考图。'
+    const slot = isAcc ? 'accessory' : 'props'
+    return shell(
+      <>
+        <div className={css.wizTitle}>{title}</div>
+        <div className={css.wizSub}>{desc}</div>
+        <div
+          style={{
+            border: '1px dashed rgba(0,0,0,0.18)',
+            borderRadius: 14,
+            padding: '12px 14px',
+            background: 'transparent',
+          }}
+        >
+          <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 6 }}>{isAcc ? '配饰描述' : '道具描述'}（只写物件本身，不写动作/镜头）</div>
+          <textarea
+            rows={3}
+            value={extraDesc[slot] ?? ''}
+            placeholder={isAcc ? '例：银色金属细表带手表 + 黑色墨镜' : '例：透明玻璃马克杯，带黑色手柄'}
+            onChange={e => setExtraDesc(prev => ({ ...prev, [slot]: e.target.value }))}
+            style={{
+              width: '100%',
+              border: 'none',
+              outline: 'none',
+              background: 'transparent',
+              fontSize: 14,
+              lineHeight: 1.5,
+              padding: '2px 0',
+              resize: 'vertical',
+              fontFamily: 'inherit',
+            }}
+          />
+        </div>
+        {imagePicker(slot, extraImgs[slot], 3, (i) => {
+          setExtraImgs(prev => ({ ...prev, [slot]: prev[slot].filter((_, idx) => idx !== i) }))
+        })}
+        <div className={css.wizActions}>
+          {ghostBtn('跳过', () => goNext(nextAfter(screen)))}
+          {primaryBtn('下一步', false, () => goNext(nextAfter(screen)))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'light' || screen === 'action' || screen === 'camera') {
+    const title = screen === 'light' ? '换光线色调' : screen === 'action' ? '换动作表演' : '换镜头节奏'
+    const desc = screen === 'light'
+      ? '描述想要的光线与色调（时间、天气、冷暖、明暗、影棚感）；不填 = 保持原片。'
+      : screen === 'action'
+        ? '描述想要的动作或情绪表演；不填 = 保持原片动作。像素复刻会尽量保留原片动作骨架，改动幅度越大风险越高。'
+        : '描述想要的景别、机位、运镜或节奏变化；不填 = 保持原片。像素复刻默认锁定原片镜头骨架，建议在「学它的打法」下使用。'
+    return shell(
+      <>
+        <div className={css.wizTitle}>{title}</div>
+        <div className={css.wizSub}>{desc}</div>
+        <div
+          style={{
+            border: '1px dashed rgba(0,0,0,0.18)',
+            borderRadius: 14,
+            padding: '12px 14px',
+            background: 'transparent',
+          }}
+        >
+          <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 6 }}>{title}描述（选填）</div>
+          <textarea
+            rows={3}
+            value={extraDesc[screen] ?? ''}
+            placeholder={screen === 'light' ? '例：傍晚暖光，柔和侧逆光，整体偏暖' : screen === 'action' ? '例：从坐着改为边走边说，语气轻松' : '例：开头用近景推镜，结尾拉远'}
+            onChange={e => setExtraDesc(prev => ({ ...prev, [screen]: e.target.value }))}
+            style={{
+              width: '100%',
+              border: 'none',
+              outline: 'none',
+              background: 'transparent',
+              fontSize: 14,
+              lineHeight: 1.5,
+              padding: '2px 0',
+              resize: 'vertical',
+              fontFamily: 'inherit',
+            }}
+          />
+        </div>
+        <div className={css.wizActions}>
+          {ghostBtn('跳过', () => goNext(nextAfter(screen)))}
+          {primaryBtn('下一步', false, () => goNext(nextAfter(screen)))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'audio') {
+    const opts: Array<{ id: typeof audioTrack; title: string; desc: string }> = [
+      { id: 'keep', title: '保持原片配乐/环境声', desc: '不换 BGM，保留原片音轨' },
+      { id: 'calm', title: '温和（calm）', desc: '舒缓氛围配乐（内置原创）' },
+      { id: 'upbeat', title: '轻快（upbeat）', desc: '节奏感更强的配乐（内置原创）' },
+      { id: 'focus', title: '专业（focus）', desc: '简洁专业感配乐（内置原创）' },
+      { id: 'warm', title: '暖调（warm）', desc: '温暖亲和配乐（内置原创）' },
+    ]
+    return shell(
+      <>
+        <div className={css.wizTitle}>换配乐/音效</div>
+        <div className={css.wizSub}>选择背景音乐风格；合成时由合成器混入（人声出现自动压低音乐）。</div>
+        <div className={css.wizChoices}>
+          {opts.map(o => (
+            <button
+              key={o.id}
+              type="button"
+              className={`${css.wizChoice} ${audioTrack === o.id ? css.wizChoiceOn : ''}`}
+              onClick={() => setAudioTrack(o.id)}
+            >
+              <span className={css.wizChoiceTitle}>{audioTrack === o.id ? '✓ ' : ''}{o.title}</span>
+              <span className={css.wizChoiceDesc}>{o.desc}</span>
+            </button>
+          ))}
+        </div>
+        <div className={css.wizActions}>
+          {ghostBtn('跳过', () => goNext(nextAfter(screen)))}
+          {primaryBtn('下一步', false, () => goNext(nextAfter(screen)))}
+        </div>
+      </>,
+    )
+  }
+
+  if (screen === 'text' || screen === 'effect') {
+    const isText = screen === 'text'
+    const modeNow = isText ? textMode : effectMode
+    const setModeNow = isText ? setTextMode : setEffectMode
+    const modes: Array<{ id: 'keep' | 'rewrite' | 'remove'; title: string; desc: string }> = isText
+      ? [
+        { id: 'keep', title: '保持原片', desc: '保留原字幕/花字（默认）' },
+        { id: 'rewrite', title: '改写文字', desc: '在下方填写新的文字/样式要求' },
+        { id: 'remove', title: '去掉', desc: '不成片保留原片字幕/花字' },
+      ]
+      : [
+        { id: 'keep', title: '保持原片', desc: '保留原片动效与转场（默认）' },
+        { id: 'rewrite', title: '替换动效', desc: '在下方描述想要的动效/转场' },
+        { id: 'remove', title: '去掉', desc: '去掉原片动效与转场' },
+      ]
+    return shell(
+      <>
+        <div className={css.wizTitle}>{isText ? '换字幕/花字' : '换动效转场'}</div>
+        <div className={css.wizSub}>{isText ? '可以改写画面字幕/花字内容或去掉它们；默认保持原片。' : '可以替换或去掉原片的动效、转场与贴纸动画；默认保持原片。'}</div>
+        <div className={css.wizChoices}>
+          {modes.map((m) => {
+            const on = modeNow === m.id
+            return (
+              <button
+                key={m.id}
+                type="button"
+                className={`${css.wizChoice} ${on ? css.wizChoiceOn : ''}`}
+                onClick={() => setModeNow(m.id)}
+              >
+                <span className={css.wizChoiceTitle}>{on ? '✓ ' : ''}{m.title}</span>
+                <span className={css.wizChoiceDesc}>{m.desc}</span>
+              </button>
+            )
+          })}
+        </div>
+        {modeNow === 'rewrite' ? (
+          <div
+            style={{
+              border: '1px solid rgba(0,0,0,0.18)',
+              borderRadius: 14,
+              padding: '12px 14px',
+              marginTop: 8,
+              background: 'transparent',
+            }}
+          >
+            <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 6 }}>{isText ? '新的字幕/花字文字与样式' : '想要的动效/转场描述'}</div>
+            <textarea
+              rows={3}
+              value={extraDesc[screen] ?? ''}
+              placeholder={isText ? '例：字幕改为「夏日特惠 / 全场包邮」，白字黑描边，底部居中' : '例：开场卡片滑入，切镜用闪白转场'}
+              onChange={e => setExtraDesc(prev => ({ ...prev, [screen]: e.target.value }))}
+              style={{ width: '100%', border: 'none', outline: 'none', background: 'transparent', font: 'inherit', fontSize: 14, resize: 'vertical' }}
+            />
+          </div>
+        ) : null}
+        <div className={css.wizActions}>
+          {ghostBtn('跳过', () => goNext(nextAfter(screen)))}
+          {primaryBtn('下一步', false, () => goNext(nextAfter(screen)))}
         </div>
       </>,
     )
