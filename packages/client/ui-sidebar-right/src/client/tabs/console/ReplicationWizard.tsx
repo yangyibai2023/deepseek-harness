@@ -28,6 +28,7 @@ import {
   type CharacterMode, type SourceFacts,
 } from './wizardFlow.ts'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
+import { wrapTemplateTodos } from '@deepseek-ai/dsh-client-ui-conversation/client'
 
 /** ⭐O405/O409：剥离带方括号标记的「替换清单」备注块，防混入文案框并被当台词念出/烧字幕。
  * 只认 `[替换清单]` / `【替换清单】` 标记，避免误删台词里正常出现的这四个字。 */
@@ -330,15 +331,11 @@ interface SceneSummaryScene {
   hasPerson: boolean | null
   faceVisible: boolean | null
   objects: string[]
-  physics: Record<string, string>
 }
 interface SceneSummaryEffect {
   start: number | null
   end: number | null
   desc: string
-  pos: string
-  size: string
-  style: string
 }
 interface SceneSummary {
   duration: number | null
@@ -2149,13 +2146,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
        * 无清单（模型没建 todo）才回落 v9 台阶窄带。 */
       const list = todosRef.current ?? []
       if (list.length > 0) {
-        const done = list.filter(t => t.status === 'completed').length
-        const active = list.find(t => t.status === 'in_progress')
-        const real = (done + (active !== undefined ? 0.45 : 0)) / list.length
+        /* ⭐O559：右侧进度文案也只用模板标准业务步骤（与左侧任务卡同源），不显示模型内部工作描述。 */
+        const curated = wrapTemplateTodos(list as never[], undefined, { encapsulated: true, template: '视频复刻' })
+        const done = curated.filter(t => t.status === 'completed').length
+        const active = curated.find(t => t.status === 'in_progress')
+        const real = (done + (active !== undefined ? 0.45 : 0)) / curated.length
         const pct = Math.min(90, Math.round(real * 90))
         setProg(p => ({
           pct: Math.min(90, Math.max(p.pct, pct)),
-          text: active?.activeForm ?? active?.content ?? p.text,
+          text: active?.content ?? p.text,
         }))
         return
       }
@@ -3032,8 +3031,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     if (sum !== null) {
       if (sum.style !== '') infoRows.push({ key: '风格', val: sum.style })
       if (sum.audio !== '') infoRows.push({ key: '声音', val: sum.audio })
-      const subParts = [sum.subtitleFull, sum.subtitleStyle, sum.subtitlePosition].filter(x => x !== '')
-      if (subParts.length > 0) infoRows.push({ key: '字幕', val: subParts.join('；') })
+      /* ⭐O559（1219 商业保密）：只显示「原片是否有字幕/字幕文字」，不显示字体/描边/位置等版式配方。 */
+      if (sum.subtitleFull !== '') infoRows.push({ key: '字幕文字', val: sum.subtitleFull })
       if (sum.smallText !== '') infoRows.push({ key: '小字', val: sum.smallText })
       if (sum.fps !== null) infoRows.push({ key: '帧率', val: `${String(sum.fps)}fps` })
       if (sum.note !== '') infoRows.push({ key: '镜头', val: sum.note })
@@ -3119,15 +3118,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                         <span className={css.wizShotTime}>
                           {ef.start !== null && ef.end !== null ? `${fmtSec(ef.start)} – ${fmtSec(ef.end)}` : ''}
                         </span>
-                        {ef.style !== '' ? <span className={css.wizShotKind}>{ef.style}</span> : null}
                       </div>
                       <div className={css.wizShotAction}>{ef.desc}</div>
-                      {ef.pos !== '' || ef.size !== '' ? (
-                        <div className={css.wizShotMeta}>
-                          <span className={css.wizShotMetaLabel}>位置</span>
-                          <span>{[ef.pos, ef.size].filter(x => x !== '').join(' · ')}</span>
-                        </div>
-                      ) : null}
                     </div>
                   ))}
                 </div>

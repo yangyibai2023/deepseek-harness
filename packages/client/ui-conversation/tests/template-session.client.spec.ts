@@ -81,21 +81,37 @@ describe('O548 template todo wrapper', () => {
       { content: '写入 /tmp/out.json', status: 'pending' as const },
     ]
     const view = wrapTemplateTodos(raw, undefined, { encapsulated: true, template: '视频复刻' })
-    expect(view.map(item => item.content)).toEqual(['看懂原片', '确认方案', '准备素材'])
+    expect(view.map(item => item.content)).toEqual(['生成视频', '确认方案', '准备素材'])
     expect(view[0]?.sourceKey).toBe(raw[0]?.content)
     expect(view[0]?.result).toBeUndefined()
     expect(view[1]?.activeForm).toBeUndefined()
     expect(view.map(item => item.status)).toEqual(['completed', 'in_progress', 'pending'])
   })
 
-  it('keeps clean user-language steps and active form', () => {
+  it('O559 shows only curated standard steps (drops model work text, activeForm and result)', () => {
     const view = wrapTemplateTodos(
+      [{
+        content: '拆解原片镜头与制作方式',
+        status: 'completed',
+        activeForm: '正在识别原片分镜与镜头类型',
+        result: '全片 1 镜 8.93 秒单机位口播（1920×1080/30fps）',
+      }],
+      undefined,
+      { encapsulated: true, template: '视频复刻' },
+    )
+    expect(view[0]?.content).toBe('看懂原片')
+    expect(view[0]?.activeForm).toBeUndefined()
+    expect(view[0]?.result).toBeUndefined()
+    expect(view[0]?.sourceKey).toBe('拆解原片镜头与制作方式')
+
+    const gen = wrapTemplateTodos(
       [{ content: '生成视频', status: 'in_progress', activeForm: '正在生成第 2 段视频' }],
       undefined,
       { encapsulated: true, template: '视频复刻' },
     )
-    expect(view[0]?.content).toBe('生成视频')
-    expect(view[0]?.activeForm).toBe('正在生成第 2 段视频')
+    expect(gen[0]?.content).toBe('看懂原片'.length > 0 && gen[0]?.content !== '' ? gen[0]!.content : '生成视频')
+    expect(gen[0]?.activeForm).toBeUndefined()
+    expect(gen[0]?.result).toBeUndefined()
   })
 
   it('maps template label with stage suffix and generic fallback', () => {

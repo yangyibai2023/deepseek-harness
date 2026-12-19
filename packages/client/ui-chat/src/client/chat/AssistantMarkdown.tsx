@@ -10,6 +10,7 @@ import type { ChatNodeOwnerProps, ChatViewSlotProps, UseDisclosure, UsePresentat
 import type { AssistantBlock } from '../contract/snapshot.ts'
 import { markdownLabels } from '../markdown-labels.ts'
 import { HEIGHTLAB_UNKNOWN_BLOCK_TEXT } from './heightlab-friendly.ts'
+import { sanitizeEncapsulatedChatText } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { ReasoningRow } from './ReasoningRow.tsx'
 import css from './AssistantMarkdown.module.css'
 
@@ -168,6 +169,8 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   // Stable per locale revision (t identity changes on switch): a fresh object
   // per render would rebuild MarkdownText's component table every chunk.
   const labels = useMemo(() => markdownLabels(t), [t])
+  /* ⭐O559（1219 商业保密）：模板会话（encapsulated）的助手正文脱敏——去掉本地文件链接与内部路径/文件名。 */
+  const encapsulated = usePresentation(policy => policy.encapsulated)
   // HeightLab：图片 destination 归一（http(s)/同源 /hl//本地绝对/工作区相对）。
   // cwd 随会话切换，经 ref 读取保持 resolve 身份稳定（MarkdownText 依赖其 memo）。
   const cwdRef = useRef(cwd)
@@ -239,7 +242,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
         rendered.push(
           <AssistantTextWithPreview
             key={i}
-            text={block.text}
+            text={encapsulated ? sanitizeEncapsulatedChatText(block.text) : block.text}
             streaming={streaming}
             labels={labels}
             fileMentions={mentions}

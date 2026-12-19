@@ -118,6 +118,7 @@ export {
   TEMPLATE_STANDARD_STEPS,
   standardStepsForTemplate,
   looksTechnical,
+  sanitizeEncapsulatedChatText,
   sanitizeUserStepText,
   wrapTemplateTodos,
 } from './templateTodoView.ts'

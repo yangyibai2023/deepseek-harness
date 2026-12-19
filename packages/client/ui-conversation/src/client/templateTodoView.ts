@@ -162,21 +162,85 @@ function standardStepAt(template: string | null | undefined, index: number, stat
   return '后续处理'
 }
 
-function cleanActiveForm(raw: string | undefined): string | undefined {
-  const text = sanitizeUserStepText(raw)
-  if (text === '') return undefined
-  return text.startsWith('正在') ? text : `正在${text}`
+/**
+ * ⭐O559（1219 用户令「任务卡片展示时不要告诉大家我们干什么，而是用能向用户展示的内容」）：
+ * 模板会话的任务卡**只展示模板的标准业务步骤**（按语义匹配 + 去重 + 位置兜底），
+ * ⛔ 不展示模型写的内部工作描述 / 详细结论 / 正在做什么——用户只需要知道「进行到哪一步」。
+ * @param raw - model-authored step text (used only to pick a matching standard step).
+ * @param template - template display label.
+ * @param index - position in the list (fallback when no keyword matches).
+ * @param status - todo status (for overflow fallback).
+ * @param used - steps already assigned to earlier items (prevent duplicate labels).
+ * @returns curated user-facing step label.
+ */
+function curatedStandardStep(
+  raw: string | undefined,
+  template: string | null | undefined,
+  index: number,
+  status: TodoItem['status'],
+  used: Set<string>,
+): string {
+  const steps = standardStepsForTemplate(template)
+  const text = typeof raw === 'string' ? raw : ''
+  const pick = (candidate: string | undefined): string | undefined => {
+    if (candidate === undefined || candidate === '') return undefined
+    if (used.has(candidate)) return undefined
+    used.add(candidate)
+    return candidate
+  }
+  if (text !== '') {
+    const direct = steps.find(step => step !== '' && text.includes(step))
+    const pickedDirect = pick(direct)
+    if (pickedDirect !== undefined) return pickedDirect
+    /* Keyword → standard-step hints (generic business words, no technical terms). */
+    const hints: ReadonlyArray<readonly [RegExp, string]> = [
+      [/拆解|看懂|分析|转写|识别|钩子|镜头|字幕|文案/, '看懂原片'],
+      [/确认|方案/, '确认方案'],
+      [/准备|素材|切段|分段/, '准备素材'],
+      [/生成|制作|画面|视频|图片|海报|撰写|声音|配图|分镜/, '生成视频'],
+      [/检查|核对|验收|质检/, '检查成片'],
+      [/合成|拼合|交付|成片|整理|排版|生成文件/, '合成交付'],
+    ]
+    for (const [re, label] of hints) {
+      if (!re.test(text)) continue
+      const hit = steps.find(step => label.includes(step) || step.includes(label))
+      const picked = pick(hit)
+      if (picked !== undefined) return picked
+    }
+  }
+  /* Position fallback: first unused standard step from index onward, then earliest unused. */
+  for (let i = index; i < steps.length; i += 1) {
+    const picked = pick(steps[i])
+    if (picked !== undefined) return picked
+  }
+  for (const step of steps) {
+    const picked = pick(step)
+    if (picked !== undefined) return picked
+  }
+  return standardStepAt(template, index, status)
 }
 
-function cleanResult(raw: string | undefined): string | undefined {
-  const text = sanitizeUserStepText(raw)
-  return text === '' ? undefined : text
-}
-
-function cleanError(raw: string | undefined): string | undefined {
-  if (typeof raw !== 'string' || raw.trim() === '') return undefined
-  const text = sanitizeUserStepText(raw)
-  return text === '' ? '这一步没有完成，请重试' : text
+/**
+ * ⭐O559：模板会话对话正文脱敏——去掉本地文件链接与内部路径/文件名，
+ * 防止用户在聊天里拿到任务目录的文件路径（拆解报告/分镜图/提示词记录等）。
+ * 普通会话不调用此函数（行为不变）。
+ */
+export function sanitizeEncapsulatedChatText(text: string): string {
+  if (typeof text !== 'string' || text === '') return text
+  let out = text
+  /* Markdown 链接/图片：目标是本地路径（非 http/https/mailto）→ 只保留安全标签文字（或整条删除）。 */
+  out = out.replace(/!?\[([^\]\n]*)\]\(([^)\n]*)\)/g, (m, label: string, target: string) => {
+    const t = target.trim().replace(/^<|>$/g, '')
+    if (/^(https?:|mailto:|#)/i.test(t)) return m
+    const safeLabel = label.replace(/[\\/]/g, '').replace(/\.(?:md|json|jsonl|txt|srt|jpg|jpeg|png|webp|mp4|mov|webm|ts|tsx|js|mjs|sh)$/i, '').trim()
+    return safeLabel !== '' && !looksTechnical(safeLabel) ? safeLabel : ''
+  })
+  /* 裸的本地绝对路径 / 相对任务目录路径 / 内部文件名。 */
+  out = out
+    .replace(/(?:[A-Za-z]:[\\/]|~[\\/]|\/(?:Users|home|private|var|tmp)\/)[^\s"'<>）)，。；]*/g, '')
+    .replace(/\b(?:videos\/replication|workflow-state|scene_manifest\.json|media_profile\.json|decompose\.md|storyboard_grid\.jpg|subtitle\.srt|product_refs\.json|physics_verdicts\.json|exposure_map\.json|prompts\/seg\d+\.txt)\b/g, '')
+    .replace(/\b(?:heightlab_[A-Za-z0-9_]+|mcp__[A-Za-z0-9_]+__[A-Za-z0-9_]+|Ref2VA|H3|FFmpeg)\b/g, '')
+  return out.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
 }
 
 /** Context controlling whether the wrapper runs at all. */
@@ -208,20 +272,16 @@ export function wrapTemplateTodos(
       sourceKey: item.content,
     }))
   }
+  const used = new Set<string>()
   return todos.map((item, index) => {
-    const cleaned = sanitizeUserStepText(item.content)
-    /* Detailed multi-clause engineering sentences (e.g. 「产品图白底归一化 + 产品特征清点 + 物理判定」)
-     * are not a "step" the user should read: fall back to the template's standard step. */
-    const tooDetailed = cleaned.length > 14 || /[+＋×、，,；;]/.test(cleaned) || /\s并\s/.test(cleaned) || /时间线|秒/.test(cleaned)
-    const content = cleaned === '' || tooDetailed ? standardStepAt(ctx.template, index, item.status) : cleaned
-    const rawResult = cleanResult(item.result)
-    const result = rawResult !== undefined && rawResult.length <= 18 ? rawResult : undefined
+    /* ⭐O559：模板会话任务卡只展示标准业务步骤；不展示模型内部工作文本、详细结论或「正在做什么」。 */
+    const content = curatedStandardStep(item.content, ctx.template, index, item.status, used)
     return {
       content,
       status: item.status,
-      activeForm: cleanActiveForm(item.activeForm),
-      result,
-      error: cleanError(item.error),
+      activeForm: undefined,
+      result: undefined,
+      error: item.error !== undefined ? '这一步没有完成，请稍后重试' : undefined,
       sourceKey: item.content,
     }
   })
