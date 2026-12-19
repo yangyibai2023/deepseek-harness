@@ -46,7 +46,7 @@
 /** 复刻向导的全部屏（含瞬时态）。 */
 export type FlowScreen =
   | 'upload' | 'analyzing' | 'analyzeResult' | 'trim' | 'select'
-  | 'product' | 'character' | 'scene'
+  | 'product' | 'character' | 'scene' | 'semantic'
   | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera'
   | 'copyPreview' | 'copyChoice' | 'copyVoice'
   | 'specs' | 'generating' | 'result' | 'cover' | 'analyzeFailed'
@@ -83,6 +83,8 @@ export interface WizardChanges {
   effect?: boolean
   action?: boolean
   camera?: boolean
+  /* ⭐O571（1219 用户令）：智能改造（用一句话描述想改成什么，Agent 语义理解换什么） */
+  semantic?: boolean
 }
 
 /** 原片事实（来自 media_profile.json；缺档案时用保守默认）。 */
@@ -251,6 +253,7 @@ export function hasAnyChange(c: WizardChanges): boolean {
   return c.product || c.character || c.scene || c.copy
     || c.accessory === true || c.props === true || c.light === true || c.audio === true
     || c.text === true || c.effect === true || c.action === true || c.camera === true
+    || c.semantic === true
 }
 
 /**
@@ -308,6 +311,9 @@ export function buildWizardOrder(c: WizardChanges, source?: SourceFacts): FlowSc
   /* ⭐O563（1219 用户令）：拆解完成后先「选复刻片段」（默认全片）→ 再选改造项。
    * 无条件出现（与改造项无关），放在 analyzeResult 与 select 之间。 */
   const order: FlowScreen[] = ['upload', 'analyzing', 'analyzeResult', 'trim', 'select']
+  /* ⭐O571（1219）：智能改造——先出「理解确认」屏（Agent 把用户描述+拆解结果读成方案给用户确认），
+   * 确认后继续走正常向导（文案 → 声音 → 规格 → 生成）。 */
+  if (c.semantic === true) order.push('semantic')
   if (c.product) order.push('product')
   if (c.character) order.push('character')
   if (c.scene) order.push('scene')

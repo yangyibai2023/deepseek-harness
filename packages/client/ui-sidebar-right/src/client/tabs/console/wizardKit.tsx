@@ -26,7 +26,7 @@
  *
  * ⛔ 不要另起一套向导（`.agents/skills/heightlab-template-agent/SKILL.md` 四件一体②）。
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
 
@@ -67,6 +67,8 @@ const QUALITY_TIERS: ReadonlyArray<{ id: QualityTierId; title: string; desc: str
   { id: '1080P', title: '1080P 高清', desc: '1080p' },
   { id: '2K', title: '2K 超清', desc: '2K' },
 ]
+/** ⭐O568（1219 用户令）：按上游能力——一键升级只支持 768P→2K（video_regeneration）。
+ *  其它更高档位明确写「暂不支持一键升级」；当前档写「已经是这个画质了」；更低档写「当前已是更高画质」。 */
 export function QualityUpgradePanel(props: {
   open: boolean
   current: QualityTierId
@@ -76,7 +78,7 @@ export function QualityUpgradePanel(props: {
   if (!props.open) return null
   const idx = QUALITY_TIERS.findIndex(t => t.id === props.current)
   return (
-    <div className={css.wizUpgradePanel} role="region" aria-label="升级画质">
+    <div className={css.wizUpgradePanel} role="region" aria-label="升级更高画质">
       {QUALITY_TIERS.map((t, i) => {
         const isCurrent = t.id === props.current
         const canUpgrade = props.current === '768P' && t.id === '2K'
@@ -87,7 +89,7 @@ export function QualityUpgradePanel(props: {
           status = (
             <button type="button" className={css.wizUpgradeGo} disabled={props.busy}
               onClick={() => { props.onUpgrade() }}>
-              {props.busy ? '提升画质中…' : '升级到 2K 超清'}
+              {props.busy ? '正在升级…' : '升级到 2K 超清'}
             </button>
           )
         } else if (i < idx) {
@@ -102,6 +104,76 @@ export function QualityUpgradePanel(props: {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/** ⭐O570（1219 用户令）：配音语言。默认中文、默认折叠；可选其他语言或自己写。 */
+export const VOICE_LANGUAGES: ReadonlyArray<{ id: string; label: string; tag: string }> = [
+  { id: 'zh', label: '中文', tag: 'Chinese' },
+  { id: 'yue', label: '粤语', tag: 'Cantonese' },
+  { id: 'en', label: 'English', tag: 'English' },
+  { id: 'ja', label: '日本語', tag: 'Japanese' },
+  { id: 'ko', label: '한국어', tag: 'Korean' },
+  { id: 'es', label: 'Español', tag: 'Spanish' },
+  { id: 'fr', label: 'Français', tag: 'French' },
+  { id: 'de', label: 'Deutsch', tag: 'German' },
+  { id: 'ru', label: 'Русский', tag: 'Russian' },
+]
+export function voiceLanguageLabel(id: string): string {
+  if (id === '') return '中文'
+  const hit = VOICE_LANGUAGES.find(l => l.id === id)
+  return hit !== undefined ? hit.label : id
+}
+export function VoiceLanguagePicker(props: {
+  value: string
+  onChange: (next: string) => void
+}): ReactNode {
+  const [open, setOpen] = useState(false)
+  const [custom, setCustom] = useState('')
+  const isPreset = VOICE_LANGUAGES.some(l => l.id === props.value)
+  const current = voiceLanguageLabel(props.value)
+  return (
+    <div className={css.wizLangBlock}>
+      <button
+        type="button"
+        className={css.wizLangToggle}
+        aria-expanded={open}
+        onClick={() => { setOpen(v => !v) }}
+      >
+        <span>配音语言</span>
+        <span className={css.wizLangCurrent}>{current} {open ? '▴' : '▾'}</span>
+      </button>
+      {open ? (
+        <div className={css.wizLangBody}>
+          <div className={css.wizLangChips}>
+            {VOICE_LANGUAGES.map(l => (
+              <button
+                key={l.id}
+                type="button"
+                className={`${css.wizLangChip} ${props.value === l.id ? css.wizLangChipOn : ''}`}
+                onClick={() => { props.onChange(l.id); setOpen(false) }}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+          <div className={css.wizLangCustomRow}>
+            <input
+              className={css.wizLangInput}
+              type="text"
+              maxLength={30}
+              placeholder="其他语言（自己填，如 泰语 / Italiano）"
+              value={isPreset ? custom : (custom !== '' ? custom : props.value)}
+              onChange={(e) => {
+                setCustom(e.target.value)
+                props.onChange(e.target.value.trim())
+              }}
+            />
+          </div>
+          <div className={css.wizLangHint}>默认中文。选其他语言时，台词/口播稿会按该语言生成或翻译，字幕同语言。</div>
+        </div>
+      ) : null}
     </div>
   )
 }

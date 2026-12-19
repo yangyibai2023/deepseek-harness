@@ -1836,3 +1836,57 @@
   white-space: nowrap;
 }
 .wizUpgradeGo:disabled { opacity: 0.55; cursor: default; }
+
+/* ⭐O571（1219 用户令）：换场景右侧「智能改造」选中后默认展开的文本框区。 */
+.wizSemanticBox {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(127, 127, 127, 0.06);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+/* ⭐O570（1219 用户令）：配音语言折叠选择器（默认中文折叠）。 */
+.wizLangBlock { margin-top: 10px; }
+.wizLangToggle {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: none;
+  border-radius: 14px;
+  background: rgba(127, 127, 127, 0.07);
+  padding: 11px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-text-primary, #111);
+  cursor: pointer;
+}
+.wizLangCurrent { font-weight: 500; color: var(--dsw-alias-label-secondary, #6b7280); }
+.wizLangBody { margin-top: 8px; }
+.wizLangChips { display: flex; flex-wrap: wrap; gap: 8px; }
+.wizLangChip {
+  border: none;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  background: rgba(127, 127, 127, 0.07);
+  color: var(--dsw-alias-text-primary, #111);
+  cursor: pointer;
+}
+.wizLangChipOn { background: rgba(17, 17, 17, 0.92); color: #fff; }
+.wizLangCustomRow { margin-top: 8px; }
+.wizLangInput {
+  width: 100%;
+  border: none;
+  border-radius: 12px;
+  background: rgba(127, 127, 127, 0.07);
+  padding: 9px 12px;
+  font-size: 13px;
+  color: var(--dsw-alias-text-primary, #111);
+  outline: none;
+  box-sizing: border-box;
+}
+.wizLangHint { margin-top: 6px; font-size: 12px; color: #8a9097; line-height: 1.5; }

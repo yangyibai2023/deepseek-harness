@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
-import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell, QualityUpgradePanel } from './wizardKit.tsx'
+import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell, QualityUpgradePanel, VoiceLanguagePicker, voiceLanguageLabel } from './wizardKit.tsx'
 import {
   buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable,
   deriveWizardContract, resolveVoiceChoice, DEFAULT_SOURCE_FACTS,
@@ -52,7 +52,7 @@ import { uploadAsset, registerAsset } from './ConsoleBody.tsx'
 
 type Screen =
   | 'upload' | 'analyzing' | 'analyzeResult' | 'trim' | 'select'
-  | 'product' | 'character' | 'scene'
+  | 'product' | 'character' | 'scene' | 'semantic'
   | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera'
   | 'copyChoice' | 'copyVoice'
   | 'copyPreview' | 'specs' | 'generating' | 'result' | 'cover' | 'analyzeFailed'
@@ -104,6 +104,19 @@ interface CharacterAssetRow {
  * v1→v2：**只持久化「完整跑完且成功」的会话**（用户明示：填了一半退出不该恢复）。 */
 const WIZ_SNAPSHOT_VERSION = 3
 
+/** ⭐O567（1219）：复刻方式选择框是否显示。false = 固定「就要这条」(pixel)，storyboard 代码保留可回滚。 */
+const REPLICATION_MODE_SELECTOR_VISIBLE = false
+
+
+/** ⭐O571（1219 用户令）：智能改造方案（Agent 理解后写给用户确认的结构化结果）。 */
+export interface SemanticPlan {
+  summary?: string
+  keep?: string[]
+  replace?: Array<{ layer?: string; target?: string; how?: string; reason?: string }>
+  copy?: { mode?: 'keep' | 'rewrite'; draft?: string }
+  needs_assets?: Array<{ id?: string; question?: string; options?: string[] }>
+  answers?: Record<string, string>
+}
 
 /** O175 v21：按会话持久化的向导快照（落盘到 workflow-state/<session>.draft.json）。
  * v29（1130 用户纠正）：每完成一步就写；`stepDone` 是「有真实产出」的判据。 */
@@ -143,6 +156,11 @@ interface WizardSnapshot {
   voiceAsset: VoiceAssetRow | null
   ratio: '9:16' | '16:9' | '1:1'
   resolution: '480P' | '768P' | '1080P' | '2K'
+  /* ⭐O570：配音语言（默认 zh 中文） */
+  voiceLanguage?: string
+  /* ⭐O571：智能改造描述 + 已确认的语义方案 */
+  semanticDesc?: string
+  semanticPlan?: SemanticPlan | null
   copyDraft: string
   deliverable: string | null
   sourceVideo: string | null
@@ -422,7 +440,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [source, setSource] = useState<PickedFile | null>(null)
   /* O175（1130 用户拍板）：第一步新增——复刻方式胶囊（分镜驱动默认/像素复刻）
    * 与素材来源（上传视频/视频链接）。链接模式交给爆款复刻 Agent 下载转写。 */
-  const [repMode, setRepMode] = useState<'storyboard' | 'pixel'>('storyboard')
+  /* ⭐O567（1219 用户令）：「学他的打法」从未使用 → 选择框隐藏，固定走「就要这条」(pixel)；
+   * storyboard 分支代码全部保留，把本常量改回 true 即可恢复选择框。 */
+  const [repMode, setRepMode] = useState<'storyboard' | 'pixel'>('pixel')
   const [sourceMode, setSourceMode] = useState<'upload' | 'link'>('upload')
   const [linkUrl, setLinkUrl] = useState('')
   const [changes, setChanges] = useState<{
@@ -439,11 +459,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     effect: boolean
     action: boolean
     camera: boolean
+    semantic?: boolean
   }>({
     /* ⭐O504：换脸类模式已隐藏，默认改为「换整个人」（唯一验证过的身份替换路径）。 */
     product: false, character: false, scene: false, copy: false, characterMode: 'full_person',
     /* ⭐O557：更多可换元素全部默认关闭（折叠区里勾选才打开）。 */
     accessory: false, props: false, light: false, audio: false, text: false, effect: false, action: false, camera: false,
+    /* ⭐O571：智能改造（默认关） */
+    semantic: false,
   })
   /* ⭐O557：更多可换元素的值（默认折叠，勾选后才出现对应屏）。 */
   const [moreOpen, setMoreOpen] = useState(false)
@@ -461,6 +484,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [sceneImgs, setSceneImgs] = useState<PickedFile[]>([])
   const [copyMode, setCopyMode] = useState<'keep' | 'rewrite' | 'keep_product' | 'full'>('keep')
   const [voiceMode, setVoiceMode] = useState<'keep' | 'ai' | 'asset'>('keep')
+  /* ⭐O570（1219 用户令）：配音语言（默认中文）。 */
+  const [voiceLanguage, setVoiceLanguage] = useState('zh')
+  /* ⭐O571（1219 用户令）：智能改造——描述文本 + Agent 理解方案 + 加载/错误。 */
+  const [semanticDesc, setSemanticDesc] = useState('')
+  const [semanticPlan, setSemanticPlan] = useState<SemanticPlan | null>(null)
+  const [semanticLoading, setSemanticLoading] = useState(false)
+  const [semanticError, setSemanticError] = useState('')
+  /* ⭐O569：结果页「人工精修」导入剪辑台状态。 */
+  const [refineBusy, setRefineBusy] = useState(false)
+  const [refineNote, setRefineNote] = useState('')
   /* ⭐O533：用户是否已显式动过声音档（声音屏点选任一卡）——动过之后不再被「选人物默认原声」覆盖。 */
   const voiceModeTouchedRef = useRef(false)
   /* ⭐O464：物理动作调整的可见清单 + 否决开关（默认开）。
@@ -903,11 +936,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           setScreen(savedProgress)
           setProgressScreen(savedProgress)
         }
-        if (snap.repMode === 'pixel' || snap.repMode === 'storyboard') setRepMode(snap.repMode)
+        /* ⭐O567：复刻方式选择已隐藏，固定「就要这条」(pixel)；旧快照也统一到 pixel。 */
+        setRepMode(REPLICATION_MODE_SELECTOR_VISIBLE && (snap.repMode === 'pixel' || snap.repMode === 'storyboard') ? snap.repMode : 'pixel')
         if (snap.sourceMode === 'upload' || snap.sourceMode === 'link') setSourceMode(snap.sourceMode)
         if (typeof snap.linkUrl === 'string') setLinkUrl(snap.linkUrl)
         if (snap.changes !== undefined) {
-          const c = snap.changes as Partial<Record<'product' | 'character' | 'scene' | 'copy' | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera', boolean>>
+          const c = snap.changes as Partial<Record<'product' | 'character' | 'scene' | 'copy' | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera' | 'semantic', boolean>>
           setChanges({
             product: c.product === true,
             character: c.character === true,
@@ -921,6 +955,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             effect: c.effect === true,
             action: c.action === true,
             camera: c.camera === true,
+            semantic: c.semantic === true,
             /* ⭐O501/O504：旧快照没有 characterMode → 缺省；face_only/face_wardrobe 已隐藏，
              * 归一到 full_person（唯一验证过的身份替换路径）。 */
             characterMode: mapVisibleCharacterMode(
@@ -1000,6 +1035,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset as CharacterAssetRow)
         if (snap.ratio === '9:16' || snap.ratio === '16:9' || snap.ratio === '1:1') { setRatio(snap.ratio); ratioTouchedRef.current = true }
         if (snap.resolution === '480P' || snap.resolution === '768P' || snap.resolution === '1080P' || snap.resolution === '2K') setResolution(snap.resolution)
+        if (typeof snap.voiceLanguage === 'string') setVoiceLanguage(snap.voiceLanguage)
+        if (typeof snap.semanticDesc === 'string') setSemanticDesc(snap.semanticDesc)
+        if (snap.semanticPlan !== undefined && snap.semanticPlan !== null) setSemanticPlan(snap.semanticPlan)
         if (typeof snap.copyDraft === 'string') {
           setCopyDraft(snap.copyDraft)
           /* O279：快照恢复的草案视为用户所有（可能是他改过的），轮询不得覆盖。 */
@@ -1135,6 +1173,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       voiceAsset,
       ratio,
       resolution,
+      voiceLanguage,
+      semanticDesc,
+      semanticPlan,
       copyDraft,
       deliverable,
       sourceVideo,
@@ -1172,7 +1213,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   }, [hydrated, sessionId, stepDone, completedAt, screen, repMode, sourceMode, linkUrl, changes, productName, productImgs,
     characterImgs, characterMode, wardrobeDesc, wardrobeImgs, characterAsset, characterCustom,
     extraDesc, extraImgs, audioTrack, textMode, effectMode, sceneImgs, copyMode, voiceMode, voiceAsset,
-    ratio, resolution, copyDraft,
+    ratio, resolution, voiceLanguage, semanticDesc, semanticPlan, copyDraft,
     deliverable, sourceVideo, posterSets, resultNote, failureNote, source, visited, prog, generating])
 
   /* ⭐O464：读任务目录的 physics_verdicts.json，把「要改哪些动作」列给用户看。
@@ -1572,6 +1613,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '- 模型：MiniMax-H3',
       '- 拆解抽帧密度：每 0.5 秒一帧（瞬态动效高发，采样不足会漏）',
       `- 清晰度：${resolution}`,
+      /* ⭐O570（1219 用户令）：配音语言——模型按语言生成/翻译台词与字幕，不用复杂参数。 */
+      ...(voiceLayer !== 'keep_original' ? [`- 配音语言：**${voiceLanguageLabel(voiceLanguage)}**（${voiceLanguage === 'zh' ? '默认中文' : '台词/口播稿与字幕均按该语言生成或翻译；配音/口型按该语言说'}）`] : []),
+      /* ⭐O571（1219 用户令）：智能改造确认后的方案（用户已确认）。 */
+      ...(changes.semantic === true && semanticPlan !== null ? [
+        `- 智能改造方案（用户已确认）：${semanticPlan.summary ?? ''}`,
+        ...(semanticPlan.replace ?? []).map(r => `  · 换「${r.layer ?? ''}」→ ${r.target ?? ''}${r.how ? `（${r.how}）` : ''}`),
+        ...((semanticPlan.keep ?? []).length > 0 ? [`  · 保留：${(semanticPlan.keep ?? []).join('、')}`] : []),
+        ...((semanticPlan.answers !== undefined && Object.keys(semanticPlan.answers).length > 0) ? [`  · 用户补充素材/回答：${JSON.stringify(semanticPlan.answers)}`] : []),
+        '- ⭐智能改造执行：按以上方案决定每段要换的层与提示词/参考素材；⛔ 不要回到手动改造项（人物/产品/场景等未勾选）；骨架/节奏/切点仍按原片复刻。',
+      ] : []),
       '- 时长：同原视频时长（以实测原片时长为准，不要为凑数拉长节奏）',
       `- 画幅：${ratio}`,
       '- 生成数量：1 条',
@@ -2178,13 +2229,34 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * ⚠️ O175s：封面拆到独立 cover 屏后，本 effect 也要在 cover 屏生效
    * （否则用户在封面页看不到刚生成的封面）。 */
   useEffect(() => {
-    if (screen !== 'result' && screen !== 'cover') return
+    if (screen !== 'result' && screen !== 'cover' && screen !== 'semantic') return
     const iv = window.setInterval(async () => {
       try {
         const res = await fetch(`/hl/workflow-state?session=${encodeURIComponent(sessionId)}`)
         const raw = (await res.json()) as Record<string, unknown>
         const w = (raw.workflow ?? raw) as Record<string, unknown>
         const k = (key: string): unknown => raw[key] ?? w[key]
+        /* ⭐O571（1219）：语义改造理解——轮询 semantic_plan 与素材问答回答。 */
+        if (screen === 'semantic') {
+          const sp = k('semantic_plan')
+          if (sp !== null && typeof sp === 'object' && !Array.isArray(sp)) {
+            setSemanticPlan(sp as SemanticPlan)
+            setSemanticLoading(false)
+            setSemanticError('')
+          }
+          const sa = k('semantic_answers')
+          if (sa !== null && typeof sa === 'object' && !Array.isArray(sa)) {
+            setSemanticPlan(prev => ({ ...(prev ?? {}), answers: sa as Record<string, string> }))
+          }
+          if (semanticLoading) {
+            const st = k('status')
+            if (st === 'blocked') {
+              setSemanticLoading(false)
+              setSemanticError('这次没理解成功，可以返回改一下描述，或点「重新理解」再试。')
+            }
+          }
+          return
+        }
         /* O175 v25（1130 用户实测「左右进度不同步」的**自愈**）：
          * 若结果页发现引擎其实还在跑（stage=生成 且 status=start），说明向导是
          * 被中途的旧 done 骗进结果页的（v24 已堵住入口，但历史卡死态需要自愈）。
@@ -2694,7 +2766,20 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const _isLookingBack = screen !== progressScreen
   void _isLookingBack
 
-  const setChange = (key: 'product' | 'character' | 'scene' | 'copy' | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera', on: boolean): void => {
+  const setChange = (key: 'product' | 'character' | 'scene' | 'copy' | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera' | 'semantic', on: boolean): void => {
+    /* ⭐O571（1219 用户令）：智能改造与手动改造层互斥——勾「智能改造」清掉其它改造项；
+     * 勾任一其它改造项则关掉「智能改造」。 */
+    if (key === 'semantic' && on) {
+      setChanges(c => ({
+        ...c, semantic: true, product: false, character: false, scene: false, copy: false,
+        accessory: false, props: false, light: false, audio: false, text: false, effect: false, action: false, camera: false,
+      }))
+      return
+    }
+    if (key !== 'semantic' && on) {
+      setChanges(c => ({ ...c, [key]: true, semantic: false }))
+      return
+    }
     setChanges(c => ({ ...c, [key]: on }))
     /* 关掉某项改造后若当前屏正好在其子步骤，退回选择页（setScreen 放在
      * updater 外，保证 updater 纯函数）。 */
@@ -2959,14 +3044,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       <>
         <div className={css.wizTitle}>上传要复刻的视频</div>
         <div className={css.wizSub}>{repMode === 'storyboard' ? '学它的打法，拍一条全新的（画面重新生成）' : '就要这条，换掉里面的人/货/场（画面保留，只换你选的）'}</div>
-        {/* O175 v2（用户拍板）：复刻方式=滑块分段（个人/OPC 团队同款；默认分镜驱动）。 */}
-        <div className={css.wizFieldBlock}>
-          <span className={css.wizFieldLabel}>复刻方式</span>
-          <div className={css.wizSegCtrl}>
-            <button type="button" className={`${css.wizSeg} ${repMode === 'storyboard' ? css.wizSegOn : ''}`} onClick={() => setRepMode('storyboard')}>学它的打法</button>
-            <button type="button" className={`${css.wizSeg} ${repMode === 'pixel' ? css.wizSegOn : ''}`} onClick={() => setRepMode('pixel')}>就要这条</button>
+        {/* ⭐O567（1219 用户令）：复刻方式选择框隐藏，固定「就要这条」；改回 true 可恢复。 */}
+        {REPLICATION_MODE_SELECTOR_VISIBLE ? (
+          <div className={css.wizFieldBlock}>
+            <span className={css.wizFieldLabel}>复刻方式</span>
+            <div className={css.wizSegCtrl}>
+              <button type="button" className={`${css.wizSeg} ${repMode === 'storyboard' ? css.wizSegOn : ''}`} onClick={() => setRepMode('storyboard')}>学他的打法</button>
+              <button type="button" className={`${css.wizSeg} ${repMode === 'pixel' ? css.wizSegOn : ''}`} onClick={() => setRepMode('pixel')}>就要这条</button>
+            </div>
           </div>
-        </div>
+        ) : null}
         {/* O175 v2（用户拍板）：素材来源胶囊撤掉——链接入口并入上传卡（傻瓜式）。 */}
         {source === null ? (
           dropZone('点击选择视频文件', '支持 MP4 / MOV / WebM，建议 60 秒以内', 'video/mp4,video/quicktime,video/webm,video/x-m4v', false, (files) => { void pickVideo(files[0] as File) },
@@ -3467,6 +3554,36 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     )
   }
 
+  /** ⭐O571：派发语义理解，轮询 workflow-state 的 semantic_plan 回填。 */
+  const requestSemanticPlan = async (): Promise<void> => {
+    if (semanticLoading) return
+    setSemanticError('')
+    setSemanticLoading(true)
+    setSemanticPlan(null)
+    goNext('semantic')
+    const desc = semanticDesc.trim()
+    const text = [
+      '【视频复刻 · 智能改造：先理解用户想改成什么（只做理解与方案，禁止生成任何画面）】',
+      '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具',
+      `用户原始描述：${desc}`,
+      '1. 先读取本次任务的拆解结果（scene_manifest.json / media_profile.json；原片路径见下方路径或本会话任务目录）。',
+      '2. 调用 heightlab_semantic_plan(description="用户描述")，工具会结合拆解结果给出结构化方案（summary / keep / replace / copy / needs_assets）。',
+      '3. 必须调用 workflow_stage(template=视频复刻, action=update, stage=方案确认, status=wait_user, semantic_plan=<工具返回的 JSON>) 把方案回传给右侧向导。',
+      '4. 如果方案里 needs_assets 非空（缺品牌/产品/人物/场景等素材），在用户确认方案后、开始生成前，用 ask_user_question 在左侧对话里一次问清（每轮 1-3 题，带「先跳过」选项）；用户的回答通过 workflow_stage(semantic_answers={...}) 回传。',
+      '5. ⛔ 现在不要生成任何画面、不要改文案定稿、不要开始合成——等用户确认方案再继续。',
+    ].join('\n')
+    try {
+      await fetch('/hl/wizard-task', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ session: sessionId, label: '视频复刻 · 智能改造理解', prompt: text }),
+      })
+    } catch { /* 宿主不在线 */ }
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: '请按「视频复刻 · 智能改造理解」继续（任务参数已由右侧创作控制台下发）。' },
+    }))
+  }
+
   if (screen === 'select') {
     const item = (key: 'product' | 'character' | 'scene' | 'copy', title: string, desc: string): ReactNode => (
       <button
@@ -3494,7 +3611,32 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           {item('character', '换人物', '换成你的形象或资产人物')}
           {item('product', '换产品', '把原片里的产品换成你的')}
           {item('scene', '换场景', '换成你的拍摄场景')}
+          {/* ⭐O571（1219 用户令）：换场景右侧新增「智能改造」——用一句话描述想改成什么，
+           * 系统按拆解结果自动判断换哪些；选中后下方默认展开文本框。 */}
+          <button
+            type="button"
+            className={`${css.wizChoice} ${changes.semantic ? css.wizChoiceOn : ''}`}
+            onClick={() => setChange('semantic', !changes.semantic)}
+          >
+            <span className={css.wizChoiceTitle}>{changes.semantic ? '✓ ' : ''}智能改造</span>
+            <span className={css.wizChoiceDesc}>用一句话描述想改成什么，系统自动判断换哪些</span>
+          </button>
         </div>
+        {changes.semantic ? (
+          <div className={css.wizSemanticBox}>
+            <div className={css.wizFieldLabel}>想改成什么？</div>
+            <textarea
+              className={css.wizCopyArea}
+              rows={4}
+              maxLength={500}
+              value={semanticDesc}
+              placeholder="例：把这条宣传片改成介绍「我们的产品」的宣传片，保留原片的节奏与转场，画面换成手机操作录屏和功能卡片"
+              onChange={(e) => { setSemanticDesc(e.target.value); setSemanticError('') }}
+            />
+            <div className={css.wizSub}>拆解完成后，系统会先给出「你的理解」让你确认，再进入后面的步骤；素材不够时会在对话里问你。</div>
+            {semanticError !== '' ? <div className={css.wizSub} style={{ color: '#b45309' }}>{semanticError}</div> : null}
+          </div>
+        ) : null}
         {/* ⭐O557（1219 用户令「更多未用元素都加进来并默认折叠」）：更多可换元素默认折叠不可见；
          * 勾选后才在步序里插入对应屏；不勾保持原片。 */}
         <div className={css.wizFieldBlock} style={{ marginTop: 8 }}>
@@ -3545,7 +3687,71 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
              * ⛔ 不能等重渲染后再读 changes（会拿到旧值）。 */
             goNext(nextNavigable(buildWizardOrder(next, sourceFacts) as Screen[], 'select') as Screen)
           })}
-          {primaryBtn('下一步', false, () => goNext(firstSubAfterSelect()))}
+          {primaryBtn('下一步', changes.semantic === true && semanticDesc.trim() === '', () => {
+            if (changes.semantic === true) { void requestSemanticPlan(); return }
+            goNext(firstSubAfterSelect())
+          })}
+        </div>
+      </>,
+    )
+  }
+
+  /* ⭐O571（1219 用户令）：智能改造——Agent 读拆解结果 + 用户描述 → 给出「我的理解」方案；
+   * 用户确认后才继续走正常向导（文案 → 声音 → 规格 → 生成）。 */
+  if (screen === 'semantic') {
+    const plan = semanticPlan
+    return shell(
+      <>
+        <div className={css.wizTitle}>我的理解</div>
+        <div className={css.wizSub}>
+          {semanticLoading
+            ? '正在结合拆解结果理解你的需求…'
+            : plan === null
+              ? '还没拿到理解结果——点下方「重新理解」再试一次，或返回修改描述。'
+              : '按拆解到的元素和你的描述，我准备这样改；确认无误后继续。'}
+        </div>
+        {semanticError !== '' ? <div className={css.wizSub} style={{ color: '#b45309' }}>{semanticError}</div> : null}
+        {plan !== null ? (
+          <>
+            {plan.summary !== undefined && plan.summary !== '' ? (
+              <div className={css.wizSummary}>{plan.summary}</div>
+            ) : null}
+            {(plan.replace ?? []).length > 0 ? (
+              <>
+                <div className={css.wizSectionTitle}>要改的部分</div>
+                <div className={css.wizShotList}>
+                  {(plan.replace ?? []).map((r, i) => (
+                    <div key={i} className={css.wizShotCard}>
+                      <div className={css.wizShotHead}>
+                        <span className={css.wizShotIdx}>{r.layer ?? '改造'}</span>
+                      </div>
+                      {(r.target ?? '') !== '' ? <div className={css.wizShotAction}>{r.target}</div> : null}
+                      {(r.how ?? '') !== '' ? <div className={css.wizSub}>{r.how}</div> : null}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            {(plan.keep ?? []).length > 0 ? (
+              <>
+                <div className={css.wizSectionTitle}>保留不变</div>
+                <div className={css.wizSub}>{(plan.keep ?? []).join('、')}</div>
+              </>
+            ) : null}
+            {(plan.needs_assets ?? []).length > 0 ? (
+              <div className={css.wizSub} style={{ color: '#8a6d3b' }}>
+                还缺素材：{(plan.needs_assets ?? []).map(n => n.question ?? n.id ?? '').filter(Boolean).join('；')}
+                （继续后会在左侧对话里问你，也可以先跳过）
+              </div>
+            ) : null}
+          </>
+        ) : null}
+        <div className={css.wizActions}>
+          {ghostBtn('返回改描述', () => goLook('select'))}
+          {ghostBtn('重新理解', () => { void requestSemanticPlan() })}
+          {primaryBtn('确认并继续', semanticLoading || plan === null, () => {
+            goNext(nextNavigable(order, 'semantic') as Screen)
+          })}
         </div>
       </>,
     )
@@ -4094,6 +4300,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             </div>
           )
           : null}
+        {/* ⭐O570（1219 用户令）：配音语言——默认中文、默认折叠；可展开选其他语言或自己写。 */}
+        {copyMustChange || voiceShown !== 'keep'
+          ? <VoiceLanguagePicker value={voiceLanguage} onChange={setVoiceLanguage} />
+          : (
+            <div className={css.wizFieldBlock}>
+              <div className={css.wizSub}>配音语言：跟随原片（保留原片原声时不可改；改成新配音后可选择语言）</div>
+            </div>
+          )}
         <div className={css.wizActions}>
           {primaryBtn('下一步', voiceShown === 'asset' && voiceAsset === null, () => goNext(nextAfter('copyVoice')))}
         </div>
@@ -4305,6 +4519,36 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     void sendTask(text, '视频复刻 · 提升画质到 2K')
   }
 
+  /** ⭐O569（1219 用户令）：人工精修——把成片自动导进右侧智能剪辑台并打开标签（不离开创作控制台）。 */
+  const openManualRefine = async (): Promise<void> => {
+    if (refineBusy) return
+    setRefineBusy(true)
+    setRefineNote('正在把成片导入剪辑台…')
+    try {
+      const res = await fetch('/hl/film/import-task', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          session: sessionId,
+          deliverable,
+          sourceVideo,
+          title: `复刻-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`,
+        }),
+      })
+      const data = await res.json().catch(() => ({})) as { ok?: boolean; projectId?: string; message?: string }
+      if (!res.ok || data.ok !== true || typeof data.projectId !== 'string') {
+        setRefineNote(data.message ?? '剪辑台暂不可用，请稍后重试。')
+        return
+      }
+      window.dispatchEvent(new CustomEvent('hl:film-open-sidebar', { detail: { projectId: data.projectId } }))
+      setRefineNote('已导入剪辑台，可在右侧剪辑台标签里手动修改。')
+    } catch {
+      setRefineNote('剪辑台暂不可用，请稍后重试。')
+    } finally {
+      setRefineBusy(false)
+    }
+  }
+
   if (screen === 'result') return shell(
     <>
       <div className={css.wizTitle}>完成了</div>
@@ -4360,8 +4604,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         busy={upgrade2kBusy}
         onUpgrade={() => { upgradeTo2k() }}
       />
+      {refineNote !== '' ? (
+        <div className={css.wizSub} style={{ marginTop: 6 }}>{refineNote}</div>
+      ) : null}
       <div className={css.wizActions}>
-        {ghostBtn(upgradeOpen ? '收起升级' : '升级画质', () => { setUpgradeOpen(v => !v) })}
+        {(upgradedTier ?? resolution) !== '2K'
+          ? ghostBtn(upgradeOpen ? '收起升级' : '升级更高画质', () => { setUpgradeOpen(v => !v) })
+          : null}
+        {ghostBtn(refineBusy ? '正在导入…' : '人工精修', () => { void openManualRefine() })}
         {primaryBtn('下一步：做标题封面', false, () => goNext('cover'))}
       </div>
     </>,

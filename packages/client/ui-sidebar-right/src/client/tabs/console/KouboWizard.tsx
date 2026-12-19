@@ -41,7 +41,7 @@ import css from './console.module.css'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 import { PRESENTATION_STYLES, buildPresentationStoryboardLine, isKouboPresentationChoice, resolvePresentationProfile, type KouboPresentationChoice } from './kouboPresentation.js'
 import {
-  WizardShell, useWizardSnapshot, QualityUpgradePanel,
+  WizardShell, useWizardSnapshot, QualityUpgradePanel, VoiceLanguagePicker, voiceLanguageLabel,
   safeNote, userFacingFailureMessage, isDeliverableReady,
 } from './wizardKit.tsx'
 import type { TemplateWizardProps } from './ReplicationWizard.tsx'
@@ -1098,6 +1098,8 @@ interface KouboSnapshot {
   ratio?: AspectRatioId
   /** ⭐O534：清晰度（旧快照缺省回落 768P）。 */
   resolution?: '480P' | '768P' | '1080P' | '2K'
+  /** ⭐O570：配音语言（缺省 zh）。 */
+  voiceLanguage?: string
   /* ⭐O321 新增字段（第 ②/④/⑤/③ 步）——全部可选，保证旧快照能平滑恢复
    * （缺字段时各自回落到默认值，见挂载恢复分支）。 */
   writeStyle?: WriteStyleId
@@ -1171,6 +1173,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
    *   这是对的：选了 asset 却没选哪个资产 = 选了等于没选（O227 口径）。 */
   const [figure, setFigure] = useState<FigureId>('asset')
   const [voice, setVoice] = useState<VoiceId>('ai')
+  /* ⭐O570（1219 用户令）：配音语言（默认中文，折叠在声音区）。 */
+  const [voiceLanguage, setVoiceLanguage] = useState('zh')
   /* ⭐O534：选了带原声人物后默认人物原声；点「换一个声音」展开其他音色（允许不用人物音色）。 */
   const [voiceOverrideOpen, setVoiceOverrideOpen] = useState(false)
   /* O227：asset 档下的具体资产选择（选不到具体那一个 = 选了等于没选）。 */
@@ -1203,6 +1207,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const upgrade2kPrevRef = useRef<string | null>(null)
   /* ⭐O566 修订：升级画质面板默认折叠，点「升级画质」展开四档状态 */
   const [upgradeOpen, setUpgradeOpen] = useState(false)
+  /* ⭐O569：结果页「人工精修」导入剪辑台状态。 */
+  const [refineBusy, setRefineBusy] = useState(false)
+  const [refineNote, setRefineNote] = useState('')
   const [upgradedTier, setUpgradedTier] = useState<'480P' | '768P' | '1080P' | '2K' | null>(null)
   /* ⭐O321 新增状态（第 ②/④/⑤/③ 步）。默认值即「最稳的那一档」：
    * 写法定「推荐型」之外更中性的是「解题型」→ 但罗根演示选的是推荐型；
@@ -2518,6 +2525,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (typeof snap.customSeconds === 'string') setCustomSeconds(snap.customSeconds)
         if (RATIOS.some(x => x.id === snap.ratio)) setRatio(snap.ratio as AspectRatioId)
         if (snap.resolution === '480P' || snap.resolution === '768P' || snap.resolution === '1080P' || snap.resolution === '2K') setResolution(snap.resolution)
+        if (typeof snap.voiceLanguage === 'string') setVoiceLanguage(snap.voiceLanguage)
         /* ⭐O321：新增字段的恢复。全部可选 —— 旧快照缺这些字段时保持默认值。 */
         if (WRITE_STYLES.some(x => x.id === snap.writeStyle)) setWriteStyle(snap.writeStyle as WriteStyleId)
         if (typeof snap.persona === 'string') setPersona(snap.persona)
@@ -2636,7 +2644,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     hlKouboWizard: {
       v: SNAP_VERSION, screen, topic, figure, voice, characterAsset, voiceAsset, duration, copyDraft, deliverable, failureNote, visited,
       /* ⭐O323：自定义秒数（duration==='custom' 时才有意义） */
-      customSeconds, ratio, resolution, characterRefMode, characterAction, presentationStyle,
+      customSeconds, ratio, resolution, voiceLanguage, characterRefMode, characterAction, presentationStyle,
       /* ⭐O321 新增（第 ②/④/⑤/③ 步） */
       writeStyle, persona, sourceTitle, copyMode, mood, tone, speed, bgMode, bgPreset, bgCustom, clothing,
       bgmTrack, bgmUploadPath, bgmUploadName,
@@ -3034,6 +3042,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       `总时长：**${durName}**｜画幅：**${ratio}**｜出镜：**${figName}**｜声音：**${vcName}**`,
       '（每段调用 `heightlab_video_generate` 时必须显式传 `ratio="' + ratio + '"`，⛔ 不许用工具默认画幅。）',
       `清晰度：**${resolution}**（${resolution === '480P' ? '快速 480P' : resolution === '768P' ? '标清 768P' : resolution === '1080P' ? '高清 1080P' : '超清 2K'}）——每段调用 \`heightlab_video_generate\` 时必须显式传 \`quality="${resolution}"\`。`,
+      /* ⭐O570（1219 用户令）：配音语言——模型按所选语言生成/翻译台词与字幕（默认中文）。 */
+      voice !== 'none' && voiceLanguage !== 'zh'
+        ? `配音语言：**${voiceLanguageLabel(voiceLanguage)}**——台词/口播稿与字幕均按该语言生成或翻译；每段调 \`heightlab_koubo_prompt\` 时传 \`language="${voiceLanguage}"\`，调 \`heightlab_video_generate\` 时传 \`language="${voiceLanguage}"\`；人物/配音按该语言说。`
+        : (voice !== 'none' ? '配音语言：中文（默认）' : ''),
       /* ⭐O324：语速是**合成期参数**，必须在生成任务文本里，否则 assemble 拿不到。 */
       voice !== 'none'
         ? `语速：**${speed.toFixed(2)}×**（${speedLabel(speed)}）——真实变速，见下方第 8 条`
@@ -3116,7 +3128,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '5. **少切镜**：口播忌讳频繁换机位——切镜就破口型的连续性。'
         + '尽量用**一个机位说完**；确实需要分段时，段与段之间保持同一机位与光线。'
         + '\n   　⭐⭐**每段生成前必须先调 `heightlab_koubo_prompt(action="compile")` 编译提示词**（O347）：'
-        + '传入 segment_index、duration(5/10/15)、ratio="' + ratio + '"、reference_mode、has_reference_audio=' + (nativeAudioUrl !== '' ? 'true' : 'false') + '、speed=' + speed.toFixed(2) + '、style_prompt、shots(每镜一句台词+动作；10/15 秒段按需 1~3 镜)、'
+        + '传入 segment_index、duration(5/10/15)、ratio="' + ratio + '"、reference_mode、has_reference_audio=' + (nativeAudioUrl !== '' ? 'true' : 'false') + '、speed=' + speed.toFixed(2) + '、language="' + (voiceLanguage || 'zh') + '"、style_prompt、shots(每镜一句台词+动作；10/15 秒段按需 1~3 镜)、'
         + 'micro_expression、end_state（末状态）、presentation_style="' + resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }).id + '"；**第 2 段起必须把上一段返回的 end_state 原样传给 prev_end_state**。'
         + '\n   　⭐**讲述方式（O529）**：' + resolvePresentationProfile({ style: presentationStyle, action: characterAction, bgPreset, bgCustom }).defaultAction + '；镜头与视线按该讲述方式执行，⛔ 不要一律套固定胸像。'
         + '⛔ 校验不过（字数密度不在 4.0–4.9×语速 / 单镜超 40 字 / 缺上段末状态 / 参考模式写外观 / 时长浪费>1秒）→ '
@@ -3511,6 +3523,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             </div>
           )
         ) : null}
+        {/* ⭐O570（1219 用户令）：配音语言——默认中文折叠，可选其他语言或自己写。 */}
+        {voice !== 'none' ? <VoiceLanguagePicker value={voiceLanguage} onChange={setVoiceLanguage} /> : null}
       </>
     )
   }
@@ -4575,6 +4589,35 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const hasVideo = deliverable !== null && deliverable !== ''
   const videoUrl = hasVideo ? `/hl/local-media?path=${encodeURIComponent(deliverable)}` : undefined
 
+  /** ⭐O569（1219 用户令）：人工精修——把口播成片自动导进右侧智能剪辑台并打开标签。 */
+  const openManualRefine = async (): Promise<void> => {
+    if (refineBusy) return
+    setRefineBusy(true)
+    setRefineNote('正在把成片导入剪辑台…')
+    try {
+      const res = await fetch('/hl/film/import-task', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          session: sessionId,
+          deliverable,
+          title: `口播-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`,
+        }),
+      })
+      const data = await res.json().catch(() => ({})) as { ok?: boolean; projectId?: string; message?: string }
+      if (!res.ok || data.ok !== true || typeof data.projectId !== 'string') {
+        setRefineNote(data.message ?? '剪辑台暂不可用，请稍后重试。')
+        return
+      }
+      window.dispatchEvent(new CustomEvent('hl:film-open-sidebar', { detail: { projectId: data.projectId } }))
+      setRefineNote('已导入剪辑台，可在右侧剪辑台标签里手动修改。')
+    } catch {
+      setRefineNote('剪辑台暂不可用，请稍后重试。')
+    } finally {
+      setRefineBusy(false)
+    }
+  }
+
   /* ⭐O566（1219 用户令）：一键提升到 2K 超清（口播成片同样适用） */
   const upgradeTo2k = (): void => {
     if (upgrade2kBusyRef.current) return
@@ -4689,6 +4732,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     {upgrade2kNote !== '' ? (
       <div className={css.wizSub} style={{ marginTop: 6 }}>{upgrade2kNote}</div>
     ) : null}
+    {refineNote !== '' ? (
+      <div className={css.wizSub} style={{ marginTop: 6 }}>{refineNote}</div>
+    ) : null}
     {hasVideo && videoUrl !== undefined ? (
       <video
         src={`${videoUrl}#t=0.1`}
@@ -4718,7 +4764,10 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     {/* ⭐O321：两个新增出口（只在有片时出现 —— 没片时点封面/发布没有意义） */}
     {hasVideo ? (
       <div className={css.wizActions} style={{ marginTop: 4 }}>
-        {ghostBtn(upgradeOpen ? '收起升级' : '升级画质', () => { setUpgradeOpen(v => !v) })}
+        {(upgradedTier ?? resolution) !== '2K'
+          ? ghostBtn(upgradeOpen ? '收起升级' : '升级更高画质', () => { setUpgradeOpen(v => !v) })
+          : null}
+        {ghostBtn(refineBusy ? '正在导入…' : '人工精修', () => { void openManualRefine() })}
         {ghostBtn('做封面', () => { setCoverScreenOpen(true) })}
         {ghostBtn('☆ 保存为我的模板', () => {
           setSavePresetName(`${characterAsset?.name ?? 'AI 形象'} · ${activeMotionStyle?.name ?? subStyleId}`)
