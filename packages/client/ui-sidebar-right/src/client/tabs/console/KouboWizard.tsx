@@ -3358,9 +3358,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <>
         <div className={css.wizFieldLabel}>做多长、说多快？（时长和语速一起决定稿子字数）</div>
 
-        {/* ⭐O87（1216）：清晰度选择（默认 768P；主动选 2K 才按 2K 计费） */}
+        {/* ⭐O87（1216）：清晰度选择（默认 768P；主动选 2K 才按 2K 计费）；O573 修订：分区标题「选择清晰度」 */}
         <div className={css.wizFieldBlock}>
-          <div className={css.wizFieldLabel}>清晰度</div>
+          <div className={css.wizFieldLabel}>选择清晰度</div>
           <div className={css.wizSegCtrl}>
             {([['480P', '快速 480P'], ['768P', '标清 768P'], ['1080P', '高清 1080P'], ['2K', '超清 2K']] as const).map(([v, l]) => (
               <button key={v} type="button"
@@ -3454,8 +3454,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
           </div>
         </div>
 
-        {/* ⭐O346：画幅选择（与时长同属「成片形态」，并入本屏不增步数） */}
-        <div className={css.wizFieldLabel}>画幅</div>
+        {/* ⭐O346：画幅选择（与时长同属「成片形态」，并入本屏不增步数）；O573 修订：分区标题「画面比例」 */}
+        <div className={css.wizFieldLabel}>画面比例</div>
         <div className={css.wizChoices}>
           {RATIOS.map(r => (
             <button key={r.id} type="button"

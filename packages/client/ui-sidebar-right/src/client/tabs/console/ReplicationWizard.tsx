@@ -4496,6 +4496,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             </details>
           )
           : null}
+        {/* ⭐O573 修订（1219 用户截图令）：分成两个带标题的区块——画面比例 / 选择清晰度，避免挤在一起。 */}
+        <div className={css.wizFieldLabel}>画面比例</div>
         {/* ⭐O573 修订（1219 用户截图令）：「更多比例」放进网格 1:1 方图右侧（第 4 格），点击后在下方展开另外 3 档。 */}
         <div className={css.wizChoices}>
           {(['9:16', '16:9', '1:1'] as const).map(r => (
@@ -4525,6 +4527,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             ))}
           </div>
         ) : null}
+        <div className={css.wizFieldLabel}>选择清晰度</div>
         <div className={css.wizSpecRow}>
           {(['480P', '768P', '1080P', '2K'] as const).map(q => (
             <button key={q} type="button" className={`${css.wizChoice} ${css.wizChoiceSmall} ${resolution === q ? css.wizChoiceOn : ''}`} onClick={() => setResolution(q)}>
