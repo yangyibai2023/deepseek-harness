@@ -3043,7 +3043,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     return shell(
       <>
         <div className={css.wizTitle}>上传要复刻的视频</div>
-        <div className={css.wizSub}>{repMode === 'storyboard' ? '学它的打法，拍一条全新的（画面重新生成）' : '就要这条，换掉里面的人/货/场（画面保留，只换你选的）'}</div>
+        {/* ⭐O567 修订（1219 用户令）：隐藏复刻方式后，旧副标题不再显示；
+            仅当回滚开关打开且选 storyboard 时保留原说明。 */}
+        {REPLICATION_MODE_SELECTOR_VISIBLE && repMode === 'storyboard' ? (
+          <div className={css.wizSub}>学它的打法，拍一条全新的（画面重新生成）</div>
+        ) : null}
         {/* ⭐O567（1219 用户令）：复刻方式选择框隐藏，固定「就要这条」；改回 true 可恢复。 */}
         {REPLICATION_MODE_SELECTOR_VISIBLE ? (
           <div className={css.wizFieldBlock}>
@@ -3393,6 +3397,23 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       setTrimEnd(ne)
       if (trimVideoRef.current !== null) { try { trimVideoRef.current.currentTime = ns } catch { /* 忽略 */ } }
     }
+    /* ⭐O563 修订（1219 用户令）：默认整条一目了然，且用户可主动切到「只复刻一段」——
+     * 优先选第一个分镜；没有分镜则先选前半段（时长 > 2s 才可缩短）。 */
+    const pickPartial = (): void => {
+      if (!fullSel) return
+      const first = scenes.find(sc => sc.start !== null && sc.end !== null)
+      if (first !== undefined && first.start !== null && first.end !== null) {
+        selectScene(first.start, first.end)
+        return
+      }
+      if (dur > 2) {
+        trimTouchedRef.current = true
+        const half = Math.round((dur / 2) * 100) / 100
+        setTrimStart(0)
+        setTrimEnd(Math.min(dur, Math.max(2, half)))
+        if (trimVideoRef.current !== null) { try { trimVideoRef.current.currentTime = 0.02 } catch { /* 忽略 */ } }
+      }
+    }
     const confirmTrim = async (): Promise<void> => {
       if (!selValid || trimSaving) return
       setTrimError('')
@@ -3427,7 +3448,28 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     return shell(
       <>
         <div className={css.wizTitle}>选择要复刻的片段</div>
-        <div className={css.wizSub}>拖两端的把手，或直接输入起止秒，选你要复刻的那一段；默认保留整条视频。</div>
+        <div className={css.wizSub}>默认保留整条视频，可直接点下一步；想只复刻其中一段，拖动把手、输入起止秒或点分镜。</div>
+        {/* ⭐O563 修订（1219 用户令）：默认整条要看得出来、并且能主动切换选择。 */}
+        <div className={css.wizChoices}>
+          <button
+            type="button"
+            className={`${css.wizChoice} ${css.wizChoiceSmall} ${fullSel ? css.wizChoiceOn : ''}`}
+            onClick={() => selectFull()}
+          >
+            <span className={css.wizChoiceTitle}>{fullSel ? '✓ ' : ''}整条视频</span>
+            <span className={css.wizChoiceDesc}>默认 · 保留原片全部{dur > 0 ? ` ${dur.toFixed(1)}s` : ''}</span>
+          </button>
+          <button
+            type="button"
+            className={`${css.wizChoice} ${css.wizChoiceSmall} ${!fullSel ? css.wizChoiceOn : ''}`}
+            onClick={() => pickPartial()}
+          >
+            <span className={css.wizChoiceTitle}>{!fullSel ? '✓ ' : ''}只复刻一段</span>
+            <span className={css.wizChoiceDesc}>
+              {fullSel ? '拖动下方把手 / 输入起止秒 / 点分镜' : `已选 ${s.toFixed(2)}–${e.toFixed(2)}s · ${selLen.toFixed(2)}s`}
+            </span>
+          </button>
+        </div>
         {trimUrl !== undefined ? (
           <div className={`${css.wizPreview} ${css.wizTrimPreview}`}>
             {/* ⭐O563 修订（用户实测「初始灰色、点播放/拖动才出画面」）：src 固定不带动态 #t，
@@ -3493,7 +3535,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         </div>
         <div className={css.wizTrimTimes}>
           <span>0s</span>
-          <span className={css.wizTrimSummary}>{fullSel ? `整条视频 · ${dur.toFixed(2)}s` : `保留 ${s.toFixed(2)}s – ${e.toFixed(2)}s · 时长 ${selLen.toFixed(2)}s`}</span>
+          <span className={css.wizTrimSummary}>{fullSel ? `整条视频（默认） · ${dur.toFixed(2)}s` : `保留 ${s.toFixed(2)}s – ${e.toFixed(2)}s · 时长 ${selLen.toFixed(2)}s`}</span>
           <span>{dur.toFixed(2)}s</span>
         </div>
         <div className={css.wizTrimInputs}>
@@ -3541,8 +3583,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         ) : null}
         <div className={css.wizSub} style={{ marginTop: 4, minHeight: 40 }}>
           {fullSel
-            ? '当前保留整条视频；要只复刻其中一段，拖动上方把手或点分镜。'
-            : `只复刻这段（${selLen.toFixed(2)}s）：后续拆解结果、生成和合成都会自动只做这一段。`}
+            ? '当前：整条视频（默认，保留原片全部）。要只复刻其中一段，拖动上方把手、输入起止秒或点下方分镜。'
+            : `当前：只复刻 ${s.toFixed(2)}s–${e.toFixed(2)}s（${selLen.toFixed(2)}s）：后续拆解结果、生成和合成都会自动只做这一段。`}
         </div>
         {trimError !== '' ? <div className={css.wizSub} style={{ color: '#b45309' }}>{trimError}</div> : null}
         <div className={`${css.wizActions} ${css.wizActionsTrim}`}>
