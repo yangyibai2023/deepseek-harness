@@ -28,6 +28,7 @@
  */
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
+import css from './console.module.css'
 
 /* ════════════════════════════════════════════════════════════════
  * 一、失败文案脱敏（商业机密红线，所有模板都必须用）
@@ -50,6 +51,59 @@ export function looksTechnical(text: string): boolean {
   const cost = /上游|渠道|额度|余额|欠费|计费|成本/
   const tech = /token|api|端点|超时|json|manifest|门禁|gate|鉴权|enoent|econn|ffmpeg|ffprobe|[45]0[123]\b/i
   return ids.test(text) || vendors.test(text) || cost.test(text) || tech.test(text)
+}
+
+/* ⭐O566 修订（1219 用户令「升级画质折叠展开，不能升级的显示已经是这个画质了」）：
+ * 结果页只放「升级画质」按钮（默认折叠）；点开后下方列出四档画质：
+ *   · 当前画质 → 「已经是这个画质了」
+ *   · 可升级（768P → 2K，上游只支持这一条再生成路径）→ 按钮「升级到 2K 超清」
+ *   · 低于当前 → 「当前已是更高画质」
+ *   · 其它更高但不支持一键升级 → 「暂不支持一键升级」
+ */
+export type QualityTierId = '480P' | '768P' | '1080P' | '2K'
+const QUALITY_TIERS: ReadonlyArray<{ id: QualityTierId; title: string; desc: string }> = [
+  { id: '480P', title: '480P 快速', desc: '480p' },
+  { id: '768P', title: '768P 标清', desc: '768P' },
+  { id: '1080P', title: '1080P 高清', desc: '1080p' },
+  { id: '2K', title: '2K 超清', desc: '2K' },
+]
+export function QualityUpgradePanel(props: {
+  open: boolean
+  current: QualityTierId
+  busy: boolean
+  onUpgrade: () => void
+}): ReactNode {
+  if (!props.open) return null
+  const idx = QUALITY_TIERS.findIndex(t => t.id === props.current)
+  return (
+    <div className={css.wizUpgradePanel} role="region" aria-label="升级画质">
+      {QUALITY_TIERS.map((t, i) => {
+        const isCurrent = t.id === props.current
+        const canUpgrade = props.current === '768P' && t.id === '2K'
+        let status: ReactNode
+        if (isCurrent) {
+          status = <span className={css.wizUpgradeStatus}>已经是这个画质了</span>
+        } else if (canUpgrade) {
+          status = (
+            <button type="button" className={css.wizUpgradeGo} disabled={props.busy}
+              onClick={() => { props.onUpgrade() }}>
+              {props.busy ? '提升画质中…' : '升级到 2K 超清'}
+            </button>
+          )
+        } else if (i < idx) {
+          status = <span className={css.wizUpgradeStatus}>当前已是更高画质</span>
+        } else {
+          status = <span className={css.wizUpgradeStatus}>暂不支持一键升级</span>
+        }
+        return (
+          <div key={t.id} className={css.wizUpgradeRow}>
+            <span className={css.wizUpgradeName}>{t.title}<span className={css.wizUpgradeDesc}>{t.desc}</span></span>
+            {status}
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 /**

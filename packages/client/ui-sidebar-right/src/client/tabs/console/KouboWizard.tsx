@@ -41,7 +41,7 @@ import css from './console.module.css'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 import { PRESENTATION_STYLES, buildPresentationStoryboardLine, isKouboPresentationChoice, resolvePresentationProfile, type KouboPresentationChoice } from './kouboPresentation.js'
 import {
-  WizardShell, useWizardSnapshot,
+  WizardShell, useWizardSnapshot, QualityUpgradePanel,
   safeNote, userFacingFailureMessage, isDeliverableReady,
 } from './wizardKit.tsx'
 import type { TemplateWizardProps } from './ReplicationWizard.tsx'
@@ -1201,6 +1201,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [upgrade2kNote, setUpgrade2kNote] = useState('')
   const upgrade2kBusyRef = useRef(false)
   const upgrade2kPrevRef = useRef<string | null>(null)
+  /* ⭐O566 修订：升级画质面板默认折叠，点「升级画质」展开四档状态 */
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
+  const [upgradedTier, setUpgradedTier] = useState<'480P' | '768P' | '1080P' | '2K' | null>(null)
   /* ⭐O321 新增状态（第 ②/④/⑤/③ 步）。默认值即「最稳的那一档」：
    * 写法定「推荐型」之外更中性的是「解题型」→ 但罗根演示选的是推荐型；
    * 我们取「解题型」作默认（通用性最强，且不暗示"卖东西"）。
@@ -2729,6 +2732,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             upgrade2kBusyRef.current = false
             setUpgrade2kBusy(false)
             setUpgrade2kNote('已提升到 2K 超清（原 768P 保留）。')
+            setUpgradedTier('2K')
             upgrade2kPrevRef.current = null
           }
           setDeliverable(d.trim())
@@ -4674,6 +4678,14 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         ? '可以在这里直接预览、下载，也可以做封面或去发布。'
         : '这次没有收到成片文件。可以回去改一下参数重试，或到左侧对话里看看执行到了哪一步。'}
     </div>
+    {hasVideo ? (
+      <QualityUpgradePanel
+        open={upgradeOpen}
+        current={upgradedTier ?? resolution}
+        busy={upgrade2kBusy}
+        onUpgrade={() => { upgradeTo2k() }}
+      />
+    ) : null}
     {upgrade2kNote !== '' ? (
       <div className={css.wizSub} style={{ marginTop: 6 }}>{upgrade2kNote}</div>
     ) : null}
@@ -4706,7 +4718,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     {/* ⭐O321：两个新增出口（只在有片时出现 —— 没片时点封面/发布没有意义） */}
     {hasVideo ? (
       <div className={css.wizActions} style={{ marginTop: 4 }}>
-        {ghostBtn(upgrade2kBusy ? '提升画质中…' : '一键提升到 2K 超清', () => { upgradeTo2k() })}
+        {ghostBtn(upgradeOpen ? '收起升级' : '升级画质', () => { setUpgradeOpen(v => !v) })}
         {ghostBtn('做封面', () => { setCoverScreenOpen(true) })}
         {ghostBtn('☆ 保存为我的模板', () => {
           setSavePresetName(`${characterAsset?.name ?? 'AI 形象'} · ${activeMotionStyle?.name ?? subStyleId}`)

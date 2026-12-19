@@ -1789,3 +1789,50 @@
   min-width: 220px;
   max-width: 360px;
 }
+
+/* ⭐O566 修订（1219 用户令）：结果页「升级画质」折叠面板（默认收起，点按钮展开）。 */
+.wizUpgradePanel {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: rgba(127, 127, 127, 0.06);
+  border-radius: 14px;
+  padding: 8px 12px;
+}
+.wizUpgradeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 2px;
+}
+.wizUpgradeName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-text-primary, #111);
+  white-space: nowrap;
+}
+.wizUpgradeDesc {
+  font-size: 11px;
+  font-weight: 400;
+  color: #8a9097;
+  margin-left: 6px;
+}
+.wizUpgradeStatus {
+  font-size: 12px;
+  color: #8a9097;
+  white-space: nowrap;
+}
+.wizUpgradeGo {
+  border: none;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #111;
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wizUpgradeGo:disabled { opacity: 0.55; cursor: default; }

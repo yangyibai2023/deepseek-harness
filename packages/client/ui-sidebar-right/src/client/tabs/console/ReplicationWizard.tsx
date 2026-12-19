@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
-import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell } from './wizardKit.tsx'
+import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell, QualityUpgradePanel } from './wizardKit.tsx'
 import {
   buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable,
   deriveWizardContract, resolveVoiceChoice, DEFAULT_SOURCE_FACTS,
@@ -504,6 +504,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [upgrade2kNote, setUpgrade2kNote] = useState('')
   const upgrade2kPrevRef = useRef<string | null>(null)
   const upgrade2kBusyRef = useRef(false)
+  /* ⭐O566 修订：升级画质面板默认折叠，点「升级画质」展开四档状态 */
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
+  const [upgradedTier, setUpgradedTier] = useState<'480P' | '768P' | '1080P' | '2K' | null>(null)
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
   /* ⭐O511：拆解结果全量摘要（拆解完成屏用；null=未加载/旧任务无 manifest）。 */
@@ -2199,6 +2202,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             upgrade2kBusyRef.current = false
             setUpgrade2kBusy(false)
             setUpgrade2kNote('已提升到 2K 超清（原 768P 保留）。')
+            setUpgradedTier('2K')
           }
           setDeliverable(d)
           /* O175o（1130 用户实测「结果页成功了却还写着『上次这一步没有跑完』」）：
@@ -4350,9 +4354,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       {upgrade2kNote !== '' ? (
         <div className={css.wizSub} style={{ marginTop: 6 }}>{upgrade2kNote}</div>
       ) : null}
+      <QualityUpgradePanel
+        open={upgradeOpen}
+        current={upgradedTier ?? resolution}
+        busy={upgrade2kBusy}
+        onUpgrade={() => { upgradeTo2k() }}
+      />
       <div className={css.wizActions}>
-        {ghostBtn(upgrade2kBusy ? '提升画质中…' : '一键提升到 2K 超清', () => { upgradeTo2k() })}
-        {ghostBtn('换种剪辑手法', () => { dispatchedRef.current = null; setScreen('select') })}
+        {ghostBtn(upgradeOpen ? '收起升级' : '升级画质', () => { setUpgradeOpen(v => !v) })}
         {primaryBtn('下一步：做标题封面', false, () => goNext('cover'))}
       </div>
     </>,
