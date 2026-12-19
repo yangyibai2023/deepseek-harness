@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
-import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell, QualityUpgradePanel, VoiceLanguagePicker, voiceLanguageLabel } from './wizardKit.tsx'
+import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell, QualityUpgradePanel, VoiceLanguagePicker, voiceLanguageLabel, VoiceRecorderPanel, VIDEO_MORE_RATIOS, isVideoRatio, nearestVideoRatio } from './wizardKit.tsx'
 import {
   buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable,
   deriveWizardContract, resolveVoiceChoice, DEFAULT_SOURCE_FACTS,
@@ -154,7 +154,7 @@ interface WizardSnapshot {
   copyMode: 'keep' | 'rewrite' | 'keep_product' | 'full'
   voiceMode: 'keep' | 'ai' | 'asset'
   voiceAsset: VoiceAssetRow | null
-  ratio: '9:16' | '16:9' | '1:1'
+  ratio: string
   resolution: '480P' | '768P' | '1080P' | '2K'
   /* ⭐O570：配音语言（默认 zh 中文） */
   voiceLanguage?: string
@@ -484,6 +484,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [sceneImgs, setSceneImgs] = useState<PickedFile[]>([])
   const [copyMode, setCopyMode] = useState<'keep' | 'rewrite' | 'keep_product' | 'full'>('keep')
   const [voiceMode, setVoiceMode] = useState<'keep' | 'ai' | 'asset'>('keep')
+  /* ⭐O573（1219 用户令）：「现在录制」——点开后下方展开录音面板，录完直接生成音色并使用。 */
+  const [voiceRecordOpen, setVoiceRecordOpen] = useState(false)
   /* ⭐O570（1219 用户令）：配音语言（默认中文）。 */
   const [voiceLanguage, setVoiceLanguage] = useState('zh')
   /* ⭐O571（1219 用户令）：智能改造——描述文本 + Agent 理解方案 + 加载/错误。 */
@@ -527,7 +529,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const characterMode = normalizeCharacterMode(changes.characterMode)
   const characterNeedsFace = characterMode !== 'wardrobe_only'
   const characterNeedsWardrobe = characterMode !== 'face_only'
-  const [ratio, setRatio] = useState<'9:16' | '16:9' | '1:1'>('9:16')
+  const [ratio, setRatio] = useState<string>('9:16')
+  /* ⭐O573（1219 用户令）：更多比例（模型支持固定 6 档：3:4 / 4:3 / 21:9 默认折叠）。 */
+  const [moreRatioOpen, setMoreRatioOpen] = useState(false)
   /* ⭐O544（1218 实测 20261218_205851：原片 16:9 横屏，向导默认 9:16 → 生成被压成竖屏、相似度 66）：
    * 拆解出原片画幅后自动对齐（用户手动改过或快照恢复了 ratio 则以用户为准）。 */
   const ratioTouchedRef = useRef(false)
@@ -692,11 +696,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           setSceneSummary(j.summary)
           if (!ratioTouchedRef.current) {
             const r = j.summary.ratio
-            if (r === '9:16' || r === '16:9' || r === '1:1') setRatio(r)
+            if (isVideoRatio(r)) setRatio(r)
             else if (typeof j.summary.width === 'number' && typeof j.summary.height === 'number' && j.summary.width > 0 && j.summary.height > 0) {
-              const w = j.summary.width
-              const h = j.summary.height
-              setRatio(Math.abs(w - h) / Math.max(w, h) < 0.12 ? '1:1' : w > h ? '16:9' : '9:16')
+              setRatio(nearestVideoRatio(j.summary.width, j.summary.height))
             }
           }
         } else setSceneSummary(null)
@@ -1033,7 +1035,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (snap.voiceMode === 'keep' || snap.voiceMode === 'ai' || snap.voiceMode === 'asset') setVoiceMode(snap.voiceMode)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset as VoiceAssetRow)
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset as CharacterAssetRow)
-        if (snap.ratio === '9:16' || snap.ratio === '16:9' || snap.ratio === '1:1') { setRatio(snap.ratio); ratioTouchedRef.current = true }
+        if (isVideoRatio(snap.ratio)) { setRatio(snap.ratio); ratioTouchedRef.current = true }
         if (snap.resolution === '480P' || snap.resolution === '768P' || snap.resolution === '1080P' || snap.resolution === '2K') setResolution(snap.resolution)
         if (typeof snap.voiceLanguage === 'string') setVoiceLanguage(snap.voiceLanguage)
         if (typeof snap.semanticDesc === 'string') setSemanticDesc(snap.semanticDesc)
@@ -3590,6 +3592,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         <div className={`${css.wizActions} ${css.wizActionsTrim}`}>
           {ghostBtn('上一步', () => goLook('analyzeResult'))}
           {ghostBtn('恢复整条', () => selectFull())}
+        </div>
+        <div className={css.wizActions}>
           {primaryBtn(trimSaving ? '保存中…' : (fullSel ? '下一步' : '确认并下一步'), !selValid || trimSaving || dur <= 0, () => { void confirmTrim() })}
         </div>
       </>,
@@ -3791,6 +3795,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         <div className={css.wizActions}>
           {ghostBtn('返回改描述', () => goLook('select'))}
           {ghostBtn('重新理解', () => { void requestSemanticPlan() })}
+        </div>
+        <div className={css.wizActions}>
           {primaryBtn('确认并继续', semanticLoading || plan === null, () => {
             goNext(nextNavigable(order, 'semantic') as Screen)
           })}
@@ -4307,15 +4313,28 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             <span className={css.wizChoiceTitle}>AI 生成人声</span>
             <span className={css.wizChoiceDesc}>按定稿文案合成新配音</span>
           </button>
-          <button type="button" className={`${css.wizChoice} ${voiceShown === 'asset' ? css.wizChoiceOn : ''}`} onClick={() => { voiceModeTouchedRef.current = true; setVoiceMode('asset') }}>
+          <button type="button" className={`${css.wizChoice} ${voiceShown === 'asset' && !voiceRecordOpen ? css.wizChoiceOn : ''}`} onClick={() => { voiceModeTouchedRef.current = true; setVoiceMode('asset'); setVoiceRecordOpen(false) }}>
             <span className={css.wizChoiceTitle}>用我的资产声音</span>
             <span className={css.wizChoiceDesc}>从「形象与声音」里选一个</span>
           </button>
+          {/* ⭐O573（1219 用户令）：「现在录制」——点开后下方出现录制按钮（小字提示录 15 秒），录完直接生成音色使用，不用去资产页克隆。 */}
+          <button type="button" className={`${css.wizChoice} ${voiceShown === 'asset' && voiceRecordOpen ? css.wizChoiceOn : ''}`} onClick={() => { voiceModeTouchedRef.current = true; setVoiceMode('asset'); setVoiceAsset(null); setVoiceRecordOpen(true) }}>
+            <span className={css.wizChoiceTitle}>现在录制</span>
+            <span className={css.wizChoiceDesc}>现场录一段 15 秒音频，直接生成专属声音</span>
+          </button>
         </div>
+        {voiceRecordOpen ? (
+          <VoiceRecorderPanel onCreated={(v) => {
+            setAssetList(prev => prev.some(x => x.id === v.ref) ? prev : [{ id: v.ref, name: v.name }, ...prev])
+            setVoiceAsset({ id: v.ref, name: v.name })
+            setVoiceRecordOpen(false)
+            voiceModeTouchedRef.current = true
+          }} />
+        ) : null}
         {/* ⭐O451（1214 用户实测「声音选择框太丑了，不符合我们的 UI 规范」）：
          * 去掉原生 <select>（规范第五节只认 wizLinkInput/wizSegCtrl/wizDrop + wizChoice
          * 卡片单选），改成 wizChoice 卡片列表：名称 + 一行说明，选中态 wizChoiceOn。 */}
-        {voiceShown === 'asset'
+        {voiceShown === 'asset' && !voiceRecordOpen
           ? (
             <div className={css.wizFieldBlock}>
               <div className={css.wizFieldLabel}>选一个声音资产</div>
@@ -4487,6 +4506,25 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             </button>
           ))}
         </div>
+        {/* ⭐O573（1219 用户令）：模型不支持自定义任意比例 → 提供「更多比例」展示模型支持的另外 3 档。 */}
+        <button
+          type="button"
+          className={`${css.wizBtn} ${css.wizBtnGhost}`}
+          style={{ width: '100%', textAlign: 'left', justifyContent: 'space-between', display: 'flex' }}
+          onClick={() => setMoreRatioOpen(v => !v)}
+        >
+          <span>{moreRatioOpen ? '▾' : '▸'} 更多比例（模型支持的另外 3 档：3:4 / 4:3 / 21:9）{VIDEO_MORE_RATIOS.some(o => o.id === ratio) ? ` · 已选 ${ratio}` : ''}</span>
+        </button>
+        {moreRatioOpen ? (
+          <div className={css.wizChoices}>
+            {VIDEO_MORE_RATIOS.map(r => (
+              <button key={r.id} type="button" className={`${css.wizChoice} ${ratio === r.id ? css.wizChoiceOn : ''}`} onClick={() => { ratioTouchedRef.current = true; setRatio(r.id) }}>
+                <span className={css.wizChoiceTitle}>{r.title}</span>
+                <span className={css.wizChoiceDesc}>{r.desc}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className={css.wizSpecRow}>
           {(['480P', '768P', '1080P', '2K'] as const).map(q => (
             <button key={q} type="button" className={`${css.wizChoice} ${css.wizChoiceSmall} ${resolution === q ? css.wizChoiceOn : ''}`} onClick={() => setResolution(q)}>
@@ -4605,7 +4643,6 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                   src={`${sourcePlay}#t=0.1`}
                   poster={posterFor(sourceVideo ?? source?.path)}
                   controls
-                  muted
                   playsInline
                   preload="metadata"
                 />
@@ -4649,11 +4686,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       {refineNote !== '' ? (
         <div className={css.wizSub} style={{ marginTop: 6 }}>{refineNote}</div>
       ) : null}
+      {/* ⭐O573（1219 用户令）：每行最多 2 个按钮（否则窄栏会溢出）——上排两个选项，下一步单独一行。 */}
       <div className={css.wizActions}>
         {(upgradedTier ?? resolution) !== '2K'
           ? ghostBtn(upgradeOpen ? '收起升级' : '升级更高画质', () => { setUpgradeOpen(v => !v) })
           : null}
         {ghostBtn(refineBusy ? '正在导入…' : '人工精修', () => { void openManualRefine() })}
+      </div>
+      <div className={css.wizActions}>
         {primaryBtn('下一步：做标题封面', false, () => goNext('cover'))}
       </div>
     </>,

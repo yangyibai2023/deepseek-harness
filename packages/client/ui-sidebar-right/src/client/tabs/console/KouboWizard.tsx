@@ -42,7 +42,7 @@ import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 import { PRESENTATION_STYLES, buildPresentationStoryboardLine, isKouboPresentationChoice, resolvePresentationProfile, type KouboPresentationChoice } from './kouboPresentation.js'
 import {
   WizardShell, useWizardSnapshot, QualityUpgradePanel, VoiceLanguagePicker, voiceLanguageLabel,
-  safeNote, userFacingFailureMessage, isDeliverableReady,
+  safeNote, userFacingFailureMessage, isDeliverableReady, VIDEO_MORE_RATIOS, isVideoRatio, VoiceRecorderPanel,
 } from './wizardKit.tsx'
 import type { TemplateWizardProps } from './ReplicationWizard.tsx'
 /* ⭐O321：场景/服装上传复用 ConsoleBody 的**单一实现**（不重写上传通道）。
@@ -539,7 +539,7 @@ const DEFAULT_ENTRY_DESIGN: EntryDesign = {
 function buildClothingCacheKey(characterRef: string, clothingId: string): string {
   return `${characterRef.trim()}:${clothingId.trim().toLowerCase().replace(/\s+/g, '-')}`
 }
-function buildEntryDesignText(r: '9:16' | '16:9' | '1:1', d: EntryDesign, personInScene = false): string {
+function buildEntryDesignText(r: AspectRatioId, d: EntryDesign, personInScene = false): string {
   /* ⭐O534：已选人物时的场景候选是「人物定妆场景图」，结尾不能再写「纯空场景、不得出现任何人物」，
    * 否则与提示词里的「以参考图中的人物为主角」自相矛盾，也会被工具层场景门禁拦死。 */
   const sceneConstraint = personInScene
@@ -995,7 +995,7 @@ const COMPLIANCE_RULES: { pattern: RegExp; kind: string; fix: (m: string) => str
 /* ⭐⭐O346（2026-12-11 用户）：「我发现我们整个流程中，不具备选择横屏或竖屏的能力」。
  * 口播时长屏并入画幅三档（同属「成片形态」一个决策，不新增步数）。
  * 与 heightlab_video_generate 的 ratio 枚举对齐。 */
-type AspectRatioId = '9:16' | '16:9' | '1:1'
+type AspectRatioId = '9:16' | '16:9' | '1:1' | '3:4' | '4:3' | '21:9'
 const RATIOS: ReadonlyArray<{ id: AspectRatioId; name: string; desc: string }> = [
   { id: '9:16', name: '竖屏 9:16', desc: '抖音 / 视频号 / 小红书' },
   { id: '16:9', name: '横屏 16:9', desc: 'B站 / 西瓜 / 电脑端' },
@@ -1188,6 +1188,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   /* ⭐O497：人物资产变更版本号（形象定制里新建人物后立即刷新，不再缓存旧清单） */
   const [charactersVersion, setCharactersVersion] = useState(0)
   const [voiceList, setVoiceList] = useState<VoicePick[]>([])
+  /* ⭐O573（1219 用户令）：「现在录制」——点开后下方展开录音面板，录完直接生成音色并使用。 */
+  const [voiceRecordOpen, setVoiceRecordOpen] = useState(false)
   /* ⭐O323：区分「正在读资产」与「真的一个都没有」——
    * 不加这两个标记的话，进屏瞬间会闪一句「还没有可用的人物资产」，
    * 用户以为资产丢了（实际是请求还没回来）。 */
@@ -1197,6 +1199,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   /* ⭐O323 N1：自定义秒数的输入值（字符串，用户可能正在敲中间态）。 */
   const [customSeconds, setCustomSeconds] = useState(CUSTOM_SECONDS_DEFAULT)
   const [ratio, setRatio] = useState<AspectRatioId>('9:16')
+  /* ⭐O573（1219 用户令）：更多比例（模型支持固定 6 档，另外 3 档折叠展示）。 */
+  const [moreRatioOpen, setMoreRatioOpen] = useState(false)
   /* ⭐O87（1216 0.6.0）：清晰度选择——默认 768P，用户主动选 2K 才按 2K 计费
    * （会员档位单价生效后 2K 与 768P 价格不同 ×1.667）。 */
   const [resolution, setResolution] = useState<'480P' | '768P' | '1080P' | '2K'>('768P')
@@ -1760,7 +1764,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       if (strOf('subStyleId') !== '') setSubStyleId(strOf('subStyleId'))
       if (v.motionTune && typeof v.motionTune === 'object') setMotionTune({ ...DEFAULT_MOTION_TUNE, ...(v.motionTune as Partial<MotionTune>) })
       if (typeof v.brollEnabled === 'boolean') setBrollEnabled(v.brollEnabled)
-      if (strOf('ratio') === '16:9' || strOf('ratio') === '1:1' || strOf('ratio') === '9:16') setRatio(strOf('ratio') as AspectRatioId)
+      if (isVideoRatio(strOf('ratio'))) setRatio(strOf('ratio') as AspectRatioId)
       if (strOf('resolution') === '480P' || strOf('resolution') === '768P' || strOf('resolution') === '1080P' || strOf('resolution') === '2K') setResolution(strOf('resolution') as '480P' | '768P' | '1080P' | '2K')
       if (strOf('duration') !== '') setDuration(strOf('duration') as DurationId)
       if (typeof v.customSeconds === 'number' || typeof v.customSeconds === 'string') setCustomSeconds(String(v.customSeconds))
@@ -2523,7 +2527,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         /* ⭐O323 N1：duration 现在可能是 'custom'（v3 起），旧快照只有 15/30/60。 */
         if (snap.duration === CUSTOM_DURATION_ID || DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
         if (typeof snap.customSeconds === 'string') setCustomSeconds(snap.customSeconds)
-        if (RATIOS.some(x => x.id === snap.ratio)) setRatio(snap.ratio as AspectRatioId)
+        if (isVideoRatio(snap.ratio)) setRatio(snap.ratio as AspectRatioId)
         if (snap.resolution === '480P' || snap.resolution === '768P' || snap.resolution === '1080P' || snap.resolution === '2K') setResolution(snap.resolution)
         if (typeof snap.voiceLanguage === 'string') setVoiceLanguage(snap.voiceLanguage)
         /* ⭐O321：新增字段的恢复。全部可选 —— 旧快照缺这些字段时保持默认值。 */
@@ -3462,6 +3466,27 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
             </button>
           ))}
         </div>
+        {/* ⭐O573（1219 用户令）：模型不支持自定义任意比例 → 「更多比例」展示另外 3 档。 */}
+        <button
+          type="button"
+          className={`${css.wizBtn} ${css.wizBtnGhost}`}
+          style={{ width: '100%', textAlign: 'left', justifyContent: 'space-between', display: 'flex' }}
+          onClick={() => setMoreRatioOpen(v => !v)}
+        >
+          <span>{moreRatioOpen ? '▾' : '▸'} 更多比例（模型支持的另外 3 档：3:4 / 4:3 / 21:9）{VIDEO_MORE_RATIOS.some(o => o.id === ratio) ? ` · 已选 ${ratio}` : ''}</span>
+        </button>
+        {moreRatioOpen ? (
+          <div className={css.wizChoices}>
+            {VIDEO_MORE_RATIOS.map(r => (
+              <button key={r.id} type="button"
+                className={`${css.wizChoice} ${ratio === r.id ? css.wizChoiceOn : ''}`}
+                onClick={() => setRatio(r.id as AspectRatioId)}>
+                <div className={css.wizChoiceTitle}>{r.title}</div>
+                <div className={css.wizChoiceDesc}>{r.desc}</div>
+              </button>
+            ))}
+          </div>
+        ) : null}
       </>
     )
   }
@@ -3501,14 +3526,27 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         {voicePickable ? (
           <div className={css.wizChoices}>
             {VOICES.filter(v => v.id !== 'none' || figure === 'none').map(v => (
-              <button key={v.id} type="button" className={`${css.wizChoice} ${voice === v.id ? css.wizChoiceOn : ''}`} onClick={() => { setVoice(v.id); if (v.id !== 'asset') setVoiceAsset(null) }}>
+              <button key={v.id} type="button" className={`${css.wizChoice} ${voice === v.id && !voiceRecordOpen ? css.wizChoiceOn : ''}`} onClick={() => { setVoice(v.id); if (v.id !== 'asset') setVoiceAsset(null); setVoiceRecordOpen(false) }}>
                 <div className={css.wizChoiceTitle}>{v.name}</div>
                 <div className={css.wizChoiceDesc}>{v.desc}</div>
               </button>
             ))}
+            {/* ⭐O573（1219 用户令）：「现在录制」——现场录一段 15 秒音频，直接生成专属声音使用，不用去资产页克隆。 */}
+            <button type="button" className={`${css.wizChoice} ${voice === 'asset' && voiceRecordOpen ? css.wizChoiceOn : ''}`}
+              onClick={() => { setVoice('asset'); setVoiceAsset(null); setVoiceRecordOpen(true) }}>
+              <div className={css.wizChoiceTitle}>现在录制</div>
+              <div className={css.wizChoiceDesc}>现场录一段 15 秒音频，直接生成专属声音</div>
+            </button>
           </div>
         ) : null}
-        {voice === 'asset' && voicePickable ? (
+        {voice === 'asset' && voicePickable && voiceRecordOpen ? (
+          <VoiceRecorderPanel onCreated={(v) => {
+            setVoiceList(prev => prev.some(x => x.ref === v.ref) ? prev : [{ ref: v.ref, name: v.name }, ...prev])
+            setVoiceAsset({ ref: v.ref, name: v.name })
+            setVoiceRecordOpen(false)
+          }} />
+        ) : null}
+        {voice === 'asset' && voicePickable && !voiceRecordOpen ? (
           !voiceLoaded ? <div className={css.wizSub}>正在读取音色资产…</div> : (
             <div className={css.wizChoices}>
               {voiceList.filter(v => figure !== 'none' || !v.ref.startsWith('charvoice:')).map((v) => {
@@ -3939,8 +3977,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
       <div className={css.wizActions}>
         {ghostBtn('上一步', () => goLook(prevFrom('figure')))}
-        {primaryBtn('下一步', figure === 'asset' && (characterAsset === null
-          || (characterRefMode === 'face-only' && characterAsset.frameUrls.length === 0)), () => goNext(nextFrom('figure')))}
+        {primaryBtn('下一步', (figure === 'asset' && (characterAsset === null
+          || (characterRefMode === 'face-only' && characterAsset.frameUrls.length === 0)))
+          || (voice === 'asset' && voiceAsset === null), () => goNext(nextFrom('figure')))}
       </div>
     </>)
   }
@@ -4477,6 +4516,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       <div className={css.wizActions}>
         {ghostBtn('重新生成', () => { void dispatchPlan() })}
         {ghostBtn('上一步', () => goLook(prevFrom('specs')))}
+      </div>
+      <div className={css.wizActions}>
         {/* 🔴O326 关键改动：本屏主按钮从「开始生成」改为「下一步」。
          *
          * ## 为什么必须改（否则会严重扣费错位）
@@ -4763,30 +4804,39 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
     {/* ⭐O321：两个新增出口（只在有片时出现 —— 没片时点封面/发布没有意义） */}
     {hasVideo ? (
-      <div className={css.wizActions} style={{ marginTop: 4 }}>
-        {(upgradedTier ?? resolution) !== '2K'
-          ? ghostBtn(upgradeOpen ? '收起升级' : '升级更高画质', () => { setUpgradeOpen(v => !v) })
-          : null}
-        {ghostBtn(refineBusy ? '正在导入…' : '人工精修', () => { void openManualRefine() })}
-        {ghostBtn('做封面', () => { setCoverScreenOpen(true) })}
-        {ghostBtn('☆ 保存为我的模板', () => {
-          setSavePresetName(`${characterAsset?.name ?? 'AI 形象'} · ${activeMotionStyle?.name ?? subStyleId}`)
-          setSavePresetOpen(v => !v)
-        })}
-        {ghostBtn('导出 SRT 字幕', () => {
-          const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft, totalSecondsOf(duration, customSeconds, topic, speed))], { type: 'text/plain;charset=utf-8' }))
-          const a = document.createElement('a')
-          a.href = url
-          a.download = `koubo-${Date.now()}.srt`
-          a.click()
-          URL.revokeObjectURL(url)
-        })}
-        {ghostBtn('复制标题与话题', () => {
-          const meta = derivePublishMeta(copyDraft)
-          void navigator.clipboard?.writeText(`${meta.title}\n${meta.tags}`)
-        })}
-        {ghostBtn('去发布', () => { handoffToPublish() })}
-      </div>
+      <>
+        {/* ⭐O573（1219 用户令）：每行最多 2 个按钮（防窄栏溢出）。 */}
+        <div className={css.wizActions} style={{ marginTop: 4 }}>
+          {(upgradedTier ?? resolution) !== '2K'
+            ? ghostBtn(upgradeOpen ? '收起升级' : '升级更高画质', () => { setUpgradeOpen(v => !v) })
+            : null}
+          {ghostBtn(refineBusy ? '正在导入…' : '人工精修', () => { void openManualRefine() })}
+        </div>
+        <div className={css.wizActions} style={{ marginTop: 4 }}>
+          {ghostBtn('做封面', () => { setCoverScreenOpen(true) })}
+          {ghostBtn('☆ 保存为我的模板', () => {
+            setSavePresetName(`${characterAsset?.name ?? 'AI 形象'} · ${activeMotionStyle?.name ?? subStyleId}`)
+            setSavePresetOpen(v => !v)
+          })}
+        </div>
+        <div className={css.wizActions} style={{ marginTop: 4 }}>
+          {ghostBtn('导出 SRT 字幕', () => {
+            const url = URL.createObjectURL(new Blob([buildKouboSrt(copyDraft, totalSecondsOf(duration, customSeconds, topic, speed))], { type: 'text/plain;charset=utf-8' }))
+            const a = document.createElement('a')
+            a.href = url
+            a.download = `koubo-${Date.now()}.srt`
+            a.click()
+            URL.revokeObjectURL(url)
+          })}
+          {ghostBtn('复制标题与话题', () => {
+            const meta = derivePublishMeta(copyDraft)
+            void navigator.clipboard?.writeText(`${meta.title}\n${meta.tags}`)
+          })}
+        </div>
+        <div className={css.wizActions} style={{ marginTop: 4 }}>
+          {ghostBtn('去发布', () => { handoffToPublish() })}
+        </div>
+      </>
     ) : null}
 
     {hasVideo && savePresetOpen ? (

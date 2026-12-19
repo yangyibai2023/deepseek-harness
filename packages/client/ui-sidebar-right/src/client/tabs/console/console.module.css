@@ -1559,6 +1559,7 @@
   justify-content: center;
   gap: 10px;
   margin-top: 8px;
+  flex-wrap: wrap;
 }
 
 /* ⭐O563 修订（用户实测「按钮文字折成两排」）：按钮文字一律单行；选段页三按钮收紧留白。 */
@@ -1836,6 +1837,20 @@
   white-space: nowrap;
 }
 .wizUpgradeGo:disabled { opacity: 0.55; cursor: default; }
+
+/* ⭐O573（1219 用户令）：向导内「现在录制」录音面板。 */
+.wizRecBox {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(127, 127, 127, 0.06);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.wizRecRow { display: flex; gap: 8px; flex-wrap: wrap; }
+.wizRecTimer { font-size: 13px; font-weight: 600; color: #b91c1c; }
+.wizRecAudio { width: 100%; height: 36px; }
 
 /* ⭐O571（1219 用户令）：换场景右侧「智能改造」选中后默认展开的文本框区。 */
 .wizSemanticBox {

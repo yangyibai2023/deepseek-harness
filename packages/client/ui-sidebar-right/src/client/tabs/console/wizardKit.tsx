@@ -187,6 +187,211 @@ export function VoiceLanguagePicker(props: {
  *
  * @returns 通过则原样返回；命中技术词则返回空字符串（调用方补产品化文案）
  */
+/* ⭐O573（1219 用户令）：视频模型支持的比例是固定的 6 种（网关 VIDEO_RATIOS / video_generate 枚举），
+ * 不支持任意自定义比例。UI 先展示常用 3 种，其余 3 种放「更多比例」里展开。 */
+export const VIDEO_RATIOS: readonly string[] = ['9:16', '16:9', '1:1', '3:4', '4:3', '21:9']
+export const VIDEO_MORE_RATIOS: ReadonlyArray<{ id: string; title: string; desc: string }> = [
+  { id: '3:4', title: '3:4 竖版', desc: '小红书 / 朋友圈' },
+  { id: '4:3', title: '4:3 横版', desc: 'B站主封面 / 4:3 投放' },
+  { id: '21:9', title: '21:9 宽银幕', desc: '宽画幅 / 电影感' },
+]
+export function isVideoRatio(v: unknown): v is string {
+  return typeof v === 'string' && VIDEO_RATIOS.includes(v)
+}
+/** 按画幅比例找最接近的模型支持档位（原片宽高 → 比例档）。 */
+export function nearestVideoRatio(width: number, height: number): string {
+  if (!(width > 0 && height > 0)) return '9:16'
+  const target = width / height
+  let best = '9:16'
+  let bestDiff = Number.POSITIVE_INFINITY
+  for (const r of VIDEO_RATIOS) {
+    const parts = r.split(':')
+    const a = Number(parts[0] ?? '1')
+    const b = Number(parts[1] ?? '1')
+    const diff = Math.abs(target - a / b)
+    if (diff < bestDiff) { bestDiff = diff; best = r }
+  }
+  return best
+}
+
+/* ⭐O573（1219 用户令）：「现在录制」——在向导里直接录一段约 15 秒的音频并克隆音色，
+ * 不用再去「资产空间 → 形象与声音」里新建。录音走 /hl/voices（与资产页同一条克隆通道），
+ * 状态轮询 /hl/voices/status，ready 后把新声音交给向导选中。 */
+export interface RecordedVoiceResult { ref: string; name: string }
+export function VoiceRecorderPanel(props: { onCreated: (v: RecordedVoiceResult) => void }): ReactNode {
+  const [phase, setPhase] = useState<'idle' | 'recording' | 'done' | 'uploading' | 'processing' | 'error'>('idle')
+  const [seconds, setSeconds] = useState(0)
+  const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+  const [previewUrl, setPreviewUrl] = useState('')
+  const blobRef = useRef<Blob | null>(null)
+  const mediaRef = useRef<{ stream: MediaStream; recorder: MediaRecorder } | null>(null)
+  const timerRef = useRef<number | null>(null)
+  const secondsRef = useRef(0)
+
+  const clearTimer = (): void => {
+    if (timerRef.current !== null) { window.clearInterval(timerRef.current); timerRef.current = null }
+  }
+  const stopTracks = (): void => {
+    const m = mediaRef.current
+    if (m !== null) {
+      for (const t of m.stream.getTracks()) t.stop()
+      mediaRef.current = null
+    }
+  }
+  useEffect(() => () => {
+    clearTimer()
+    const m = mediaRef.current
+    if (m !== null) {
+      try { if (m.recorder.state !== 'inactive') m.recorder.stop() } catch { /* 忽略 */ }
+      for (const t of m.stream.getTracks()) t.stop()
+      mediaRef.current = null
+    }
+  }, [])
+
+  const startRecording = async (): Promise<void> => {
+    setError(''); setNote(''); setSeconds(0); secondsRef.current = 0
+    if (typeof MediaRecorder === 'undefined' || navigator.mediaDevices?.getUserMedia === undefined) {
+      setError('当前环境不支持录音，请检查麦克风权限后再试。')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const preferred = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
+      const mimeType = preferred.find(t => MediaRecorder.isTypeSupported(t)) ?? ''
+      let recorder: MediaRecorder
+      try {
+        recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      } catch {
+        for (const t of stream.getTracks()) t.stop()
+        setError('当前环境不支持录音编码，请稍后重试。')
+        return
+      }
+      const chunks: Blob[] = []
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data) }
+      recorder.onstop = () => {
+        clearTimer()
+        stopTracks()
+        if (chunks.length === 0) { setError('没有录到声音，请重新录制。'); setPhase('error'); return }
+        const type = mimeType !== '' ? mimeType : (recorder.mimeType !== '' ? recorder.mimeType : 'audio/webm')
+        const blob = new Blob(chunks, { type })
+        blobRef.current = blob
+        setPreviewUrl((prev) => { if (prev !== '') URL.revokeObjectURL(prev); return URL.createObjectURL(blob) })
+        setPhase('done')
+        if (secondsRef.current < 5) setNote('录音偏短（建议 10–15 秒），声音会更像你。')
+      }
+      mediaRef.current = { stream, recorder }
+      recorder.start()
+      setPhase('recording')
+      timerRef.current = window.setInterval(() => {
+        secondsRef.current += 1
+        setSeconds(secondsRef.current)
+        if (secondsRef.current >= 30) {
+          const m = mediaRef.current
+          if (m !== null && m.recorder.state !== 'inactive') m.recorder.stop()
+        }
+      }, 1000)
+    } catch (err) {
+      if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+        setError('麦克风权限被拒绝，请在系统设置中允许 HeightLab 访问麦克风。')
+      } else {
+        setError('无法访问麦克风，请检查系统录音权限。')
+      }
+    }
+  }
+
+  const stopRecording = (): void => {
+    const m = mediaRef.current
+    if (m !== null && m.recorder.state !== 'inactive') m.recorder.stop()
+  }
+
+  const useRecording = async (): Promise<void> => {
+    const blob = blobRef.current
+    if (blob === null) { setError('还没有录到声音，请先录制。'); return }
+    setError(''); setNote(''); setPhase('uploading')
+    try {
+      const type = blob.type !== '' ? blob.type : 'audio/webm'
+      const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm'
+      const file = new File([blob], `recording-${String(Date.now())}.${ext}`, { type })
+      const form = new FormData()
+      form.append('audio', file, file.name)
+      form.append('title', '我的声音')
+      const res = await fetch('/hl/voices', { method: 'POST', body: form })
+      const data = await res.json().catch(() => ({})) as { ok?: boolean; message?: string; voice_reference?: string; name?: string; status?: string }
+      if (!res.ok || data.ok !== true || typeof data.voice_reference !== 'string' || data.voice_reference === '') {
+        setError(typeof data.message === 'string' && data.message !== '' ? data.message : '声音生成失败，请稍后重试。')
+        setPhase('error')
+        return
+      }
+      const ref = data.voice_reference
+      const name = typeof data.name === 'string' && data.name !== '' ? data.name : '我的声音'
+      setPhase('processing'); setNote('正在生成你的音色（通常几十秒）…')
+      let status = typeof data.status === 'string' ? data.status : ''
+      for (let i = 0; i < 90; i += 1) {
+        if (status === 'ready') { props.onCreated({ ref, name }); setPhase('idle'); return }
+        if (status === 'failed') { setError('声音生成失败，请重试。'); setPhase('error'); return }
+        await new Promise(r => window.setTimeout(r, 2_000))
+        try {
+          const sr = await fetch('/hl/voices/status', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ voice_reference: ref }),
+          })
+          const sd = await sr.json().catch(() => ({})) as { ok?: boolean; status?: string }
+          if (typeof sd.status === 'string') status = sd.status
+        } catch { /* 继续轮询 */ }
+      }
+      setError('声音生成还在进行中，请稍后在「资产空间 → 形象与声音」查看，或重试。')
+      setPhase('error')
+    } catch {
+      setError('声音生成失败，请稍后重试。')
+      setPhase('error')
+    }
+  }
+
+  const reset = (): void => { setPhase('idle'); setError(''); setNote(''); setSeconds(0); secondsRef.current = 0 }
+  return (
+    <div className={css.wizRecBox}>
+      <div className={css.wizSub}>请朗读一段话，录制约 15 秒的音频（10–30 秒都可以），直接生成你的专属声音，不用再去资产里克隆。</div>
+      {phase === 'idle' ? (
+        <div className={css.wizRecRow}>
+          <button type="button" className={`${css.wizBtn} ${css.wizBtnPrimary}`} onClick={() => { void startRecording() }}>开始录制</button>
+        </div>
+      ) : null}
+      {phase === 'recording' ? (
+        <>
+          <div className={css.wizRecTimer}>● 录制中 {String(seconds)}s / 15s（建议至少 10 秒，最长 30 秒）</div>
+          <div className={css.wizRecRow}>
+            <button type="button" className={`${css.wizBtn} ${css.wizBtnPrimary}`} onClick={stopRecording}>停止录制</button>
+          </div>
+        </>
+      ) : null}
+      {phase === 'done' ? (
+        <>
+          <audio controls src={previewUrl} className={css.wizRecAudio} />
+          {note !== '' ? <div className={css.wizSub} style={{ color: '#b45309' }}>{note}</div> : null}
+          <div className={css.wizRecRow}>
+            <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`} onClick={() => { void startRecording() }}>重新录制</button>
+            <button type="button" className={`${css.wizBtn} ${css.wizBtnPrimary}`} onClick={() => { void useRecording() }}>使用这个声音</button>
+          </div>
+        </>
+      ) : null}
+      {phase === 'uploading' || phase === 'processing' ? (
+        <div className={css.wizSub}>{phase === 'uploading' ? '正在上传录音…' : (note !== '' ? note : '正在生成你的音色…')}</div>
+      ) : null}
+      {phase === 'error' ? (
+        <>
+          <div className={css.wizSub} style={{ color: '#b45309' }}>{error !== '' ? error : '声音生成失败，请重试。'}</div>
+          <div className={css.wizRecRow}>
+            <button type="button" className={`${css.wizBtn} ${css.wizBtnGhost}`} onClick={reset}>重新录制</button>
+          </div>
+        </>
+      ) : null}
+      {error !== '' && phase !== 'error' ? <div className={css.wizSub} style={{ color: '#b45309' }}>{error}</div> : null}
+    </div>
+  )
+}
+
 export function safeNote(text: string): string {
   return text !== '' && !looksTechnical(text) ? text : ''
 }
