@@ -395,8 +395,9 @@ const barStyle: CSSProperties = {
   /* O134（2026-11-28 用户六次拍板）：全页灰色统一——胶囊底/托盘底/侧栏底
    * 同一个 token（--dsw-specific-sidebar-fill），不再各调各的 rgba。 */
   background: 'var(--dsw-specific-sidebar-fill, #f9fafb)',
-  /* O562：加 1px 内描边（低对比）+ 选中药丸轻投影，层次更干净。 */
-  boxShadow: 'inset 0 0 0 1px var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.04))',
+  /* ⭐O565（1219 用户令）：去掉外圈 1px 内描边——与输入框下方无边框灰色托盘一致的无边框风格；
+   * 选中药丸自身轻投影保留（在 button 的 boxShadow 上）。 */
+  boxShadow: 'none',
   /* 九轮拍板（2026-11-28）：容器内边距还原 4（七轮 3 把整条压矮了）；
    * 窄边框观感改由**加高白色药丸**实现（按钮上下 5→8px）——灰环占比
    * 变小=窄边框，且横排整体高度不缩。 */
