@@ -96,7 +96,7 @@ export function HeightLabLibraryPage() {
         minHeight: 0,
         display: 'flex',
         flexDirection: 'column',
-        background: 'var(--dsw-alias-bg-base)',
+        background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))',
       }}
     >
       <div className={css.libraryTabs} role="tablist" data-tauri-drag-region="deep">

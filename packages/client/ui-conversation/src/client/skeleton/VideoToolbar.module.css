@@ -98,7 +98,7 @@
 .segmentActive {
   background: var(--dsw-alias-label-primary, #000);
   /* hl-dark-ok：选中段是深底浅字，白字压在 label-primary 底上，两主题都成立。 */
-  color: var(--dsw-alias-bg-base, #fff); /* hl-dark-ok */
+  color: var(--dsh-opaque-base, var(--dsw-alias-bg-base, #fff)); /* hl-dark-ok */
 }
 
 /* HeightLab：空间自适应（JS 测量）——空间不够时切换为纯图标 */

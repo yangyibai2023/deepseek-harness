@@ -212,7 +212,7 @@
   border-radius: 999px;
   corner-shape: round;
   /* Base background, not bg-overlay: the overlay token reads too heavy. */
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;

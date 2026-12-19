@@ -167,7 +167,7 @@
 
 .tabHost:not(.float),
 .emptyTabHost {
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
 }
 
 .tabCell[data-dockkit-host='dock'][data-dockkit-column='0'] > .tabHost {
@@ -619,7 +619,7 @@
   /* The ground the panes sit on, not a raised layer: in dark mode `bg-layer-2`
      is a lighter bluish step than the column's `bg-base`, which tinted the
      whole scrim away from the content beneath it. */
-  background: color-mix(in srgb, var(--dsw-alias-bg-base) 72%, transparent);
+  background: color-mix(in srgb, var(--dsh-opaque-base, var(--dsw-alias-bg-base)) 72%, transparent);
   backdrop-filter: blur(6px);
   animation: dockScrimIn 140ms ease-out;
 }

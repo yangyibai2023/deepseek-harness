@@ -303,7 +303,7 @@ export function HeightLabFilmStudio({ onClose, opensChat = false }: {
 
   const panelStyle: React.CSSProperties = {
     width: 360, minWidth: 300, maxWidth: 420, flex: 'none', display: 'flex', flexDirection: 'column',
-    borderLeft: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-base)', minHeight: 0,
+    borderLeft: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))', minHeight: 0,
   }
   const chipStyle: React.CSSProperties = {
     height: 26, padding: '0 9px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 999,
@@ -311,7 +311,7 @@ export function HeightLabFilmStudio({ onClose, opensChat = false }: {
   }
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', background: 'var(--dsw-alias-bg-base)', minWidth: 0 }}>
+    <div style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))', minWidth: 0 }}>
       <div style={{ position: 'relative', flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         {error !== undefined && (
           <div style={{ padding: 16, fontSize: 13, color: 'var(--dsw-alias-label-secondary)' }}>{error}</div>

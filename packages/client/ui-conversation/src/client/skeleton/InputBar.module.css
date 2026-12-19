@@ -29,7 +29,7 @@
   z-index: -1;
   margin: -16px 0 0;
   border-radius: 0 0 var(--dsw-radius-panel) var(--dsw-radius-panel);
-  background: var(--dsw-specific-sidebar-fill, #f9fafb);
+  background: var(--dsh-opaque-sidebar, var(--dsw-specific-sidebar-fill, #f9fafb));
   /* ⭐O307（1205 用户：「内容离输入框有点远，整体再上移一点点」）：上内距 26 是
    * 为「托盘灰从卡底伸出」服务的视觉缓冲，但它把托盘底沿往下推，卡片→模板的
    * 实测距离被撑到 84px。收到 18px：灰仍从卡底伸出、托盘文字仍有呼吸，
@@ -478,16 +478,19 @@
   corner-shape: round;
   /* HeightLab 2026-08-22：发送按钮改黑色主题（与侧边栏主按钮/0.3.17 一致），
      不用上游的蓝色 info fill。 */
-  background: var(--dsw-alias-label-primary);
-  /* Static white, not the foreground token: the arrow stays white on the dark
-     fill in both themes (design 34:10465). */
-  color: #fff; /* hl-dark-ok */
+  /* O603（1220 用户「暗色主题下输入框发送按钮里没有箭头」）：原实现按钮底=label-primary
+   * （浅色=近黑、深色=近白），箭头固定白色 #fff → 深色下白底白箭头消失。
+   * 改为按主题反转：按钮底 = label-primary，箭头色 = bg-base（浅色下白箭头、深色下深色箭头），
+   * hover 用 label-primary 轻微混合保留对比。 */
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
+  color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--dsw-alias-border-l3);
   cursor: pointer;
   transition: background-color 100ms ease;
 }
 
 .primary:hover:not(:disabled) {
-  background: rgba(0, 0, 0, 0.82);
+  background: color-mix(in srgb, var(--dsh-opaque-base, var(--dsw-alias-bg-base)) 86%, var(--dsw-alias-label-primary));
 }
 
 .primary:disabled {

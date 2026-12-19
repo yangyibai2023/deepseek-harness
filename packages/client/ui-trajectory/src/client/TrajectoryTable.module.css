@@ -134,7 +134,7 @@
   overflow: hidden;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-tertiary);
-  background: var(--dsw-specific-sidebar-fill);
+  background: var(--dsh-opaque-sidebar, var(--dsw-specific-sidebar-fill));
   font: var(--dsw-font-xxs-12);
   font-weight: 500;
   text-align: left;
@@ -1917,7 +1917,7 @@
 
 .toolCatalogDefinition {
   padding: 0 0 8px 29px;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
 }
 
 .toolCatalogFullDescription {

@@ -779,7 +779,7 @@ const creationTabsStyle: CSSProperties = {
   position: 'sticky',
   top: 0,
   zIndex: 2,
-  background: 'var(--dsw-alias-bg-base, #fff)',
+  background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base, #fff))',
 }
 
 /* O44：'automation'（死值）与 'skill-hub'（ConversationRoot 在到达本组件前

@@ -1482,7 +1482,7 @@ function PublishPanel({
     >
       <section
         onClick={(e) => { e.stopPropagation() }}
-        style={{ width: 560, maxWidth: '92vw', maxHeight: '80vh', overflowY: 'auto', background: 'var(--dsw-alias-bg-base)', borderRadius: 16, padding: 20, boxSizing: 'border-box', boxShadow: '0 18px 48px rgba(0,0,0,0.18)' }}
+        style={{ width: 560, maxWidth: '92vw', maxHeight: '80vh', overflowY: 'auto', background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))', borderRadius: 16, padding: 20, boxSizing: 'border-box', boxShadow: '0 18px 48px rgba(0,0,0,0.18)' }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
           <h3 className={css.opsCardTitle} style={{ margin: 0, flex: 1 }}>发布到{providerName}</h3>
@@ -1692,7 +1692,7 @@ const primaryBtnStyle = (busy: boolean) => ({
   border: 'none',
   borderRadius: 10,
   background: busy ? 'var(--dsw-alias-fill-l2, #e5e5e5)' : 'var(--dsw-alias-label-primary)',
-  color: busy ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-bg-base)',
+  color: busy ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))',
   cursor: busy ? 'default' : 'pointer',
 } as const)
 
@@ -2343,7 +2343,7 @@ function AccountRowMenu({ acct, projects, onMove, onRemove, onClose }: {
         right: 6,
         top: 'calc(100% - 4px)',
         zIndex: 30,
-        background: 'var(--dsw-alias-bg-base)',
+        background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))',
         border: 'none',
         borderRadius: 10,
         boxShadow: '0 10px 28px rgba(0,0,0,.14)',
@@ -2762,7 +2762,7 @@ function AddAccountModal({ onClose, onAdded, onLogin, initialKind, initialProjec
           maxWidth: '100%',
           maxHeight: '88vh',
           overflow: 'auto',
-          background: 'var(--dsw-alias-bg-base)',
+          background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))',
           borderRadius: 16,
           boxShadow: '0 24px 64px rgba(0,0,0,.24)',
         }}
@@ -2812,7 +2812,7 @@ function AddAccountModal({ onClose, onAdded, onLogin, initialKind, initialProjec
                       padding: '10px 12px',
                       cursor: 'pointer',
                       font: 'inherit',
-                      background: 'var(--dsw-alias-bg-base)',
+                      background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))',
                     }}
                   >
                     <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-label-primary)' }}>{opt.t}</div>
@@ -2840,8 +2840,8 @@ function AddAccountModal({ onClose, onAdded, onLogin, initialKind, initialProjec
                     onClick={() => { setProjectId(on ? null : p.id) }}
                     style={{
                       border: `1px solid ${on ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-border-l2)'}`,
-                      background: on ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-bg-base)',
-                      color: on ? 'var(--dsw-alias-bg-base)' : 'var(--dsw-alias-label-secondary)',
+                      background: on ? 'var(--dsw-alias-label-primary)' : 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))',
+                      color: on ? 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' : 'var(--dsw-alias-label-secondary)',
                       borderRadius: 999,
                       padding: '5px 13px',
                       fontSize: 12.5,
@@ -2858,8 +2858,8 @@ function AddAccountModal({ onClose, onAdded, onLogin, initialKind, initialProjec
                 onClick={() => { setProjectId(null) }}
                 style={{
                   border: `1px solid ${projectId === null ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-border-l2)'}`,
-                  background: projectId === null ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-bg-base)',
-                  color: projectId === null ? 'var(--dsw-alias-bg-base)' : 'var(--dsw-alias-label-secondary)',
+                  background: projectId === null ? 'var(--dsw-alias-label-primary)' : 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))',
+                  color: projectId === null ? 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' : 'var(--dsw-alias-label-secondary)',
                   borderRadius: 999,
                   padding: '5px 13px',
                   fontSize: 12.5,
@@ -2898,7 +2898,7 @@ function AddAccountModal({ onClose, onAdded, onLogin, initialKind, initialProjec
                           padding: '11px 6px 9px',
                           cursor: 'pointer',
                           font: 'inherit',
-                          background: 'var(--dsw-alias-bg-base)',
+                          background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))',
                         }}
                       >
                         <Art uid={`hl_add_${def.id}`} />
@@ -4193,7 +4193,7 @@ function PoolSection(): React.JSX.Element {
               <span style={{ flex: 'none', display: 'flex', gap: 4 }}>
                 {item.status === '候选' && (
                   <button type="button" onClick={() => { createFrom(item) }}
-                    style={{ border: 'none', borderRadius: 6, padding: '3px 9px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}>
+                    style={{ border: 'none', borderRadius: 6, padding: '3px 9px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'var(--dsw-alias-label-primary)', color: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' }}>
                     去创作
                   </button>
                 )}
@@ -4335,7 +4335,7 @@ function ContentSection(): React.JSX.Element {
                     </span>
                   </button>
                   <button type="button" onClick={() => { deconstruct(entry) }}
-                    style={{ flex: 'none', border: 'none', borderRadius: 6, padding: '3px 9px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}>
+                    style={{ flex: 'none', border: 'none', borderRadius: 6, padding: '3px 9px', font: 'inherit', fontSize: 11, cursor: 'pointer', background: 'var(--dsw-alias-label-primary)', color: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' }}>
                     拆解
                   </button>
                   <button type="button" disabled={analyzing !== null}
@@ -4602,7 +4602,7 @@ function RetroSection(): React.JSX.Element {
                 <span style={{ flex: 'none', display: 'flex', gap: 4 }}>
                   {r.status === '待审' && (
                     <button type="button" onClick={() => { setRules(setRuleStatus(r.id, '已验证')) }}
-                      style={{ border: 'none', borderRadius: 6, padding: '2px 8px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}>
+                      style={{ border: 'none', borderRadius: 6, padding: '2px 8px', font: 'inherit', fontSize: 10.5, cursor: 'pointer', background: 'var(--dsw-alias-label-primary)', color: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' }}>
                       批准
                     </button>
                   )}
@@ -5269,7 +5269,7 @@ export function HeightLabOpsPage() {
            * 原「左数据/右操作」的注释史保留在 git；滚动容器语义不变。 */
           <div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, position: 'sticky', top: 0, zIndex: 2, background: 'var(--dsw-alias-bg-base)', paddingTop: 6, paddingBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, position: 'sticky', top: 0, zIndex: 2, background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))', paddingTop: 6, paddingBottom: 8 }}>
                 <button
                   type="button"
                   onClick={() => setDetail(null)}

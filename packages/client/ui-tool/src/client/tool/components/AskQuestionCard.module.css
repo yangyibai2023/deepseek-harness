@@ -8,7 +8,7 @@
   overflow-y: auto;
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
 }
 
 .item {

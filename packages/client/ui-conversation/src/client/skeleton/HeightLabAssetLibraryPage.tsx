@@ -53,7 +53,7 @@ const pageStyle: CSSProperties = {
   padding: '12px clamp(24px, 4vw, 48px) 48px',
   overflowY: 'auto',
   boxSizing: 'border-box',
-  background: 'var(--dsw-alias-bg-base)',
+  background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))',
 }
 
 /* ── 行式卡（与「更多能力」页 studioCard 同值，O168 改齐 DSH 原生形态）──
@@ -1171,7 +1171,7 @@ function AssetOverview({ onManage }: { onManage: (view: View) => void }) {
             <div style={actionRowStyle}>
               <button
                 type="button"
-                style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}
+                style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' }}
                 onClick={() => injectToComposer(
                   `用 voice_studio 工具朗读下面的文案，voice_reference 必须是 ${v.voice_reference}（声音「${v.name ?? ''}」）：\n\n`,
                 )}
@@ -1205,7 +1205,7 @@ function AssetOverview({ onManage }: { onManage: (view: View) => void }) {
                   <div style={actionRowStyle}>
                     <button
                       type="button"
-                      style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}
+                      style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' }}
                       onClick={() => injectToComposer(
                         '用下面这个人物生成视频（形象参考与声音参考都来自它）：\n'
                         + `character_reference=${c.character_reference}\n`
@@ -1241,7 +1241,7 @@ function AssetOverview({ onManage }: { onManage: (view: View) => void }) {
                 <div style={actionRowStyle}>
                   <button
                     type="button"
-                    style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsw-alias-bg-base)' }}
+                    style={{ ...smallBtn, background: 'var(--dsw-alias-label-primary)', color: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' }}
                     onClick={() => injectToComposer(
                       '用下面这个形象生成视频（只有外观，声音另行指定）：\n'
                       + `face_reference=${f.face_reference}\n`

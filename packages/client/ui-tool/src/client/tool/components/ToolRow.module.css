@@ -135,7 +135,7 @@
   corner-shape: round;
   /* Base background, not bg-overlay: the overlay token is a raised dark
      surface and reads too heavy for a quiet in-flow affordance. */
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;

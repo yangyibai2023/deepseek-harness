@@ -1508,11 +1508,10 @@ label.registryOption {
    * 实测 gap=0 → padding-bottom 0 → 20px，与运营面板/资产空间同步。 */
   padding: 4px clamp(24px, 4vw, 48px) 20px;
 
-  /* O44（2026-11-09 用户拍板）：页签行冻结——页面滚动时页签吸顶。 */
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--dsw-alias-bg-base, #fff);
+  /* O603（1220 用户「灵感与技能上方有一条单独的色带」）：去掉实底色条——
+   * 页签行与页面同一底色，不再是一条独立色块。 */
+  position: static;
+  background: transparent;
 }
 /* ── O211（2026-12-03）专家与技能页套用一级页设计规范 ──────────────────
  *

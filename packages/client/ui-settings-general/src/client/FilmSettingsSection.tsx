@@ -136,7 +136,7 @@ export function FilmSettingsSection(_props: PropsRuntime<'settings.section'>) {
                   height: 26, padding: '0 10px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12,
                   border: active ? '1px solid transparent' : '1px solid var(--dsw-alias-border-l2)',
                   background: active ? 'var(--dsw-alias-label-primary)' : 'transparent',
-                  color: active ? 'var(--dsw-alias-bg-base)' : 'var(--dsw-alias-label-secondary)',
+                  color: active ? 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' : 'var(--dsw-alias-label-secondary)',
                 }}
               >{label}</button>
             )

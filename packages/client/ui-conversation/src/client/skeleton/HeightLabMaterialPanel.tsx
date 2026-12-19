@@ -681,7 +681,7 @@ export function HeightLabMaterialPanel() {
               padding: '12px 16px',
               minWidth: 240,
               maxWidth: 340,
-              background: 'var(--dsw-alias-bg-base, #fff)',
+              background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base, #fff))',
               border: '1px solid var(--dsw-alias-border-l2, #e5e5e5)',
               borderRadius: 12,
               boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)',

@@ -706,7 +706,7 @@ export function VoiceClonePanel() {
                     padding: '6px 8px', fontSize: '12px',
                     borderRadius: 'var(--dsw-radius-md, 8px)',
                     border: 'none',
-                    background: 'var(--dsw-alias-bg-base, transparent)',
+                    background: 'var(--dsh-opaque-base, var(--dsw-alias-bg-base, transparent))',
                     color: 'var(--dsw-alias-label-primary)',
                   }}
                 >

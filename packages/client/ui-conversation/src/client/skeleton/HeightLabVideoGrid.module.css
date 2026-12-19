@@ -36,11 +36,11 @@
   overflow-x: auto;
   scrollbar-width: none;
   padding: 24px 8px 0;
-  background: var(--dsw-alias-bg-base, #f5f6f7);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base, #f5f6f7));
   /* 亚像素保险：上下各留一段实心投影，防止 1px 透明缝里透出滚动的卡片。 */
   box-shadow:
-    0 -8px 0 0 var(--dsw-alias-bg-base, #f5f6f7),
-    0 8px 0 0 var(--dsw-alias-bg-base, #f5f6f7);
+    0 -8px 0 0 var(--dsh-opaque-base, var(--dsw-alias-bg-base, #f5f6f7)),
+    0 8px 0 0 var(--dsh-opaque-base, var(--dsw-alias-bg-base, #f5f6f7));
 }
 .categories::-webkit-scrollbar {
   display: none;
@@ -224,7 +224,7 @@
 }
 
 .promptPillPrimary:hover {
-  background: var(--dsw-alias-bg-base, #fff);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base, #fff));
 }
 
 /* 占位卡：视觉弱化一档、不可点不抬升。 */
@@ -357,7 +357,7 @@
   border-radius: 999px;
   background: var(--dsw-alias-label-primary, #111);
   /* hl-dark-ok：深底浅字的主按钮，白字压在 label-primary 上，两主题都成立。 */
-  color: var(--dsw-alias-bg-base, #fff); /* hl-dark-ok */
+  color: var(--dsh-opaque-base, var(--dsw-alias-bg-base, #fff)); /* hl-dark-ok */
   font-size: 13px;
   font-weight: 600;
   padding: 9px 22px;
@@ -378,10 +378,10 @@
  * border-l1 = 细分割线。
  * ══════════════════════════════════════════════════════════════════════════ */
 body[data-ds-dark-theme] .categories {
-  background: var(--dsw-alias-bg-base, #151517);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base, #151517));
   box-shadow:
-    0 -8px 0 0 var(--dsw-alias-bg-base, #151517),
-    0 8px 0 0 var(--dsw-alias-bg-base, #151517);
+    0 -8px 0 0 var(--dsh-opaque-base, var(--dsw-alias-bg-base, #151517)),
+    0 8px 0 0 var(--dsh-opaque-base, var(--dsw-alias-bg-base, #151517));
 }
 
 body[data-ds-dark-theme] .chip {

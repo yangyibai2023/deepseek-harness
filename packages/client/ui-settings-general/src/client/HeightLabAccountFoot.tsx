@@ -138,6 +138,7 @@ interface BalanceInfo {
  * 点进设置里就全有了」）：
  *   1. 头像 + 用户名
  *   2. 积分余额 + 「充值」
+ *   2.5 主题（O603 用户令：打开主题管理弹窗）
  *   3. 设置（进设置页）
  *   4. 退出登录
  *
@@ -295,8 +296,10 @@ function AccountMenu({
         padding: 6,
         borderRadius: 14,
         border: '0.5px solid var(--dsw-alias-border-l2)',
-        background: 'var(--dsw-specific-input-major)',
-        boxShadow: '0 8px 28px rgba(0,0,0,0.16)',
+        /* O603：原 --dsw-specific-input-major 在主题皮肤下是 rgba(...,0.075) 近透明，
+         * 导致弹框文字叠在侧栏上。改用不透明层底色（主题 token 随皮肤变化）。 */
+        background: 'var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major))',
+        boxShadow: '0 12px 34px rgba(0,0,0,0.28)',
       }}
     >
       {/* ① 用户名/头像/邮箱（2026-11-01 复测：整块可点 → 设置-个人资料；原单独「个人资料」行已删） */}
@@ -404,6 +407,28 @@ function AccountMenu({
         <span style={{ color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 }}>›</span>
       </button>
       <div style={{ height: 1, margin: '2px 6px 4px', background: 'var(--dsw-alias-border-l2)' }} />
+
+      {/* ③ 主题（O603，1220 用户令）：在头像弹出框内加「主题」行，打开主题管理弹窗 */}
+      <button
+        type="button"
+        data-hl-theme-row=""
+        style={itemStyle}
+        onMouseEnter={hoverIn}
+        onMouseLeave={hoverOut}
+        onClick={() => {
+          onClose()
+          window.dispatchEvent(new CustomEvent('hl:open-theme-modal'))
+        }}
+      >
+        <svg viewBox="0 0 16 16" width={16} height={16} fill="none" aria-hidden>
+          <path d="M8 1.8a6.2 6.2 0 1 0 0 12.4c.9 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.2-.3-.4-.6-.4-1 0-.8.7-1.4 1.5-1.4h1.3a3.5 3.5 0 0 0 3.5-3.5c0-2.5-2.9-3.9-5.5-3.9Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+          <circle cx="5.2" cy="7.6" r=".9" fill="currentColor" />
+          <circle cx="7.2" cy="4.9" r=".9" fill="currentColor" />
+          <circle cx="10" cy="5.1" r=".9" fill="currentColor" />
+        </svg>
+        <span style={{ flex: 1, whiteSpace: 'nowrap' }}>主题</span>
+        <span style={{ color: 'var(--dsw-alias-label-tertiary)', fontSize: 12 }}>›</span>
+      </button>
 
       {/* ③ 设置 */}
       <button

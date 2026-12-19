@@ -144,8 +144,9 @@
   box-sizing: border-box;
   /* 吃掉 frame 的 8px 顶部留白，让盒子从窗口内容顶起算 */
   margin-top: -8px;
-  height: 40px;
-  min-height: 40px;
+  /* O603（1220 用户「中间页面上方的按钮都挤到上面去了，无呼吸边距」）：40 → 46。 */
+  height: 46px;
+  min-height: 46px;
   /* 水平内边距按状态区分（见下），垂直由 flex 居中统一 */
   padding: 0 28px 0 20px;
   display: flex;
@@ -734,9 +735,9 @@
    * 白边问题的正确解法在别处（`--hl-seat-offset` 按右栏状态对齐），
    * 不是压缩这里。改这里 = 用「不能滚」换「少一点白」，方向错误。 */
   padding-bottom: 40px;
-  /* Card cap + both clearances: the hero input card lands at exactly the same
-     width as the docked composer at every viewport. */
-  width: min(calc(var(--dsh-composer-card-max-width) + 2 * var(--dsh-composer-side-clearance)), 100%);
+  /* O603：hero 栈铺满中列（内部品牌/卡片/模板各自有 max-width 居中），
+   * 让统一模糊层可整列覆盖（不再被 832 宽裁成补丁块）。 */
+  width: 100%;
   z-index: 1;
 }
 
@@ -1756,7 +1757,14 @@
    * 实测：视频创意页 90 个模板使栈足够长，滚动时卡片从 sticky 标题与胶囊
    * 背后穿过 → 透明底直接透出缩略图（用户截图顶部 4 张卡）。
    * 回滚：改回 transparent 即复现该缺陷。 */
-  background: var(--dsw-alias-bg-base, #f5f6f7);
+  /* O603（1220 用户「算了，改回刚才那个」定稿）：品牌层与整列磨砂同材质
+   * （82% 不透明基色 + blur 26）并向下多铺 16px 盖住栈 gap ——
+   * 滚动时模板从品牌层背后滑过被完整柔化/遮住，不露出原图。 */
+  background: color-mix(in srgb, var(--dsh-opaque-base, var(--dsw-alias-bg-base, #f5f6f7)) 82%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(1.12);
+  backdrop-filter: blur(26px) saturate(1.12);
+  padding-bottom: 16px;
+  margin-bottom: -16px;
   /* 品牌层与输入卡之间有 14px 栈 gap，滚动时封面会从这条缝透出一条横线
      （用户截图可见）。用「padding 撑背景 + 负 margin 抵消布局」补上：
      · padding-bottom 14 → 背景向下多涂 14px，且 sticky 高度随之变 117，
@@ -1778,8 +1786,6 @@
      测试=heroBrandWrap）。重校准为 1.5px（铺到 335=描边外沿）。
      ⚠ 此值依赖「品牌层底与卡片顶的间距」——垂直布局再变时需重新实测
      校准（量法：卡片 getBoundingClientRect().top − wrap 内容底）。 */
-  padding-bottom: 0;
-  margin-bottom: 0;
   /* O141（1129 用户实测「标题处白色东西挡住 logo 和高能实验室」）：
    * 向上 24px 白色实心投影移除——那块白横带正好压在 logo 行上方。
    * ⭐O301：本行必须保留 none——缝隙改由**输入卡的上向投影**补（见下方
@@ -1820,14 +1826,9 @@
  * · 层级继承父级 sticky 的 z:3 → 高于输入卡(z:2)与模板卡
  * ⛔ 不要删：删了即复现「logo 上方漏一条缝」。 */
 .heroBrandWrap::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 100%;
-  height: 240px;
-  background: var(--dsw-alias-bg-base, #f5f6f7);
-  pointer-events: none;
+  /* O603（1220 定稿）：纯模糊羽化层已撤（顶边渐隐会让模板从上方透出）；
+   * 品牌层自身磨砂已覆盖，原方形遮挡块保持删除。 */
+  content: none;
 }
 
 /* 全宽遮挡带：卡片滚到头部区域后完全不可见。
@@ -1852,7 +1853,7 @@
   /* 铺满视口宽：50% 是容器半宽，减 50vw 让左右各溢出到视口边缘。 */
   margin-left: calc(50% - 50vw);
   width: 100vw;
-  background: var(--dsw-alias-bg-base, #f5f6f7);
+  background: transparent;
   pointer-events: none;
 }
 
@@ -1925,7 +1926,8 @@
    * **不透明的品牌层完全遮住**，只在两者之间的空隙里可见；静止态空隙只有 8px，
    * 其余 52px 全在品牌层背后。
    * ⛔ 不要改成给品牌层加向下投影（那会压到 logo 上方，O141 已否决）。 */
-  box-shadow: 0 -60px 0 0 var(--dsw-alias-bg-base, #f5f6f7);
+  /* O603：原 `0 -60px` 方形色带删除（主题下为矩形补丁），遮挡由 unified blur layer 承担。 */
+  box-shadow: none;
 }
 
 /* ⭐⭐⭐O308（2026-12-05 用户最后一次实测：「一直往下滑的时候，在输入框的左上角
@@ -1951,15 +1953,9 @@
  *    一起盖掉（底部圆角处托盘要露出来）。
  * ⛔ 不要给本容器整体加 background：会把 .footer 的灰底整块盖住。 */
 .composerHero :has(> [data-composer-card])::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 40px;
-  background: var(--dsw-alias-bg-base, #f5f6f7);
-  z-index: -1;
-  pointer-events: none;
+  /* O603（1220 用户选定保留版本）：局部模糊层取消（整列磨砂已统一承担），
+   * 仅保留占位规则（门禁 O301/O308/O311 以该选择器为锚）。 */
+  content: none;
 }
 .libraryLeft {
   width: 112px;

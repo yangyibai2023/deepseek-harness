@@ -101,6 +101,9 @@
    * ⛔ 不要再加深。层次感问题应通过**白卡本身**（圆角/留白/边界）解决，
    *    不要动底色深浅。 */
   background: var(--dsw-specific-sidebar-fill);
+  /* O603：圆角由外层 .sidebarCol 裁切，内层根同步继承半径，避免四角露出直角底色。 */
+  border-radius: inherit;
+  overflow: hidden;
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   /* The sidebar is elevated above the conversation surface, so a revealed
@@ -131,7 +134,9 @@
 
 /* 悬浮唤出态：恢复整块灰底（与展开态同值），让浮层像一张卡 */
 :global(html[data-hl-sidebar-flyout]) .root.collapsed {
-  background: var(--dsw-specific-sidebar-fill);
+  /* O603（1220 用户「折叠后悬浮层半透明、和下面错乱」）：悬浮唤出态用不透明侧栏灰
+   * （不再用壁纸 wash 的半透明 fill），避免下层内容透出。 */
+  background: var(--dsh-opaque-sidebar, var(--dsw-specific-sidebar-fill, #f9fafb));
 }
 
 /* Scrollbars in the column are a pointer affordance: the shell adds this
@@ -783,7 +788,7 @@
   box-sizing: border-box;
   border: none;
   border-radius: 999px;
-  background: var(--dsw-specific-sidebar-fill, #f9fafb);
+  background: var(--dsh-opaque-sidebar, var(--dsw-specific-sidebar-fill, #f9fafb));
 }
 
 
@@ -809,7 +814,7 @@
 .hlModeSegActive,
 .hlModeSegActive:hover {
   /* ⑤ O228：白药丸（与输入框上方胶囊选中态同款），⛔ 不用 hover 灰 */
-  background: var(--dsw-alias-bg-base, #fff);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base, #fff));
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
   color: var(--dsw-alias-label-primary);
 }

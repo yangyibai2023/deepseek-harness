@@ -1661,7 +1661,7 @@
 }
 
 .wizSegOn {
-  background: var(--dsw-alias-bg-base, #fff);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base, #fff));
   color: var(--dsw-alias-text-primary, #111);
   font-weight: 600;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10);

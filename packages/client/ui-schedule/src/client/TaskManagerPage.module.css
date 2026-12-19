@@ -6,7 +6,7 @@
   min-height: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
   font-size: 14px;
   line-height: 1.6;
 }
@@ -334,7 +334,7 @@
   margin: 0 0 20px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: var(--dsw-specific-sidebar-fill);
+  background: var(--dsh-opaque-sidebar, var(--dsw-specific-sidebar-fill));
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 20px;
@@ -402,7 +402,7 @@
   min-width: 0;
   min-height: 0;
   border-left: 0.5px solid var(--dsw-alias-border-l4);
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
 }
 
 /* The panel takes focus programmatically for reader context (tabIndex -1);
@@ -875,7 +875,7 @@
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 7px;
   outline: none;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
   color: var(--dsw-alias-label-primary);
   font: inherit;
   font-size: 13px;
@@ -1090,7 +1090,7 @@
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: 16px;
   outline: 0;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
   color: var(--dsw-alias-label-primary);
   font: inherit;
   font-size: 14px;
@@ -1300,7 +1300,7 @@
   gap: 8px;
   padding: 20px var(--detail-gutter);
   border-top: 0.5px solid var(--dsw-alias-border-l4);
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
 }
 
 .saveFooter > button {
@@ -1325,7 +1325,7 @@
   flex-shrink: 0;
   margin: 0;
   padding: 12px var(--detail-gutter) 0;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 1.6;
@@ -1360,7 +1360,7 @@
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   overflow-wrap: anywhere;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
 }
 
 .linkedSessionLabel {

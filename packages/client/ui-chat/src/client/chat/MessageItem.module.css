@@ -89,7 +89,7 @@
   top: 0;
   z-index: 7;
   border-radius: 0;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
 }
 
 /* A fenced code block in the summary pins its banner at the scrollport top,

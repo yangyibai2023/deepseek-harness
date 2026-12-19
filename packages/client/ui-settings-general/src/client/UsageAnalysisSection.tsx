@@ -96,7 +96,7 @@ export function UsageAnalysisSection(_props: PropsRuntime<'settings.section'>) {
   const pill = (active: boolean): React.CSSProperties => ({
     height: 26, padding: '0 12px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5,
     background: active ? 'var(--dsw-alias-label-primary)' : 'transparent',
-    color: active ? 'var(--dsw-alias-bg-base)' : 'var(--dsw-alias-label-secondary)',
+    color: active ? 'var(--dsh-opaque-base, var(--dsw-alias-bg-base))' : 'var(--dsw-alias-label-secondary)',
   })
 
   return (

@@ -159,7 +159,9 @@
    *   与 webview 内部任何元素的几何都**没有推导关系**。
    * ⛔ 唯一可靠做法：**逐像素扫描用户截图**（灯是 Tauri 原生控件，
    *   getBoundingClientRect 量不到）。实测基准 ≈ 20。 */
-  top: 6px;
+  /* O603：会话标题栏已加高到 46px（内容中心 23px），折叠后展开钮同步下移到
+   * top 9px（中心 23px），与标题/右侧栏控件同一水平线。 */
+  top: 9px;
   width: 28px;
   height: 28px;
   z-index: 61;
@@ -191,6 +193,8 @@
 .frame[data-sidebar-flyout] .sidebarCol {
   transform: translateX(0);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.14);
+  /* O603：悬浮层用不透明侧栏灰，防止壁纸 wash 半透明导致下面内容透出。 */
+  background: var(--dsh-opaque-sidebar, var(--dsw-specific-sidebar-fill));
 }
 
 /* ── O231 修复（1203 第二轮实测）：浮层里内容偏下/被裁 ──────────────
@@ -284,6 +288,9 @@
  *      因为颜色不同，用颜色、色块去区分就可以了」）。
  * 侧栏现在是「直接坐在共享灰底上」，不再是一个独立色块。 */
 .sidebarCol {
+  /* O603（1220 用户「左侧边栏还是矩形，还没变成圆角」）：展开态与中/右列同为圆角卡片，
+   * 配合 overflow:hidden 裁掉内层方块底色（默认浅/深色差异极小，主题壁纸下显著）。 */
+  border-radius: var(--hl-frame-radius, 12px);
   /* ── ⭐⭐O231 关键修复（2026-12-03 用户「折叠以后整个页面都成了空白」）──
    *
    * 折叠态我把这一列改成了 `position: fixed`（做成悬浮层），结果
@@ -298,6 +305,10 @@
   min-width: 0;
   overflow: hidden;
   background: transparent;
+  border-radius: var(--hl-frame-radius, 12px);
+}
+.sidebarCol > * {
+  border-radius: inherit;
 }
 
 /* ── O231（2026-12-03）折叠态背景：**只在未唤出时透明** ────────────────
@@ -345,6 +356,14 @@
  * 若在圆角区滚动/绘制，边缘会露出直角像素。让内层与父同半径，双重保险。 */
 .centerCol > * {
   border-radius: inherit;
+}
+
+/* O603（1220 用户选定的保留版本）：hero 态整个中列统一磨砂玻璃底（壁纸整片柔化），
+ * 品牌层/输入框用同材质同色，避免出现分段补丁与矩形色块。非 hero 聊天页不受影响。 */
+.centerCol:has([data-phase='hero']) {
+  background: color-mix(in srgb, var(--dsh-opaque-base, var(--dsw-alias-bg-base)) 82%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(1.12);
+  backdrop-filter: blur(26px) saturate(1.12);
 }
 
 /* macOS desktop: the frame goes transparent so window vibrancy reaches the

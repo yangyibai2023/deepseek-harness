@@ -509,14 +509,20 @@ export function apply(ctx: ClientContext): void {
       setTheme: (id) => { theme.setTheme(id) },
     }
   }
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item',
-    id: 'appearance',
-    order: 10,
-    store,
-    locale: SETTINGS_NS,
-    inject: injected,
-  }, AppearanceRow))
+  /* ⭐O603（1220 用户令）：通用设置里的「外观（浅色/深色/跟随系统）」已移入
+   * 设置 → 主题管理（`@heightlab/dsh-client-theme` 的顶部外观模式行 + 头像弹框
+   * 主题弹窗「内置模板」）。这里不再注册（组件与 store 保留，回滚解开本注释即可）。
+   * 字体大小行仍留在通用设置。 */
+  void AppearanceRow
+  void injected
+  // ctx.slots.inject('settings.general.item', () => ctx.slots.register({
+  //   name: 'settings.general.item',
+  //   id: 'appearance',
+  //   order: 10,
+  //   store,
+  //   locale: SETTINGS_NS,
+  //   inject: injected,
+  // }, AppearanceRow))
 
   ctx.slots.inject('settings.general.item', () => ctx.slots.register({
     name: 'settings.general.item',

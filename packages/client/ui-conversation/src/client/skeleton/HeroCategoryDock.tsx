@@ -394,7 +394,7 @@ const barStyle: CSSProperties = {
   margin: '14px auto 32px',
   /* O134（2026-11-28 用户六次拍板）：全页灰色统一——胶囊底/托盘底/侧栏底
    * 同一个 token（--dsw-specific-sidebar-fill），不再各调各的 rgba。 */
-  background: 'var(--dsw-specific-sidebar-fill, #f9fafb)',
+  background: 'var(--dsh-opaque-sidebar, var(--dsw-specific-sidebar-fill, #f9fafb))',
   /* ⭐O565（1219 用户令）：去掉外圈 1px 内描边——与输入框下方无边框灰色托盘一致的无边框风格；
    * 选中药丸自身轻投影保留（在 button 的 boxShadow 上）。 */
   boxShadow: 'none',
@@ -743,7 +743,7 @@ export function HeroCategoryCards({ category, compact = false }: {
                * （--dsw-specific-sidebar-fill，同胶囊/托盘/侧栏）。 */
               background: hovered
                 ? 'var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06))'
-                : 'var(--dsw-specific-sidebar-fill, #f9fafb)',
+                : 'var(--dsh-opaque-sidebar, var(--dsw-specific-sidebar-fill, #f9fafb))',
               cursor: 'pointer',
               padding: '0 10px 0 14px', textAlign: 'left', color: 'inherit',
               display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden',

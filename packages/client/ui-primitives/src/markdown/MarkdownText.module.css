@@ -301,7 +301,7 @@
   height: auto;
   margin: 0;
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
   object-fit: contain;
 }
 
@@ -312,7 +312,7 @@
   max-height: 480px;
   margin: 4px 0 8px;
   border-radius: 8px;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
 }
 
 /* Inline file mention: the same link language this sheet gives anchors (and
