@@ -42,9 +42,12 @@ export const VIDEO_REPLICATION_SCHEMA: ConsoleSchema = {
     { value: '16:9', label: '16:9 横屏' },
     { value: '1:1', label: '1:1 方图' },
   ],
+  /* ⭐O566：H3 四档分辨率（快速 480P / 标清 768P / 高清 1080P / 超清 2K） */
   resolutions: [
-    { value: '768P', label: '768P 标准' },
-    { value: '2K', label: '2K 高清' },
+    { value: '480P', label: '480P 快速' },
+    { value: '768P', label: '768P 标清' },
+    { value: '1080P', label: '1080P 高清' },
+    { value: '2K', label: '2K 超清' },
   ],
   seconds: { min: 5, max: 60, step: 5, defaultValue: 15 },
   fields: [

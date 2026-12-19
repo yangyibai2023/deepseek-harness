@@ -1097,7 +1097,7 @@ interface KouboSnapshot {
   /** ⭐O346：画幅（可选，旧快照缺省回落 '9:16'，不升 SNAP_VERSION 保草稿）。 */
   ratio?: AspectRatioId
   /** ⭐O534：清晰度（旧快照缺省回落 768P）。 */
-  resolution?: '768P' | '2K'
+  resolution?: '480P' | '768P' | '1080P' | '2K'
   /* ⭐O321 新增字段（第 ②/④/⑤/③ 步）——全部可选，保证旧快照能平滑恢复
    * （缺字段时各自回落到默认值，见挂载恢复分支）。 */
   writeStyle?: WriteStyleId
@@ -1195,7 +1195,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [ratio, setRatio] = useState<AspectRatioId>('9:16')
   /* ⭐O87（1216 0.6.0）：清晰度选择——默认 768P，用户主动选 2K 才按 2K 计费
    * （会员档位单价生效后 2K 与 768P 价格不同 ×1.667）。 */
-  const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
+  const [resolution, setResolution] = useState<'480P' | '768P' | '1080P' | '2K'>('768P')
+  /* ⭐O566（1219 用户令）：768P 成片一键提升到 2K 超清 */
+  const [upgrade2kBusy, setUpgrade2kBusy] = useState(false)
+  const [upgrade2kNote, setUpgrade2kNote] = useState('')
+  const upgrade2kBusyRef = useRef(false)
+  const upgrade2kPrevRef = useRef<string | null>(null)
   /* ⭐O321 新增状态（第 ②/④/⑤/③ 步）。默认值即「最稳的那一档」：
    * 写法定「推荐型」之外更中性的是「解题型」→ 但罗根演示选的是推荐型；
    * 我们取「解题型」作默认（通用性最强，且不暗示"卖东西"）。
@@ -1746,7 +1751,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       if (v.motionTune && typeof v.motionTune === 'object') setMotionTune({ ...DEFAULT_MOTION_TUNE, ...(v.motionTune as Partial<MotionTune>) })
       if (typeof v.brollEnabled === 'boolean') setBrollEnabled(v.brollEnabled)
       if (strOf('ratio') === '16:9' || strOf('ratio') === '1:1' || strOf('ratio') === '9:16') setRatio(strOf('ratio') as AspectRatioId)
-      if (strOf('resolution') === '768P' || strOf('resolution') === '2K') setResolution(strOf('resolution') as '768P' | '2K')
+      if (strOf('resolution') === '480P' || strOf('resolution') === '768P' || strOf('resolution') === '1080P' || strOf('resolution') === '2K') setResolution(strOf('resolution') as '480P' | '768P' | '1080P' | '2K')
       if (strOf('duration') !== '') setDuration(strOf('duration') as DurationId)
       if (typeof v.customSeconds === 'number' || typeof v.customSeconds === 'string') setCustomSeconds(String(v.customSeconds))
       if (strOf('writeStyle') !== '') setWriteStyle(strOf('writeStyle') as WriteStyleId)
@@ -2509,7 +2514,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         if (snap.duration === CUSTOM_DURATION_ID || DURATIONS.some(x => x.id === snap.duration)) setDuration(snap.duration)
         if (typeof snap.customSeconds === 'string') setCustomSeconds(snap.customSeconds)
         if (RATIOS.some(x => x.id === snap.ratio)) setRatio(snap.ratio as AspectRatioId)
-        if (snap.resolution === '768P' || snap.resolution === '2K') setResolution(snap.resolution)
+        if (snap.resolution === '480P' || snap.resolution === '768P' || snap.resolution === '1080P' || snap.resolution === '2K') setResolution(snap.resolution)
         /* ⭐O321：新增字段的恢复。全部可选 —— 旧快照缺这些字段时保持默认值。 */
         if (WRITE_STYLES.some(x => x.id === snap.writeStyle)) setWriteStyle(snap.writeStyle as WriteStyleId)
         if (typeof snap.persona === 'string') setPersona(snap.persona)
@@ -2720,6 +2725,12 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         /* 成片路径——**必须读**，否则结果页永远空（O175ci 教训）；首次拿到时记为无字幕干净母版（O364） */
         const d = k('deliverable')
         if (typeof d === 'string' && d.trim() !== '') {
+          if (upgrade2kBusyRef.current && upgrade2kPrevRef.current !== null && d.trim() !== upgrade2kPrevRef.current) {
+            upgrade2kBusyRef.current = false
+            setUpgrade2kBusy(false)
+            setUpgrade2kNote('已提升到 2K 超清（原 768P 保留）。')
+            upgrade2kPrevRef.current = null
+          }
           setDeliverable(d.trim())
           const cm = k('clean_master')
           setCleanMasterPath(prev => (prev === '' ? (typeof cm === 'string' && cm.trim() !== '' ? cm.trim() : d.trim()) : prev))
@@ -3018,7 +3029,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       '',
       `总时长：**${durName}**｜画幅：**${ratio}**｜出镜：**${figName}**｜声音：**${vcName}**`,
       '（每段调用 `heightlab_video_generate` 时必须显式传 `ratio="' + ratio + '"`，⛔ 不许用工具默认画幅。）',
-      `清晰度：**${resolution}**${resolution === '2K' ? '（高清 2K，费用高于 768P）' : '（标准 768P）'}——每段调用 \`heightlab_video_generate\` 时必须显式传 \`quality="${resolution}"\`。`,
+      `清晰度：**${resolution}**（${resolution === '480P' ? '快速 480P' : resolution === '768P' ? '标清 768P' : resolution === '1080P' ? '高清 1080P' : '超清 2K'}）——每段调用 \`heightlab_video_generate\` 时必须显式传 \`quality="${resolution}"\`。`,
       /* ⭐O324：语速是**合成期参数**，必须在生成任务文本里，否则 assemble 拿不到。 */
       voice !== 'none'
         ? `语速：**${speed.toFixed(2)}×**（${speedLabel(speed)}）——真实变速，见下方第 8 条`
@@ -3331,7 +3342,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         <div className={css.wizFieldBlock}>
           <div className={css.wizFieldLabel}>清晰度</div>
           <div className={css.wizSegCtrl}>
-            {([['768P', '标准 768P'], ['2K', '高清 2K']] as const).map(([v, l]) => (
+            {([['480P', '快速 480P'], ['768P', '标清 768P'], ['1080P', '高清 1080P'], ['2K', '超清 2K']] as const).map(([v, l]) => (
               <button key={v} type="button"
                 className={`${css.wizSeg} ${resolution === v ? css.wizSegOn : ''}`}
                 onClick={() => setResolution(v)}>{l}</button>
@@ -4560,6 +4571,31 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const hasVideo = deliverable !== null && deliverable !== ''
   const videoUrl = hasVideo ? `/hl/local-media?path=${encodeURIComponent(deliverable)}` : undefined
 
+  /* ⭐O566（1219 用户令）：一键提升到 2K 超清（口播成片同样适用） */
+  const upgradeTo2k = (): void => {
+    if (upgrade2kBusyRef.current) return
+    upgrade2kBusyRef.current = true
+    setUpgrade2kBusy(true)
+    upgrade2kPrevRef.current = deliverable
+    setUpgrade2kNote('已提交提升画质：正在把 768P 成片提升到 2K 超清（约 1–5 分钟）…')
+    const text = [
+      '【口播视频 · 一键提升到 2K 超清（用户明确要求，不重新生成原 768P 画面）】',
+      '⭐用户对当前 768P 成片满意，只要求把清晰度提升到 2K（超清）。',
+      '1. 调用 `heightlab_video_regenerate(all_segments=true)`：把本次任务全部 768P 分段提升到 2K（产出 seg_XX_2k.mp4）；不要重新调用 heightlab_video_generate 重新生成画面，也不要改写文案或提示词。',
+      '2. 提升完成后，用 `heightlab_video_assemble` 把 segments 换成新的 2K 分段（seg_XX_2k.mp4，顺序不变），其余参数与上次合成保持一致，output_name 用 `final_2k`（保留原 768P 成片）。',
+      '3. 合成成功后调用 workflow_stage（template=口播视频，stage=交付，status=done），deliverable 传新的 2K 成片绝对路径；同时 present 新成片。',
+      '⛔ 不要重新拆解、不要重新写稿、不要重新生成任何画面。',
+    ].join('\n')
+    void fetch('/hl/wizard-task', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session: sessionId, label: '口播视频 · 提升画质到 2K', prompt: text }),
+    }).catch(() => { /* 宿主不在线 */ })
+    window.dispatchEvent(new CustomEvent('hl:send-template', {
+      detail: { text: '请按「口播视频 · 提升画质到 2K」继续（任务参数已由右侧创作控制台下发）。' },
+    }))
+  }
+
   /* 封面屏（独立一屏；只有点了「做封面」才进） */
   if (coverScreenOpen) {
     const styleCur = COVER_STYLES.find(x => x.id === coverStyle)
@@ -4638,6 +4674,9 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
         ? '可以在这里直接预览、下载，也可以做封面或去发布。'
         : '这次没有收到成片文件。可以回去改一下参数重试，或到左侧对话里看看执行到了哪一步。'}
     </div>
+    {upgrade2kNote !== '' ? (
+      <div className={css.wizSub} style={{ marginTop: 6 }}>{upgrade2kNote}</div>
+    ) : null}
     {hasVideo && videoUrl !== undefined ? (
       <video
         src={`${videoUrl}#t=0.1`}
@@ -4667,6 +4706,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
     {/* ⭐O321：两个新增出口（只在有片时出现 —— 没片时点封面/发布没有意义） */}
     {hasVideo ? (
       <div className={css.wizActions} style={{ marginTop: 4 }}>
+        {ghostBtn(upgrade2kBusy ? '提升画质中…' : '一键提升到 2K 超清', () => { upgradeTo2k() })}
         {ghostBtn('做封面', () => { setCoverScreenOpen(true) })}
         {ghostBtn('☆ 保存为我的模板', () => {
           setSavePresetName(`${characterAsset?.name ?? 'AI 形象'} · ${activeMotionStyle?.name ?? subStyleId}`)

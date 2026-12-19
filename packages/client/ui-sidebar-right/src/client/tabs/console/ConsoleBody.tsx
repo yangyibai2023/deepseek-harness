@@ -152,7 +152,7 @@ type SubtitleChoice = 'auto' | 'burn' | 'none'
  * 2K ×1.667；非会员 606/1010）。⛔ 不再使用旧折算表 1/2 积分/秒。
  * 本常量仅在拿不到接口数据时兜底（非会员现行价，绝不会低估）。
  */
-const FALLBACK_VIDEO_CREDITS_PER_SECOND: Record<string, number> = { '768P': 606, '2K': 1010 }
+const FALLBACK_VIDEO_CREDITS_PER_SECOND: Record<string, number> = { '480P': 405, '768P': 606, '1080P': 945, '2K': 1010, '2K_REGEN': 405 }
 const STAGES = ['拆解', '方案确认', '生成', '质检', '交付'] as const
 const SLOT_KIND: Record<string, string> = {
   'source-video': '视频',
@@ -804,7 +804,11 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         if (!alive || d === null) return
         const v = d.videoCreditsPerSecond
         if (v && typeof v['768P'] === 'number' && typeof v['2K'] === 'number') {
-          setVideoCreditsPerSecond({ '768P': v['768P'] as number, '2K': v['2K'] as number })
+          const out: Record<string, number> = { '768P': v['768P'] as number, '2K': v['2K'] as number }
+          for (const k of ['480P', '1080P', '2K_REGEN']) {
+            if (typeof v[k] === 'number') out[k] = v[k] as number
+          }
+          setVideoCreditsPerSecond(out)
         }
       })
       .catch(() => { /* 保持兜底价 */ })
@@ -1368,7 +1372,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
       '【视频复刻任务】请按视频复刻工作流执行，以下参数为用户在创作控制台的指定：',
       `- 模型：${model}`,
       `- 拆解抽帧密度：每 ${frameInterval} 秒一帧（分镜网格图用；35s 片子默认约 35 帧）`,
-      `- 清晰度：${resolution}`,
+      `- 清晰度：${resolution}` ,
       durationMode === 'same'
         ? '- 时长：同原视频时长（以实测原片时长为准，不要为凑数拉长节奏）'
         : `- 时长：${seconds} 秒（原片不足时按分镜节奏自然展开，不要硬凑）`,

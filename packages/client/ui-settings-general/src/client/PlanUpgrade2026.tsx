@@ -68,7 +68,7 @@ const VIDEO_PRICE_HINT_ITEMS: readonly string[] = [
   '参考图片：前 5 张免费，超出每张按次计费',
   '参考音频：免费',
   '提示词优化（Context IR）：每次按次计费',
-  '768P → 2K 高清再生成：按秒计费（即将上线）',
+  '768P → 2K 超清再生成：按秒计费（支持 480P/768P/1080P/2K 四档）',
 ]
 
 function PriceInfo({ price }: { price?: string }): React.ReactElement {

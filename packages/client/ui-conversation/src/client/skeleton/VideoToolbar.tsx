@@ -76,9 +76,12 @@ const DEFAULT_PREFERENCE: VideoPreference = {
   packageEnabled: false,
 }
 
+/* ⭐O566：H3 四档分辨率（快速 480P / 标清 768P / 高清 1080P / 超清 2K） */
 const QUALITY_OPTIONS = [
-  { id: 'q:768P', label: '标准 768P' },
-  { id: 'q:2K', label: '高清 2K' },
+  { id: 'q:480P', label: '快速 480P' },
+  { id: 'q:768P', label: '标清 768P' },
+  { id: 'q:1080P', label: '高清 1080P' },
+  { id: 'q:2K', label: '超清 2K' },
 ] as const
 const MODEL_OPTIONS = [
   { id: 'm:MiniMax-H3', label: 'MiniMax H3' },
@@ -613,7 +616,7 @@ export function VideoToolbar() {
     },
     {
       id: 'g-quality',
-      label: <>清晰度 <span style={{ opacity: 0.6 }}>{pref.quality === '2K' ? '高清 2K' : '标准 768P'}</span></>,
+      label: <>清晰度 <span style={{ opacity: 0.6 }}>{QUALITY_OPTIONS.find(o => o.id === `q:${pref.quality}`)?.label ?? '标清 768P'}</span></>,
       submenu: QUALITY_OPTIONS.map(o => ({ id: o.id, label: o.label })),
     },
     {

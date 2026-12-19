@@ -142,7 +142,7 @@ interface WizardSnapshot {
   voiceMode: 'keep' | 'ai' | 'asset'
   voiceAsset: VoiceAssetRow | null
   ratio: '9:16' | '16:9' | '1:1'
-  resolution: '768P' | '2K'
+  resolution: '480P' | '768P' | '1080P' | '2K'
   copyDraft: string
   deliverable: string | null
   sourceVideo: string | null
@@ -498,7 +498,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   /* ⭐O544（1218 实测 20261218_205851：原片 16:9 横屏，向导默认 9:16 → 生成被压成竖屏、相似度 66）：
    * 拆解出原片画幅后自动对齐（用户手动改过或快照恢复了 ratio 则以用户为准）。 */
   const ratioTouchedRef = useRef(false)
-  const [resolution, setResolution] = useState<'768P' | '2K'>('768P')
+  const [resolution, setResolution] = useState<'480P' | '768P' | '1080P' | '2K'>('768P')
+  /* ⭐O566（1219 用户令）：768P 成片一键提升到 2K（上游 video_regeneration，不重写提示词） */
+  const [upgrade2kBusy, setUpgrade2kBusy] = useState(false)
+  const [upgrade2kNote, setUpgrade2kNote] = useState('')
+  const upgrade2kPrevRef = useRef<string | null>(null)
+  const upgrade2kBusyRef = useRef(false)
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
   /* ⭐O511：拆解结果全量摘要（拆解完成屏用；null=未加载/旧任务无 manifest）。 */
@@ -991,7 +996,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset as VoiceAssetRow)
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset as CharacterAssetRow)
         if (snap.ratio === '9:16' || snap.ratio === '16:9' || snap.ratio === '1:1') { setRatio(snap.ratio); ratioTouchedRef.current = true }
-        if (snap.resolution === '768P' || snap.resolution === '2K') setResolution(snap.resolution)
+        if (snap.resolution === '480P' || snap.resolution === '768P' || snap.resolution === '1080P' || snap.resolution === '2K') setResolution(snap.resolution)
         if (typeof snap.copyDraft === 'string') {
           setCopyDraft(snap.copyDraft)
           /* O279：快照恢复的草案视为用户所有（可能是他改过的），轮询不得覆盖。 */
@@ -2190,6 +2195,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         }
         const d = k('deliverable')
         if (typeof d === 'string' && d !== '') {
+          if (upgrade2kBusyRef.current && upgrade2kPrevRef.current !== null && d !== upgrade2kPrevRef.current) {
+            upgrade2kBusyRef.current = false
+            setUpgrade2kBusy(false)
+            setUpgrade2kNote('已提升到 2K 超清（原 768P 保留）。')
+          }
           setDeliverable(d)
           /* O175o（1130 用户实测「结果页成功了却还写着『上次这一步没有跑完』」）：
            * 那句提示是**快照恢复时**为「中断的生成」写的，一旦本会话真的交付了
@@ -4218,10 +4228,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           ))}
         </div>
         <div className={css.wizSpecRow}>
-          {(['768P', '2K'] as const).map(q => (
+          {(['480P', '768P', '1080P', '2K'] as const).map(q => (
             <button key={q} type="button" className={`${css.wizChoice} ${css.wizChoiceSmall} ${resolution === q ? css.wizChoiceOn : ''}`} onClick={() => setResolution(q)}>
-              <span className={css.wizChoiceTitle}>{q === '768P' ? '标准 768P' : '高清 2K'}</span>
-              <span className={css.wizChoiceDesc}>{q === '768P' ? '更快更省（推荐）' : '细节更好，更耗时'}</span>
+              <span className={css.wizChoiceTitle}>{q === '480P' ? '快速 480P' : q === '768P' ? '标清 768P' : q === '1080P' ? '高清 1080P' : '超清 2K'}</span>
+              <span className={css.wizChoiceDesc}>{q === '480P' ? '最快最省（480p）' : q === '768P' ? '更快更省（推荐 768P）' : q === '1080P' ? '细节更好（1080p）' : '电影级细节（2K）'}</span>
             </button>
           ))}
         </div>
@@ -4272,6 +4282,25 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * 已能触发部分浏览器的首帧渲染；再补 `#t=0.1` 媒体片段参数强制解码首帧。
    * ⚠️ poster 只在有可靠首帧图时给——否则宁可不给，避免图裂。
    */
+  /* ⭐O566（1219 用户令）：一键提升到 2K 超清——把当前 768P 成片的分段原样再生成到 2K，
+   * 用同一套参数重新合成，交付新成片（原 768P 保留）。⛔ 不重写提示词、不重新生成画面。 */
+  const upgradeTo2k = (): void => {
+    if (upgrade2kBusyRef.current) return
+    upgrade2kBusyRef.current = true
+    setUpgrade2kBusy(true)
+    upgrade2kPrevRef.current = deliverable
+    setUpgrade2kNote('已提交提升画质：正在把 768P 成片提升到 2K 超清（保留原动作/构图/声音，约 1–5 分钟）…')
+    const text = [
+      '【视频复刻 · 一键提升到 2K 超清（用户明确要求，不重新生成原 768P 画面）】',
+      '⭐用户对当前 768P 成片满意，只要求把清晰度提升到 2K（超清）。',
+      '1. 调用 `heightlab_video_regenerate(all_segments=true)`：把本次任务全部 768P 分段提升到 2K（会产出 seg_XX_2k.mp4）；不要重新调用 heightlab_video_generate 重新生成画面，也不要改写提示词。',
+      '2. 提升完成后，用 `heightlab_video_assemble` 把 segments 换成新的 2K 分段（seg_XX_2k.mp4，顺序不变），其余参数与上次合成保持一致（voice/字幕/BGM 等全部原样），output_name 用 `final_2k`（保留原 768P 成片）。',
+      '3. 合成成功后调用 workflow_stage（template=视频复刻，stage=交付，status=done），deliverable 传新的 2K 成片绝对路径、source_video 传原片绝对路径；同时 present 新成片。',
+      '⛔ 不要重新拆解、不要重新改写文案、不要重新生成任何 768P/B-roll 画面。',
+    ].join('\n')
+    void sendTask(text, '视频复刻 · 提升画质到 2K')
+  }
+
   if (screen === 'result') return shell(
     <>
       <div className={css.wizTitle}>完成了</div>
@@ -4318,7 +4347,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
        * 所以结果页**只放视频对比**，封面拆到独立一步（cover 屏）。
        * 这里只留一个前进按钮，不再渲染封面列表/封面生成按钮。
        * ⛔不要把封面卡塞回本屏——那会重新违反「一步一页」。 */}
+      {upgrade2kNote !== '' ? (
+        <div className={css.wizSub} style={{ marginTop: 6 }}>{upgrade2kNote}</div>
+      ) : null}
       <div className={css.wizActions}>
+        {ghostBtn(upgrade2kBusy ? '提升画质中…' : '一键提升到 2K 超清', () => { upgradeTo2k() })}
         {ghostBtn('换种剪辑手法', () => { dispatchedRef.current = null; setScreen('select') })}
         {primaryBtn('下一步：做标题封面', false, () => goNext('cover'))}
       </div>

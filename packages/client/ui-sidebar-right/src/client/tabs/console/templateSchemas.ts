@@ -38,7 +38,7 @@ const COMMON_OUTPUT: TemplateSection = {
   title: '输出要求',
   fields: [
     { id: 'ratio', label: '画面比例', type: 'select', options: ['9:16（竖屏，推荐）', '16:9（横屏）', '1:1', '3:4'] },
-    { id: 'quality', label: '清晰度', type: 'select', options: ['768P（标准）', '2K（高清）'] },
+    { id: 'quality', label: '清晰度', type: 'select', options: ['480P（快速）', '768P（标清）', '1080P（高清）', '2K（超清）'] },
     { id: 'duration', label: '时长', type: 'select', options: ['同脚本/原片节奏（推荐）', '5 秒', '10 秒', '15 秒'] },
     { id: 'generation_mode', label: '生成方式', type: 'select', options: ['完整成片单条（推荐）', '分段独立生成后拼接'] },
     { id: 'delivery_mode', label: '交付模式', type: 'select', options: ['快速交付（成片核验即交付，推荐）', '深度检查（逐帧复核后交付）'] },
