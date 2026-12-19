@@ -121,7 +121,8 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'models',
-    /* ⭐O551（1219 用户确认设置菜单排序）：通用(0) → 权限引导(10) → 个人资料(20) → 套餐与积分(30) → 模型(40) → 本地模型(50) → 关于(60)。 */
+    /* ⭐O553（1219 用户最终排序）：通用(0) → 个人资料(10) → 会员与积分(20) → 用量(30) → 模型管理(40) → 记忆(50) → 权限引导(60) → 关于(70)。
+     * 「模型管理」= 原「模型」+「本地模型」合并（本地模型由 dsh-knowledge 注入 settings.models.footer）。 */
     order: 40,
     label: () => t('nav'),
     inject: injected,

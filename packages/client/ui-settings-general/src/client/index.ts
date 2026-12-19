@@ -31,6 +31,8 @@ import { HeightLabAccountFoot } from './HeightLabAccountFoot.tsx'
 import { HeightLabAccount } from './HeightLabAccount.tsx'
 import { PlanCreditsSection } from './PlanCreditsSection.tsx'
 import { HeightLabVoiceAvatar } from './HeightLabVoiceAvatar.tsx'
+import { GlobalUsageSection } from './GlobalUsageSection.tsx'
+import { GlobalMemorySection } from './GlobalMemorySection.tsx'
 import { HeightLabAbout } from './HeightLabAbout.tsx'
 import { HeightLabPermissions } from './HeightLabPermissions.tsx'
 import { DesktopUpdateBadge } from './DesktopUpdateIndicator.tsx'
@@ -301,10 +303,10 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'heightlab-account',
-    // 2026-11-01：个人资料独立成菜单（余额/套餐/积分已拆往「套餐与积分」）
-    // ⭐O551（1219 用户确认设置菜单排序）：通用设置(0) → 权限引导(10) →
-    // 个人资料(20) → 套餐与积分(30) → 模型(40) → 本地模型(50) → 关于(60)。
-    order: 20,
+    // 2026-11-01：个人资料独立成菜单（余额/套餐/积分已拆往「会员与积分」）
+    // ⭐O553（1219 用户最终排序）：通用设置(0) → 个人资料(10) → 会员与积分(20)
+    // → 用量(30) → 模型管理(40) → 记忆(50) → 权限引导(60) → 关于(70)。
+    order: 10,
     label: () => '个人资料',
   }, HeightLabAccount))
 
@@ -312,28 +314,27 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'heightlab-plan-credits',
-    order: 30,
-    label: () => '套餐与积分',
+    order: 20,
+    label: () => '会员与积分',
   } as never, PlanCreditsSection))
 
-  /* ⭐O551（1219 用户令「DSBOT 功能已经下线，设置菜单的用量/记忆保留不对」）：
-   * 「用量」挂的是 ds-bot 的用量页（按 Bot/模型分类），ds-bot 下线后该入口无意义
-   * → 从设置菜单摘除。组件与挂载只注释保留，回滚 = 取消本段注释 + 恢复 order。 */
-  // ctx.slots.inject('settings.section', () => ctx.slots.register({
-  //   name: 'settings.section',
-  //   id: 'heightlab-usage',
-  //   order: 7,
-  //   label: () => '用量',
-  // }, GlobalUsageSection))
+  /* ⭐O553（1219 用户令「用量还是需要的」）：恢复「用量」入口（会员与积分之后）。
+   * 暂沿用原实现（GlobalUsageSection），社区插件候选见 O553 调研清单待用户挑选。 */
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'heightlab-usage',
+    order: 30,
+    label: () => '用量',
+  }, GlobalUsageSection))
 
-  /* ⭐O551（1219 用户令）：ds-bot 的「长期记忆」随 DSBOT 下线一并摘除。
-   * 组件与挂载只注释保留，回滚 = 取消本段注释。 */
-  // ctx.slots.inject('settings.section', () => ctx.slots.register({
-  //   name: 'settings.section',
-  //   id: 'heightlab-memory',
-  //   order: 8,
-  //   label: () => '记忆',
-  // }, GlobalMemorySection))
+  /* ⭐O553（1219 用户令「记忆也给去掉了？」）：恢复「记忆」入口（模型管理之后）。
+   * 暂沿用原实现（GlobalMemorySection），社区插件候选见 O553 调研清单待用户挑选。 */
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'heightlab-memory',
+    order: 50,
+    label: () => '记忆',
+  }, GlobalMemorySection))
 
   /* 数字人功能下线（2026-10-22 用户要求）。
    *
@@ -362,7 +363,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'heightlab-permissions',
-    order: 10,
+    order: 60,
     label: () => '权限引导',
   } as never, HeightLabPermissions))
 
@@ -370,7 +371,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'heightlab-about',
-    order: 60,
+    order: 70,
     label: () => '关于',
   }, HeightLabAbout))
 }

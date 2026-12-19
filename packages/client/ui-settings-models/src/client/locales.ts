@@ -122,9 +122,9 @@ export type ModelsKey = keyof typeof en
 
 /** Chinese strings (same keys as {@link en}). */
 export const zh: { [Key in keyof typeof en]: string } = {
-  nav: '模型',
+  nav: '模型管理',
   deepSeekAccount: 'HeightLab 账号',
-  title: '模型',
+  title: '模型管理',
   intro: '填入各提供商的 API 密钥即可使用其模型。',
   edit: '编辑',
   editProvider: '编辑 {provider}',

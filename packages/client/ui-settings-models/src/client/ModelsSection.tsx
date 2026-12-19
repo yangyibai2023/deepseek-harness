@@ -239,8 +239,11 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
   return <TierGated injected={injected} renderSlot={renderSlot} />
 }
 
-/** 自定义模型仅旗舰开放（2026-11-02 V6 定稿）：体验/轻量/标准分别给升级引导。 */
+/** 自定义模型仅旗舰开放（2026-11-02 V6 定稿）：体验/轻量/标准分别给升级引导。
+ * ⭐O553：非旗舰也保留「默认模型」与「本地模型」（settings.models.footer）——
+ * 这两项不属于自定义提供商权益，合并进「模型管理」后不能因权益闸门消失。 */
 function TierGated({ injected, renderSlot }: { injected: ModelsSectionFace; renderSlot: ModelsRenderSlot }): ReactNode {
+  const t = injected.t
   const [tier, setTier] = useState<'unknown' | 'flagship' | 'standard' | 'entry'>('unknown')
   useEffect(() => {
     let cancelled = false
@@ -251,45 +254,33 @@ function TierGated({ injected, renderSlot }: { injected: ModelsSectionFace; rend
     return () => { cancelled = true }
   }, [])
   if (tier === 'unknown') return null
-  if (tier === 'standard') {
+  if (tier === 'standard' || tier === 'entry') {
+    const message = tier === 'standard'
+      ? { title: '自定义模型为旗舰专属权益', body: '标准版可使用全部内置模型。升级旗舰版即可接入自带 Key 与私有模型。', action: '升级旗舰版' }
+      : { title: '自定义模型为会员权益', body: '体验版与轻量版不支持自定义模型。升级标准版或旗舰版即可解锁全部模型配置。', action: '升级套餐' }
     return (
-      <div style={{ padding: '32px 24px', textAlign: 'center' }}>
-        <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>自定义模型为旗舰专属权益</div>
-        <div style={{ fontSize: 13, color: 'rgba(127,127,127,0.9)', marginBottom: 16, lineHeight: 1.7 }}>
-          标准版可使用全部内置模型。<br />升级旗舰版即可接入自带 Key 与私有模型。
+      <div className={styles['section']}>
+        <h2 className={styles['title']}>{t('title')}</h2>
+        <p className={styles['intro']}>{t('intro')}</p>
+        <HeightLabModelDefaults />
+        <div style={{ padding: '24px 16px', textAlign: 'center', borderRadius: 14, background: 'rgba(127,127,127,0.07)' }}>
+          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>{message.title}</div>
+          <div style={{ fontSize: 13, color: 'rgba(127,127,127,0.9)', marginBottom: 16, lineHeight: 1.7 }}>
+            {message.body}
+          </div>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('hl:open-settings-section', { detail: { section: 'heightlab-plan-credits' } }))}
+            style={{
+              padding: '9px 26px', borderRadius: 10, border: 'none', cursor: 'pointer',
+              background: 'var(--dsw-alias-button-primary-fill, #111)',
+              color: 'var(--dsw-alias-label-primary-foreground, #fff)', fontSize: 13, fontWeight: 600,
+            }}
+          >
+            {message.action}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent('hl:open-settings-section', { detail: { section: 'heightlab-plan-credits' } }))}
-          style={{
-            padding: '9px 26px', borderRadius: 10, border: 'none', cursor: 'pointer',
-            background: 'var(--dsw-alias-button-primary-fill, #111)',
-            color: 'var(--dsw-alias-label-primary-foreground, #fff)', fontSize: 13, fontWeight: 600,
-          }}
-        >
-          升级旗舰版
-        </button>
-      </div>
-    )
-  }
-  if (tier === 'entry') {
-    return (
-      <div style={{ padding: '32px 24px', textAlign: 'center' }}>
-        <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>自定义模型为会员权益</div>
-        <div style={{ fontSize: 13, color: 'rgba(127,127,127,0.9)', marginBottom: 16, lineHeight: 1.7 }}>
-          体验版与轻量版不支持自定义模型。<br />升级标准版或旗舰版即可解锁全部模型配置。
-        </div>
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent('hl:open-settings-section', { detail: { section: 'heightlab-plan-credits' } }))}
-          style={{
-            padding: '9px 26px', borderRadius: 10, border: 'none', cursor: 'pointer',
-            background: 'var(--dsw-alias-button-primary-fill, #111)',
-            color: 'var(--dsw-alias-label-primary-foreground, #fff)', fontSize: 13, fontWeight: 600,
-          }}
-        >
-          升级套餐
-        </button>
+        {renderSlot('settings.models.footer', {})}
       </div>
     )
   }
