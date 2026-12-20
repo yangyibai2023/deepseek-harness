@@ -26,7 +26,10 @@ const COLORS_DARK = { fg: '#f5f7fa', klein: '#3551C4', mid: '#679EFE', hi: '#9cc
 function isDarkBoot(): boolean {
   try {
     if (document.body.hasAttribute('data-ds-dark-theme')) return true
-    return document.documentElement.getAttribute('data-hl-scheme') === 'dark'
+    const attr = document.documentElement.getAttribute('data-hl-scheme')
+    if (attr === 'dark') return true
+    if (attr === 'light') return false
+    return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches
   } catch {
     return false
   }

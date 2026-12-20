@@ -317,8 +317,11 @@ const pageStyle: React.CSSProperties = {
 /** 当前是否暗色：主题 presenter 的 body[data-ds-dark-theme] 或宿主首帧权威属性。 */
 function readEffectiveDark(): boolean {
   try {
-    return document.body.hasAttribute('data-ds-dark-theme')
-      || document.documentElement.getAttribute('data-hl-scheme') === 'dark'
+    if (document.body.hasAttribute('data-ds-dark-theme')) return true
+    const attr = document.documentElement.getAttribute('data-hl-scheme')
+    if (attr === 'dark') return true
+    if (attr === 'light') return false
+    return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches
   } catch {
     return false
   }
