@@ -21,26 +21,15 @@ const LOGO_PATH = 'M1308 1573 c-21 -6 -53 -18 -71 -26 -27 -13 -70 -33 -261 -121 
 const COLORS_LIGHT = { fg: '#0b0b0e', klein: '#002FA7', mid: '#3551C4', hi: '#679EFE' }
 const COLORS_DARK = { fg: '#f5f7fa', klein: '#3551C4', mid: '#679EFE', hi: '#9cc2ff' }
 
-/** 当前启动面方案：持久化暗色主题（O607）或默认浅色。 */
+/** 当前生效明暗（O607）：唯一权威是宿主按 dream-skin.json hl.theme.scheme 写的
+ *  `html[data-hl-scheme]`；主题 presenter 运行后以 `body[data-ds-dark-theme]` 为准。 */
 function isDarkBoot(): boolean {
   try {
     if (document.body.hasAttribute('data-ds-dark-theme')) return true
-    return (window as unknown as { __HL_BOOT_SCHEME__?: string }).__HL_BOOT_SCHEME__ === 'dark'
+    return document.documentElement.getAttribute('data-hl-scheme') === 'dark'
   } catch {
     return false
   }
-}
-
-/** 通知壳层当前主题方案（原生外观 + 之后回 splash 的首帧都跟随）。 */
-function notifyShellScheme(dark: boolean): void {
-  try {
-    const inv = (window as unknown as {
-      __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: unknown) => Promise<unknown> }
-    }).__TAURI_INTERNALS__?.invoke
-    if (typeof inv === 'function') {
-      void inv('hl_set_theme_scheme', { scheme: dark ? 'dark' : 'light' }).catch(() => {})
-    }
-  } catch { /* 非 Tauri 环境忽略 */ }
 }
 
 interface Dot {
@@ -163,20 +152,20 @@ export function CapsuleLoader({ progress = 0, burst = false, onBurstComplete }: 
   burstRef.current = burst
   callbackRef.current = onBurstComplete
 
-  // 主题方案跟随宿主（O607）：data-ds-dark-theme 变化时同步根属性 + 通知壳层。
+  // 主题方案跟随宿主（O607）：明暗属性变化时同步根属性（供诊断/测试）。
   useEffect(() => {
     const root = rootRef.current
     const sync = (): void => {
       const dark = isDarkBoot()
       darkRef.current = dark
       if (root) root.dataset.hlLoaderScheme = dark ? 'dark' : 'light'
-      notifyShellScheme(dark)
     }
     sync()
     let mo: MutationObserver | undefined
     try {
       mo = new MutationObserver(sync)
       mo.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-hl-scheme'] })
     } catch { /* ignore */ }
     return () => { mo?.disconnect() }
   }, [])

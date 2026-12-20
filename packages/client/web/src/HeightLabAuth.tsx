@@ -303,29 +303,41 @@ async function signInRedirect(mode: InteractionMode): Promise<void> {
   window.location.href = loginUrl
 }
 
-/* ⭐O607（2026-12-20）：启动页统一——默认白色；用户持久化暗色主题时
- * 登录门首帧就跟随暗色（壳注入 __HL_BOOT_SCHEME__ / body[data-ds-dark-theme]），
- * 不再出现「暗色用户启动闪白」。主题 token 就绪后仍由 token 接管。 */
-function authBootDark(): boolean {
-  try {
-    if (document.body.hasAttribute('data-ds-dark-theme')) return true
-    return (window as unknown as { __HL_BOOT_SCHEME__?: string }).__HL_BOOT_SCHEME__ === 'dark'
-  } catch {
-    return false
-  }
-}
-
+/* ⭐O607（2026-12-20）：登录页明暗只消费主题 token / 宿主唯一权威首帧样式
+ * （html[data-hl-scheme] → --hl-boot-bg/--hl-boot-fg），不再自行判断。 */
 const pageStyle: React.CSSProperties = {
   minHeight: '100vh',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  background: authBootDark()
-    ? 'var(--dsw-alias-bg-base, #151517)'
-    : 'var(--dsw-alias-bg-base, #ffffff)',
-  color: authBootDark()
-    ? 'var(--dsw-alias-label-primary, #f2f3f5)'
-    : 'var(--dsw-alias-label-primary, #111)',
+  background: 'var(--dsw-alias-bg-base, var(--hl-boot-bg, #ffffff))',
+  color: 'var(--dsw-alias-label-primary, var(--hl-boot-fg, #111))',
+}
+
+/** 当前是否暗色：主题 presenter 的 body[data-ds-dark-theme] 或宿主首帧权威属性。 */
+function readEffectiveDark(): boolean {
+  try {
+    return document.body.hasAttribute('data-ds-dark-theme')
+      || document.documentElement.getAttribute('data-hl-scheme') === 'dark'
+  } catch {
+    return false
+  }
+}
+
+function useEffectiveDark(): boolean {
+  const [dark, setDark] = useState<boolean>(() => readEffectiveDark())
+  useEffect(() => {
+    const sync = (): void => { setDark(readEffectiveDark()) }
+    sync()
+    let mo: MutationObserver | undefined
+    try {
+      mo = new MutationObserver(sync)
+      mo.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-hl-scheme'] })
+    } catch { /* ignore */ }
+    return () => { mo?.disconnect() }
+  }, [])
+  return dark
 }
 
 // HeightLab 2026-09-20（V30）：登录卡去白底/阴影/圆角——直接嵌在页面背景上；
@@ -348,6 +360,8 @@ const errorStyle: React.CSSProperties = {
 }
 
 export function HeightLabLoginPage({ initialError }: { initialError?: string | null }) {
+  const dark = useEffectiveDark()
+  const logoFile = dark ? '/heightlab-logo-white.png' : '/heightlab-logo.png'
   const [devMode, setDevMode] = useState(false)
   const [error, setError] = useState<string | null>(initialError ?? null)
   const [busy, setBusy] = useState(false)
@@ -427,8 +441,8 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
                 ② 二次仍失败 → 换成**内联 SVG**（零请求，绝不破图）。
               两道兜底都只是把"错误图标"换成"正确品牌图形"，不影响任何逻辑。 */}
           <img
-            key={`logo-${logoNonce}`}
-            src={logoNonce === 0 ? '/heightlab-logo.png' : `/heightlab-logo.png?r=${logoNonce}`}
+            key={`logo-${logoFile}-${logoNonce}`}
+            src={logoNonce === 0 ? logoFile : `${logoFile}?r=${logoNonce}`}
             alt=""
             width={42}
             height={42}
@@ -442,11 +456,11 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
           />
           {logoBroken && (
             <svg width={42} height={42} viewBox="0 0 64 64" fill="none" aria-hidden="true"
-              style={{ display: 'block' }}>
-              <rect x="8" y="20" width="48" height="24" rx="12" fill="#1a1a1a" />
-              <ellipse cx="32" cy="32" rx="28" ry="14" stroke="#1a1a1a" strokeWidth="2"
+              style={{ display: 'block', color: dark ? '#f5f7fa' : '#1a1a1a' }}>
+              <rect x="8" y="20" width="48" height="24" rx="12" fill="currentColor" />
+              <ellipse cx="32" cy="32" rx="28" ry="14" stroke="currentColor" strokeWidth="2"
                 fill="none" transform="rotate(-30 32 32)" />
-              <circle cx="44" cy="26" r="3" fill="#ffffff" opacity="0.3" />
+              <circle cx="44" cy="26" r="3" fill={dark ? '#151517' : '#ffffff'} opacity="0.3" />
             </svg>
           )}
           <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: '0.2px' }}>HeightLab</span>

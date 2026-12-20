@@ -6,22 +6,27 @@
     <title>HeightLab</title>
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      /* ⭐O607（2026-12-20）：启动面跟随用户持久化主题——新用户默认白色（light），
-         用户在 APP 里选了暗色则启动首帧也是暗色（不闪白）；壳经
-         window.__HL_BOOT_SCHEME__ / URL ?scheme= 传入解析后的方案。 */
+      /* ⭐O607：启动面明暗只跟系统原生外观（prefers-color-scheme）。
+         唯一权威 = 主题引擎写的 hl.theme.scheme（dream-skin.json）；
+         壳启动时读它并设置 app.set_theme → WebView 的 prefers-color-scheme 随之变化，
+         本页不接收任何注入变量。缺省=light（新用户默认白色）。 */
       :root {
+        color-scheme: light;
         --bg: radial-gradient(1200px 800px at 50% 42%, #ffffff 0%, #f4f6fa 100%);
         --fg: #0b0b0e;
         --muted: #8a9097;
         --caret: #b3b9c2;
         --sweep: #9aa7bd;
       }
-      html.dark {
-        --bg: radial-gradient(1200px 800px at 50% 42%, #101218 0%, #0b0d12 100%);
-        --fg: #f5f7fa;
-        --muted: #8a93a3;
-        --caret: #5b6475;
-        --sweep: #ffffff;
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --bg: radial-gradient(1200px 800px at 50% 42%, #101218 0%, #0b0d12 100%);
+          --fg: #f5f7fa;
+          --muted: #8a93a3;
+          --caret: #5b6475;
+          --sweep: #ffffff;
+        }
       }
       html, body { height: 100%; overflow: hidden; }
       body {
@@ -50,20 +55,6 @@
         .brand-word { animation: none; }
       }
     </style>
-    <script>
-      /* 启动首帧主题（同步执行，早于首次绘制；放 <head> 内防暗色用户闪白）：
-         壳注入的 __HL_BOOT_SCHEME__ 优先，其次 URL ?scheme=；都没有 = 新用户默认浅色。 */
-      (function () {
-        try {
-          var s = window.__HL_BOOT_SCHEME__;
-          if (s !== 'dark' && s !== 'light') {
-            try { s = new URLSearchParams(location.search).get('scheme'); } catch (e) {}
-          }
-          if (s === 'dark') document.documentElement.classList.add('dark');
-          window.__HL_SCHEME__ = s === 'dark' ? 'dark' : 'light';
-        } catch (e) {}
-      })();
-    </script>
   </head>
   <body>
     <div class="stage">
@@ -148,7 +139,7 @@
       }
 
       var IS_DARK = false
-      try { IS_DARK = document.documentElement.classList.contains('dark') } catch (e) {}
+      try { IS_DARK = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches } catch (e) {}
       var COLORS = IS_DARK
         ? { fg: '#f5f7fa', klein: '#3551C4', mid: '#679EFE', hi: '#9cc2ff', bg: '#0b0d12' }
         : { fg: '#0b0b0e', klein: '#002FA7', mid: '#3551C4', hi: '#679EFE', bg: '#ffffff' }
