@@ -8,10 +8,10 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as settingsApply, inject as settingsInject } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { apply, inject, SETTINGS_NS } from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { AppearanceRowInjected, FontSettingsInjected, ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
+import type { FontSettingsInjected, ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema } from '../src/theme-settings.ts'
 import { AppearanceRow } from '../src/client/AppearanceRow.tsx'
-import type { createAppearanceRowStore, createFontRowStore } from '../src/client/settings-store.ts'
+import type { createFontRowStore } from '../src/client/settings-store.ts'
 import { FontSettingsGroup } from '../src/client/FontSettingsGroup.tsx'
 
 // These specs assert the shipped Chinese copy. The lane has no jsdom `window`,
@@ -67,16 +67,6 @@ function declareItems(slots: SlotRegistry): () => void {
   )
 }
 
-/** Mirror the framework's inject choreography: bake a real instance from the
- * declared handle and hand its actions to the entry's inject factory. */
-function faceOf(slots: SlotRegistry) {
-  const entry = slots.entries(SLOT).find(e => e.component === AppearanceRow)!
-  const handle = entry.store as ReturnType<typeof createAppearanceRowStore>
-  const instance = handle.create()
-  const face = (entry.inject as unknown as (a: typeof instance.actions) => AppearanceRowInjected)(instance.actions)
-  return { entry, instance, face }
-}
-
 /** The same choreography for the font settings group entry. */
 function fontSettingsFaceOf(slots: SlotRegistry) {
   const entry = slots.entries(SLOT).find(e => e.component === FontSettingsGroup)!
@@ -98,8 +88,8 @@ describe('ui-theme apply', () => {
     expect(before.locale.bind(SETTINGS_NS)('fontSize.text.title')).toBe('字号大小')
     before.locale.setLocale('en')
     expect(before.locale.bind(SETTINGS_NS)('appearance.title')).toBe('Appearance')
-    const entry = before.slots.entries(SLOT).find(e => e.component === AppearanceRow)!
-    expect(entry.options).toMatchObject({ id: 'appearance', order: 10 })
+    /* HeightLab O603（2026-12-20）：Appearance 行已移入「主题管理」，通用设置只留字体行。 */
+    expect(before.slots.entries(SLOT).some(e => e.component === AppearanceRow)).toBe(false)
     const fontEntry = before.slots.entries(SLOT).find(e => e.component === FontSettingsGroup)!
     expect(fontEntry.options).toMatchObject({ id: 'font-size', order: 11 })
     expect(fontEntry.locale).toBe(SETTINGS_NS)
@@ -110,11 +100,10 @@ describe('ui-theme apply', () => {
     expect(after.slots.entries(SLOT)).toHaveLength(0)
     declareItems(after.slots)
     await Promise.resolve()
-    expect(after.slots.entries(SLOT).some(e => e.component === AppearanceRow)).toBe(true)
     expect(after.slots.entries(SLOT).some(e => e.component === FontSettingsGroup)).toBe(true)
   })
 
-  it('projects service snapshots into the row store and routes face writes back', async () => {
+  it('routes preference writes through the theme runtime (O603 Appearance row lives in 主题管理)', async () => {
     const b = await bench()
     declareItems(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
@@ -122,15 +111,11 @@ describe('ui-theme apply', () => {
     // An event ahead of any inject hits the unbound-actions arm.
     theme.setTheme('dark')
 
-    const { instance, face } = faceOf(b.slots)
-    // The inject-time re-sync sealed the init window: the mirror is current.
-    expect(instance.getSnapshot().preference).toBe('dark')
-    // Copy rides the standard locale seat: the entry declares the namespace.
-    expect(b.slots.entries(SLOT).find(e => e.component === AppearanceRow)!.locale).toBe(SETTINGS_NS)
-
-    face.setTheme('system')
+    // HeightLab O603: the Appearance row was moved out of General settings; the
+    // runtime still owns preference writes and emits snapshots for the theme center.
+    expect(b.slots.entries(SLOT).some(e => e.component === AppearanceRow)).toBe(false)
+    theme.setTheme('system')
     expect(theme.getTheme().preference).toBe('system')
-    expect(instance.getSnapshot().preference).toBe('system')
     await vi.waitFor(() => { expect(b.mutate).toHaveBeenCalledTimes(2) })
   })
 
@@ -234,7 +219,8 @@ describe('ui-theme apply', () => {
     const b = await bench()
     const host = declareItems(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    expect(b.slots.entries(SLOT)).toHaveLength(2)
+    // HeightLab O603: only the font-size row remains in General settings.
+    expect(b.slots.entries(SLOT)).toHaveLength(1)
 
     // Collapse: the declarer dies, the cascade removes our entries while the
     // apply closure still holds its (now stale) disposers.
@@ -243,7 +229,7 @@ describe('ui-theme apply', () => {
 
     declareItems(b.slots)
     await Promise.resolve()
-    expect(b.slots.entries(SLOT).some(e => e.component === AppearanceRow)).toBe(true)
+    expect(b.slots.entries(SLOT).some(e => e.component === AppearanceRow)).toBe(false)
     expect(b.slots.entries(SLOT).some(e => e.component === FontSettingsGroup)).toBe(true)
   })
 
@@ -252,7 +238,7 @@ describe('ui-theme apply', () => {
     declareItems(b.slots)
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
-    expect(b.slots.entries(SLOT)).toHaveLength(2)
+    expect(b.slots.entries(SLOT)).toHaveLength(1)
     await fiber.dispose()
     expect(b.slots.entries(SLOT)).toHaveLength(0)
     // Dictionary disposal: translation falls back to the bare key.

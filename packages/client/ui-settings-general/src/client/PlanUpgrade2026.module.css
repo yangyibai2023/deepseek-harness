@@ -243,7 +243,7 @@
 
 .ctaHot {
   background: var(--kb);
-  color: #ffffff;
+  color: #ffffff; /* hl-dark-ok: white on blue CTA */
 }
 
 :global(body[data-ds-dark-theme]) .ctaHot {
@@ -327,7 +327,7 @@
   padding: 10px 12px;
   border-radius: 10px;
   background: #111827;
-  color: #f9fafb;
+  color: #f9fafb; /* hl-dark-ok: light ink on dark tooltip */
   font-size: 12px;
   font-weight: 400;
   line-height: 1.55;

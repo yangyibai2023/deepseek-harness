@@ -4,12 +4,24 @@
   z-index: 2147483000;
   display: grid;
   place-items: center;
-  /* 启动面明暗由宿主唯一权威（dream-skin.json hl.theme.scheme）经
-     html[data-hl-scheme] / body[data-ds-dark-theme] 落到底色；加载层透明叠在其上。 */
+  /* 启动面明暗只认主题属性 body[data-ds-dark-theme]（Host boot 脚本/主题
+     presenter 按唯一权威 dream-skin.json 写入）与 --dsw-alias-* token；
+     画布动画色以明暗两套 CSS 变量提供，组件不做 JS 明暗分支。 */
   background: transparent;
-  color: var(--dsw-alias-label-primary, var(--hl-boot-fg, #0b0b0e));
+  color: var(--dsw-alias-label-primary, #0b0b0e);
+  --hl-loader-fg: #0b0b0e;
+  --hl-loader-klein: #002FA7;
+  --hl-loader-mid: #3551C4;
+  --hl-loader-hi: #679EFE;
   overflow: hidden;
   pointer-events: none;
+}
+
+:global(body[data-ds-dark-theme]) .root {
+  --hl-loader-fg: #f5f7fa;
+  --hl-loader-klein: #3551C4;
+  --hl-loader-mid: #679EFE;
+  --hl-loader-hi: #9cc2ff;
 }
 
 .canvas {
@@ -42,7 +54,7 @@
   font-size: 28px;
   font-weight: 600;
   letter-spacing: 0.8px;
-  color: var(--dsw-alias-label-primary, var(--hl-boot-fg, #0b0b0e));
+  color: var(--dsw-alias-label-primary, #0b0b0e);
   opacity: 0;
   white-space: nowrap;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
 import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver'
@@ -64,6 +67,26 @@ describe('ui-theme host', () => {
     expect(rowText(collect(ctx)[1])).toContain('"22px"')
     await fiber.dispose()
     expect(collect(ctx)).toEqual([{ kind: 'script', placement: 'head', text: 'window.afterTheme=true' }])
+  })
+
+  it('HeightLab O607: first-paint preference follows the theme authority file over durable config', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hl-ui-theme-host-'))
+    const prev = process.env.DSH_HOME
+    process.env.DSH_HOME = dir
+    try {
+      writeFileSync(join(dir, 'dream-skin.json'), JSON.stringify({ 'hl.theme.scheme': 'dark', 'hl.theme.follow': 'explicit' }))
+      const ctx = new Context()
+      const configuration = await liveConfig(ctx, { Config, apply })
+      const { fiber } = configuration
+      // Durable config still says light, but the engine-published authority wins for first paint.
+      expect(rowText(collect(ctx)[0])).toContain('color-scheme:dark')
+      expect(rowText(collect(ctx)[1])).toContain('const preference = "dark"')
+      await fiber.dispose()
+    } finally {
+      if (prev === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = prev
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('uses the default light preference without a settings provider', async () => {

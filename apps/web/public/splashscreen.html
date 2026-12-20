@@ -17,6 +17,11 @@
         --muted: #8a9097;
         --caret: #b3b9c2;
         --sweep: #9aa7bd;
+        /* 画布动画色（与胶囊 loader 同口径，明暗两套都定义在 CSS，JS 只读变量）。 */
+        --hl-klein: #002FA7;
+        --hl-mid: #3551C4;
+        --hl-hi: #679EFE;
+        --hl-sweep-opacity: 0.78;
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -26,6 +31,10 @@
           --muted: #8a93a3;
           --caret: #5b6475;
           --sweep: #ffffff;
+          --hl-klein: #3551C4;
+          --hl-mid: #679EFE;
+          --hl-hi: #9cc2ff;
+          --hl-sweep-opacity: 0.42;
         }
       }
       html, body { height: 100%; overflow: hidden; }
@@ -138,18 +147,28 @@
         })
       }
 
-      var IS_DARK = false
-      try { IS_DARK = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches } catch (e) {}
-      var COLORS = IS_DARK
-        ? { fg: '#f5f7fa', klein: '#3551C4', mid: '#679EFE', hi: '#9cc2ff', bg: '#0b0d12' }
-        : { fg: '#0b0b0e', klein: '#002FA7', mid: '#3551C4', hi: '#679EFE', bg: '#ffffff' }
+      /* 配色只从 CSS 变量读（明暗两套在 :root / @media(prefers-color-scheme: dark) 里定义），
+       * 本页不做 JS 明暗判断。 */
+      function readVar(name, fallback) {
+        try {
+          var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+          return v || fallback
+        } catch (e) { return fallback }
+      }
+      var COLORS = {
+        fg: readVar('--fg', '#0b0b0e'),
+        klein: readVar('--hl-klein', '#002FA7'),
+        mid: readVar('--hl-mid', '#3551C4'),
+        hi: readVar('--hl-hi', '#679EFE')
+      }
       try {
-        if (IS_DARK && sweepGrad) {
+        if (sweepGrad) {
           var stops = sweepGrad.querySelectorAll('stop')
+          var peak = parseFloat(readVar('--hl-sweep-opacity', '0.78')) || 0.78
+          var op = [0, peak * 0.28, peak, peak * 0.28, 0, 0]
           for (var si = 0; si < stops.length; si++) {
             stops[si].setAttribute('stop-color', '#ffffff')
-            var op = [0, 0.10, 0.42, 0.10, 0, 0][si]
-            if (op !== undefined) stops[si].setAttribute('stop-opacity', String(op))
+            if (op[si] !== undefined) stops[si].setAttribute('stop-opacity', String(op[si]))
           }
         }
       } catch (e) {}

@@ -8,6 +8,7 @@ import z from '@deepseek-ai/schemastery'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { bootThemeInjections } from './boot-theme.ts'
+import { resolveBootThemePreference } from './theme-authority.ts'
 import { DEFAULT_PREFERENCE, FONT_SIZE_SPECS, fontSizeSchema, THEME_PREFERENCES } from './theme-settings.ts'
 
 export {
@@ -52,7 +53,11 @@ export const Config = z.object({
 export function apply(ctx: Context, config: Config): void {
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
   ctx.on('webserver/index-inject', (table) => {
-    table.push(...bootThemeInjections(config.preference.get(), {
+    /* HeightLab（2026-12-20 O607）：首帧明暗只读唯一权威（主题引擎写入的
+     * `$DSH_HOME/dream-skin.json`），Host 设置里的内置偏好只作缺失回退——
+     * 皮肤/节日主题的解析结果不在 `config.preference` 里。 */
+    const preference = resolveBootThemePreference(config.preference.get())
+    table.push(...bootThemeInjections(preference, {
       text: config.fontSize.get(),
       code: config.codeFontSize.get(),
       terminal: config.terminalFontSize.get(),

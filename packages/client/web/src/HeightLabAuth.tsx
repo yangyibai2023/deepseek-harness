@@ -65,6 +65,11 @@ body[data-hl-auth='out'] [data-dsh-panel-host] {
   border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.14));
 }
 .hl-auth-btn-ghost:hover:not(:disabled) { border-color: var(--dsw-alias-border-l3, rgba(0, 0, 0, 0.32)); }
+/* O607：双 logo 纯 CSS 切换（只认主题属性/ token，不做 JS 明暗分支）。 */
+.hl-auth-logo-light { display: inline-flex; align-items: center; }
+.hl-auth-logo-dark { display: none; align-items: center; }
+body[data-ds-dark-theme] .hl-auth-logo-light { display: none; }
+body[data-ds-dark-theme] .hl-auth-logo-dark { display: inline-flex; }
 `
 
 function ensureAuthCss(): void {
@@ -303,44 +308,16 @@ async function signInRedirect(mode: InteractionMode): Promise<void> {
   window.location.href = loginUrl
 }
 
-/* ⭐O607（2026-12-20）：登录页明暗只消费主题 token / 宿主唯一权威首帧样式
- * （html[data-hl-scheme] → --hl-boot-bg/--hl-boot-fg），不再自行判断。 */
+/* ⭐O607（2026-12-20）：登录页明暗只消费 `--dsw-alias-*` token 与
+ * `body[data-ds-dark-theme]`（由 Host boot 脚本/主题 presenter 按唯一权威
+ * dream-skin.json 写入）；不再有第二套 `--hl-boot-*` 变量或 JS 明暗分支。 */
 const pageStyle: React.CSSProperties = {
   minHeight: '100vh',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  background: 'var(--dsw-alias-bg-base, var(--hl-boot-bg, #ffffff))',
-  color: 'var(--dsw-alias-label-primary, var(--hl-boot-fg, #111))',
-}
-
-/** 当前是否暗色：主题 presenter 的 body[data-ds-dark-theme] 或宿主首帧权威属性。 */
-function readEffectiveDark(): boolean {
-  try {
-    if (document.body.hasAttribute('data-ds-dark-theme')) return true
-    const attr = document.documentElement.getAttribute('data-hl-scheme')
-    if (attr === 'dark') return true
-    if (attr === 'light') return false
-    return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches
-  } catch {
-    return false
-  }
-}
-
-function useEffectiveDark(): boolean {
-  const [dark, setDark] = useState<boolean>(() => readEffectiveDark())
-  useEffect(() => {
-    const sync = (): void => { setDark(readEffectiveDark()) }
-    sync()
-    let mo: MutationObserver | undefined
-    try {
-      mo = new MutationObserver(sync)
-      mo.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
-      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-hl-scheme'] })
-    } catch { /* ignore */ }
-    return () => { mo?.disconnect() }
-  }, [])
-  return dark
+  background: 'var(--dsw-alias-bg-base, var(--dsh-boot-bg, #ffffff))',
+  color: 'var(--dsw-alias-label-primary, #111)',
 }
 
 // HeightLab 2026-09-20（V30）：登录卡去白底/阴影/圆角——直接嵌在页面背景上；
@@ -363,8 +340,6 @@ const errorStyle: React.CSSProperties = {
 }
 
 export function HeightLabLoginPage({ initialError }: { initialError?: string | null }) {
-  const dark = useEffectiveDark()
-  const logoFile = dark ? '/heightlab-logo-white.png' : '/heightlab-logo.png'
   const [devMode, setDevMode] = useState(false)
   const [error, setError] = useState<string | null>(initialError ?? null)
   const [busy, setBusy] = useState(false)
@@ -428,6 +403,13 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
     }
   }
 
+  const handleLogoError = (): void => {
+    if (logoRetried) { setLogoBroken(true); return }
+    setLogoRetried(true)
+    // 换 key + 加 cache-busting 查询串，强制重新请求一次。
+    setLogoNonce(n => n + 1)
+  }
+
   return (
     <div style={pageStyle}>
       <div style={cardStyle}>
@@ -443,27 +425,39 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
                 ① 首次失败 → 加时间戳重试一次（绕开重启期间的瞬时 5xx）；
                 ② 二次仍失败 → 换成**内联 SVG**（零请求，绝不破图）。
               两道兜底都只是把"错误图标"换成"正确品牌图形"，不影响任何逻辑。 */}
-          <img
-            key={`logo-${logoFile}-${logoNonce}`}
-            src={logoNonce === 0 ? logoFile : `${logoFile}?r=${logoNonce}`}
-            alt=""
-            width={42}
-            height={42}
-            style={{ display: logoBroken ? 'none' : 'block', userSelect: 'none', objectFit: 'contain' }}
-            onError={() => {
-              if (logoRetried) { setLogoBroken(true); return }
-              setLogoRetried(true)
-              // 换 key + 加 cache-busting 查询串，强制重新请求一次。
-              setLogoNonce(n => n + 1)
-            }}
-          />
+          {!logoBroken && (
+            <>
+              <span className="hl-auth-logo-light">
+                <img
+                  key={`logo-light-${logoNonce}`}
+                  src={logoNonce === 0 ? '/heightlab-logo.png' : `/heightlab-logo.png?r=${logoNonce}`}
+                  alt=""
+                  width={42}
+                  height={42}
+                  style={{ display: 'block', userSelect: 'none', objectFit: 'contain' }}
+                  onError={handleLogoError}
+                />
+              </span>
+              <span className="hl-auth-logo-dark">
+                <img
+                  key={`logo-dark-${logoNonce}`}
+                  src={logoNonce === 0 ? '/heightlab-logo-white.png' : `/heightlab-logo-white.png?r=${logoNonce}`}
+                  alt=""
+                  width={42}
+                  height={42}
+                  style={{ display: 'block', userSelect: 'none', objectFit: 'contain' }}
+                  onError={handleLogoError}
+                />
+              </span>
+            </>
+          )}
           {logoBroken && (
             <svg width={42} height={42} viewBox="0 0 64 64" fill="none" aria-hidden="true"
-              style={{ display: 'block', color: dark ? '#f5f7fa' : '#1a1a1a' }}>
+              style={{ display: 'block', color: 'var(--dsw-alias-label-primary)' }}>
               <rect x="8" y="20" width="48" height="24" rx="12" fill="currentColor" />
               <ellipse cx="32" cy="32" rx="28" ry="14" stroke="currentColor" strokeWidth="2"
                 fill="none" transform="rotate(-30 32 32)" />
-              <circle cx="44" cy="26" r="3" fill={dark ? '#151517' : '#ffffff'} opacity="0.3" />
+              <circle cx="44" cy="26" r="3" fill="var(--dsw-alias-bg-base)" opacity="0.3" />
             </svg>
           )}
           <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: '0.2px' }}>HeightLab</span>

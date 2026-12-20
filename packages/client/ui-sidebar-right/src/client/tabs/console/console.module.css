@@ -785,7 +785,7 @@
   object-fit: cover;
   display: block;
   border-radius: 10px;
-  background: #f5f5f5;
+  background: var(--dsw-alias-bg-layer-2, #f5f5f5);
 }
 
 .moduleCardName {
@@ -940,9 +940,9 @@
 /* O175 v22：当前页高亮（面包屑）+ 上一步/下一步箭头 */
 .wizHistoryChipOn {
   background: #1f1f1f;
-  color: #fff;
+  color: #fff; /* hl-dark-ok: white on #1f1f1f chip */
 }
-.wizHistoryChipOn:hover { background: #1f1f1f; color: #fff; }
+.wizHistoryChipOn:hover { background: #1f1f1f; color: #fff; /* hl-dark-ok: white on #1f1f1f chip */ }
 .wizNavGroup {
   display: inline-flex;
   align-items: center;
@@ -1301,8 +1301,8 @@
   margin-left: -9px;
   transform: translateY(-50%);
   border-radius: 50%;
-  background: #fff;
-  border: 2px solid #111;
+  background: var(--dsw-alias-bg-base, #fff);
+  border: 2px solid var(--dsw-alias-label-primary, #111);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
   cursor: ew-resize;
   box-sizing: border-box;
@@ -1376,7 +1376,7 @@
 }
 .wizTrimSceneChipOn {
   background: #111;
-  color: #fff;
+  color: #fff; /* hl-dark-ok: white on #111 chip */
   border-color: #111;
 }
 
@@ -1400,7 +1400,7 @@
 .wizShotIdx {
   font-size: 11px;
   font-weight: 600;
-  color: #fff;
+  color: #fff; /* hl-dark-ok: white on #111 badge */
   background: #111;
   border-radius: 999px;
   padding: 1px 8px;
@@ -1469,8 +1469,8 @@
 }
 
 .wizChoiceOn { background: rgba(17, 17, 17, 0.92); }
-.wizChoiceOn .wizChoiceTitle { color: #fff; }
-.wizChoiceOn .wizChoiceDesc { color: rgba(255, 255, 255, 0.62); }
+.wizChoiceOn .wizChoiceTitle { color: #fff; /* hl-dark-ok: white on dark choice */ }
+.wizChoiceOn .wizChoiceDesc { color: rgba(255, 255, 255, 0.62); /* hl-dark-ok: on dark choice */ }
 
 .wizChoiceSmall { padding: 12px 16px; }
 
@@ -1503,9 +1503,9 @@
   text-align: center;
   padding: 3px 0;
   background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  color: #fff; /* hl-dark-ok: white on image overlay */
 }
-.wizImgOk { color: rgba(255, 255, 255, 0.78); } /* O511：黑白灰，禁绿 */
+.wizImgOk { color: rgba(255, 255, 255, 0.78); /* hl-dark-ok: on image overlay */ } /* O511：黑白灰，禁绿 */
 
 .wizImgRemove {
   position: absolute;
@@ -1516,7 +1516,7 @@
   border-radius: 999px;
   border: none;
   background: rgba(0, 0, 0, 0.6);
-  color: #fff;
+  color: #fff; /* hl-dark-ok: white on dark overlay */
   font-size: 13px;
   line-height: 20px;
   padding: 0;
@@ -1596,7 +1596,7 @@
 
 .wizBtnPrimary {
   background: #111;
-  color: #fff;
+  color: #fff; /* hl-dark-ok: white on #111 primary button */
 }
 .wizBtnPrimary:hover { background: #2b2b2b; }
 
@@ -1844,7 +1844,7 @@
   font-size: 12px;
   font-weight: 600;
   background: #111;
-  color: #fff;
+  color: #fff; /* hl-dark-ok: white on #111 button */
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1903,7 +1903,7 @@
   color: var(--dsw-alias-text-primary, #111);
   cursor: pointer;
 }
-.wizLangChipOn { background: rgba(17, 17, 17, 0.92); color: #fff; }
+.wizLangChipOn { background: rgba(17, 17, 17, 0.92); color: #fff; /* hl-dark-ok: white on dark chip */ }
 .wizLangCustomRow { margin-top: 8px; }
 .wizLangInput {
   width: 100%;

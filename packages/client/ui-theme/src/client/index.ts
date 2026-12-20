@@ -184,7 +184,13 @@ export class ThemeRuntime {
   constructor(ctx: ClientContext, host: ConfigForm<ThemeSettings>) {
     this.ctx = ctx
     this.host = host
-    this.preference = DEFAULT_PREFERENCE
+    /* HeightLab（2026-12-20 O607）：首帧快照与 Host boot 脚本写入的明暗一致——
+     * 读 `html[data-ds-theme-source]`（light/dark/system），避免在 Host 设置异步
+     * 采纳之前先用默认浅色覆盖暗色首帧；字体大小/字体列表同理从 body 变量播种。 */
+    const bootPreference = typeof document === 'undefined'
+      ? undefined
+      : document.documentElement.dataset.dsThemeSource
+    this.preference = isThemePreference(bootPreference) ? bootPreference : DEFAULT_PREFERENCE
     // Non-browser runs (node e2e booting the client tree) have no matchMedia.
     this.media = typeof matchMedia === 'undefined' ? undefined : matchMedia('(prefers-color-scheme: dark)')
     this.snapshot = this.buildSnapshot()

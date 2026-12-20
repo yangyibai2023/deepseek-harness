@@ -18,18 +18,41 @@ import css from './capsule-loader.module.css'
 /** HeightLab 胶囊 logo 矢量路径（potrace 自 heightlab-logo.png，viewBox 2000×2000）。 */
 const LOGO_PATH = 'M1308 1573 c-21 -6 -53 -18 -71 -26 -27 -13 -70 -33 -261 -121 -25 -12 -34 -11 -70 4 -203 90 -416 95 -459 10 -126 -246 599 -834 1025 -832 162 1 206 88 127 247 -16 33 -25 61 -20 63 5 2 26 16 45 31 262 208 132 625 -199 634 -43 1 -95 -3 -117 -10z m11 -90 c0 -5 -3 -9 -9 -11 -5 -2 -10 4 -10 13 0 16 16 14 19 -2z m-39 -16 c0 -12 -146 -87 -170 -87 -33 0 1 31 68 63 84 39 102 44 102 24z m-550 -26 c25 -7 71 -21 104 -33 l58 -21 -88 -42 c-49 -22 -122 -56 -161 -75 -81 -37 -80 -36 -55 -67 l17 -22 40 20 c35 18 174 79 179 79 1 0 0 -18 -2 -40 -8 -76 89 -319 150 -379 35 -34 162 -100 208 -107 35 -6 45 -2 289 113 l54 26 18 -24 c24 -32 49 -105 49 -144 0 -123 -262 -91 -551 66 -314 170 -604 492 -558 617 18 48 131 63 249 33z M424 1156 c-194 -131 -219 -382 -55 -545 80 -80 134 -103 245 -103 99 0 94 -2 421 151 l59 28 -31 17 c-43 22 -37 23 -155 -33 -212 -100 -242 -110 -308 -104 -227 20 -346 261 -224 454 25 40 108 109 130 109 18 0 18 10 -2 38 -20 28 -20 28 -80 -12z'
 
-const COLORS_LIGHT = { fg: '#0b0b0e', klein: '#002FA7', mid: '#3551C4', hi: '#679EFE' }
-const COLORS_DARK = { fg: '#f5f7fa', klein: '#3551C4', mid: '#679EFE', hi: '#9cc2ff' }
+/* ⭐O607（2026-12-20）：动画配色不再由 JS 读主题分支——四个颜色全部来自
+ * CSS 自定义属性（`capsule-loader.module.css` 在 `.root` 上按
+ * `body[data-ds-dark-theme]` 定义明暗两套；正式 token 插件加载后自然接管）。
+ * 画布每帧从计算样式取色，会话内切换主题即时跟随，组件内无 isDark 分支。 */
+const COLOR_VARS = {
+  fg: '--hl-loader-fg',
+  klein: '--hl-loader-klein',
+  mid: '--hl-loader-mid',
+  hi: '--hl-loader-hi',
+} as const
 
-/** 当前生效明暗（O607）：唯一权威是宿主按 dream-skin.json hl.theme.scheme 写的
- *  `html[data-hl-scheme]`；主题 presenter 运行后以 `body[data-ds-dark-theme]` 为准。 */
-function isDarkBoot(): boolean {
+function readColors(root: HTMLElement | null): { fg: string; klein: string; mid: string; hi: string } {
+  const fallback = { fg: '#0b0b0e', klein: '#002FA7', mid: '#3551C4', hi: '#679EFE' }
+  if (root === null) return fallback
   try {
-    if (document.body.hasAttribute('data-ds-dark-theme')) return true
-    const attr = document.documentElement.getAttribute('data-hl-scheme')
-    if (attr === 'dark') return true
-    if (attr === 'light') return false
-    return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches
+    const cs = getComputedStyle(root)
+    const read = (name: string, fb: string): string => {
+      const v = cs.getPropertyValue(name).trim()
+      return v === '' ? fb : v
+    }
+    return {
+      fg: read(COLOR_VARS.fg, fallback.fg),
+      klein: read(COLOR_VARS.klein, fallback.klein),
+      mid: read(COLOR_VARS.mid, fallback.mid),
+      hi: read(COLOR_VARS.hi, fallback.hi),
+    }
+  } catch {
+    return fallback
+  }
+}
+
+/** 诊断属性用：只读 body[data-ds-dark-theme]（主题 presenter 写入），不参与取色。 */
+function isDarkAttr(): boolean {
+  try {
+    return document.body.hasAttribute('data-ds-dark-theme')
   } catch {
     return false
   }
@@ -144,7 +167,7 @@ export function CapsuleLoader({ progress = 0, burst = false, onBurstComplete }: 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const logoRef = useRef<SVGSVGElement | null>(null)
   const wordRef = useRef<HTMLDivElement | null>(null)
-  const darkRef = useRef(isDarkBoot())
+  const colorsRef = useRef(readColors(null))
   const progressRef = useRef(progress)
   const burstRef = useRef(false)
   const completeRef = useRef(false)
@@ -155,20 +178,18 @@ export function CapsuleLoader({ progress = 0, burst = false, onBurstComplete }: 
   burstRef.current = burst
   callbackRef.current = onBurstComplete
 
-  // 主题方案跟随宿主（O607）：明暗属性变化时同步根属性（供诊断/测试）。
+  // 诊断属性：body[data-ds-dark-theme] 变化时同步 data-hl-loader-scheme（供测试/门禁）。
   useEffect(() => {
     const root = rootRef.current
     const sync = (): void => {
-      const dark = isDarkBoot()
-      darkRef.current = dark
-      if (root) root.dataset.hlLoaderScheme = dark ? 'dark' : 'light'
+      colorsRef.current = readColors(root)
+      if (root) root.dataset.hlLoaderScheme = isDarkAttr() ? 'dark' : 'light'
     }
     sync()
     let mo: MutationObserver | undefined
     try {
       mo = new MutationObserver(sync)
       mo.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
-      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-hl-scheme'] })
     } catch { /* ignore */ }
     return () => { mo?.disconnect() }
   }, [])
@@ -189,7 +210,7 @@ export function CapsuleLoader({ progress = 0, burst = false, onBurstComplete }: 
 
     const draw = (now: number) => {
       rafRef.current = requestAnimationFrame(draw)
-      const COLORS = darkRef.current ? COLORS_DARK : COLORS_LIGHT
+      const COLORS = colorsRef.current
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
       const cw = canvas.clientWidth
       const ch = canvas.clientHeight
@@ -317,7 +338,7 @@ export function CapsuleLoader({ progress = 0, burst = false, onBurstComplete }: 
   }, [burst])
 
   return (
-    <div ref={rootRef} className={css.root} data-hl-loader="a" data-hl-loader-scheme={darkRef.current ? 'dark' : 'light'}>
+    <div ref={rootRef} className={css.root} data-hl-loader="a">
       <svg
         ref={logoRef}
         className={css.logo}
