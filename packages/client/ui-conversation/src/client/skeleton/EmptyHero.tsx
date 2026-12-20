@@ -165,6 +165,49 @@ export interface HeroShellProps {
  */
 export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
   const { text: typed, done: typedDone } = useTypewriter(HERO_TYPING_PHRASES)
+  /* ⭐O604（1220 用户令）：首页品牌区（logo + 标题文案 + Beta 徽章）云端热更新。
+   * 主题引擎（@heightlab/dsh-client-theme）拉 /hl/theme-config 后写入
+   * window.__HL_BRAND_CONFIG__ 并派发 hl:brand-update；本组件订阅后即时替换，
+   * 无需发版即可在节日（如平安夜）上线节日 logo（GIF）与「用户名 + 节日祝福」。
+   * headline 支持 `{username}` 占位（取 /hl/me 的 username/name）。 */
+  interface HotBrand { logo?: { src: string; alt?: string; height?: number; invertInDark?: boolean }; headline?: string; badge?: string }
+  const readHotBrand = (): HotBrand | null => {
+    try {
+      const raw = (window as unknown as { __HL_BRAND_CONFIG__?: unknown }).__HL_BRAND_CONFIG__
+      return raw && typeof raw === 'object' ? raw as HotBrand : null
+    } catch { return null }
+  }
+  const [hotBrand, setHotBrand] = useState<HotBrand | null>(() => readHotBrand())
+  const [hotLogoBroken, setHotLogoBroken] = useState(false)
+  const [hotUserName, setHotUserName] = useState('')
+  useEffect(() => {
+    const sync = (event?: Event): void => {
+      const detail = event && 'detail' in event ? (event as CustomEvent).detail as HotBrand | null : undefined
+      const next = detail !== undefined ? detail : readHotBrand()
+      setHotBrand(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next)
+    }
+    sync()
+    const listener = (event: Event): void => sync(event)
+    window.addEventListener('hl:brand-update', listener)
+    return () => { window.removeEventListener('hl:brand-update', listener) }
+  }, [])
+  const hotLogoSrc = hotBrand?.logo?.src ?? ''
+  useEffect(() => { setHotLogoBroken(false) }, [hotLogoSrc])
+  useEffect(() => {
+    if (!hotBrand?.headline || !hotBrand.headline.includes('{username}')) return
+    let cancelled = false
+    fetch('/hl/me')
+      .then(r => r.json())
+      .then((data: { username?: string; name?: string }) => {
+        if (cancelled) return
+        setHotUserName(String(data?.username || data?.name || '').trim())
+      })
+      .catch(() => { /* 文案占位回退为「你」 */ })
+    return () => { cancelled = true }
+  }, [hotBrand?.headline])
+  const hotHeadline = hotBrand?.headline
+    ? hotBrand.headline.replace(/\{username\}/g, hotUserName || '你')
+    : null
   // HeightLab V24b：视频复刻二级页面的空状态 = 引导选项区（无品牌 logo/品牌语）。
   const [replicationMode, setReplicationMode] = useState(
     () => localStorage.getItem('hl-console-mode') === 'replication',
@@ -324,7 +367,23 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
                 由 `--hl-hero-scale` 控制 width/height —— 宽屏 1.15 倍。
                 slot 的 size 仍传 34（普通窗口就是 34，宽屏由 CSS 覆盖）。
                 回滚：把 className 换回 `css.fish`。 */}
-            {renderSlot('conversation.hero.brand.mark', { size: 34, className: css.fishScaled }, {
+            {hotBrand?.logo?.src && !hotLogoBroken ? (
+              <img
+                src={hotBrand.logo.src}
+                alt={hotBrand.logo.alt ?? ''}
+                className={css.fishScaled}
+                style={{
+                  width: 'auto',
+                  height: `${hotBrand.logo.height ?? 68}px`,
+                  maxWidth: 'none',
+                  filter: hotBrand.logo.invertInDark === true ? undefined : 'none',
+                }}
+                draggable={false}
+                /* O604：云端热更 logo 加载失败（404/断网/失效链接）→ 自动回退默认 logo，
+                 * 绝不让首页出现「破图问号」。 */
+                onError={() => setHotLogoBroken(true)}
+              />
+            ) : renderSlot('conversation.hero.brand.mark', { size: 34, className: css.fishScaled }, {
               fallback: <img src="/heightlab-logo.png" alt="" className={css.fishScaled} draggable={false} />,
             })}
           </span>
@@ -332,11 +391,11 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
             {/* Own element: keeps the headline text addressable apart from the badge.
                 HeightLab 2026-09-19：headline 打字机循环（官网式动效）。 */}
             <span>
-              {typed}
+              {hotHeadline !== null ? hotHeadline : typed}
               {/* 2026-11-27：固定后光标隐藏（用户拍板「跑完固定住」）。 */}
-              {!typedDone && <span className={css.typingCaret}>▍</span>}
+              {hotHeadline === null && !typedDone && <span className={css.typingCaret}>▍</span>}
             </span>
-            <span className={css.previewBadge}>{t('hero.preview')}</span>
+            <span className={css.previewBadge}>{hotBrand?.badge ?? t('hero.preview')}</span>
           </span>
         </div>
         <div className={css.body}>
