@@ -170,7 +170,19 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
    * window.__HL_BRAND_CONFIG__ 并派发 hl:brand-update；本组件订阅后即时替换，
    * 无需发版即可在节日（如平安夜）上线节日 logo（GIF）与「用户名 + 节日祝福」。
    * headline 支持 `{username}` 占位（取 /hl/me 的 username/name）。 */
-  interface HotBrand { logo?: { src: string; alt?: string; height?: number; invertInDark?: boolean }; headline?: string; badge?: string }
+  interface HotBrandDeco {
+    kind: 'image' | 'video'
+    src: string
+    position?: 'left' | 'right' | 'above' | 'below'
+    height?: number
+    opacity?: number
+  }
+  interface HotBrand {
+    logo?: { src: string; alt?: string; height?: number; invertInDark?: boolean }
+    headline?: string
+    badge?: string
+    decorations?: HotBrandDeco[]
+  }
   const readHotBrand = (): HotBrand | null => {
     try {
       const raw = (window as unknown as { __HL_BRAND_CONFIG__?: unknown }).__HL_BRAND_CONFIG__
@@ -179,6 +191,7 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
   }
   const [hotBrand, setHotBrand] = useState<HotBrand | null>(() => readHotBrand())
   const [hotLogoBroken, setHotLogoBroken] = useState(false)
+  const [hotBrokenDecos, setHotBrokenDecos] = useState<Record<string, boolean>>({})
   const [hotUserName, setHotUserName] = useState('')
   useEffect(() => {
     const sync = (event?: Event): void => {
@@ -208,6 +221,55 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
   const hotHeadline = hotBrand?.headline
     ? hotBrand.headline.replace(/\{username\}/g, hotUserName || '你')
     : null
+  /* O604：品牌区装饰素材（图片/GIF/视频，如圣诞树）——失败自动隐藏不显示破图。 */
+  const hotDecos = (hotBrand?.decorations ?? []).filter(
+    d => d && typeof d.src === 'string' && d.src !== '' && !hotBrokenDecos[d.src],
+  )
+  const renderHotDeco = (deco: HotBrandDeco): ReactNode => {
+    const common = {
+      style: {
+        height: `${deco.height ?? 56}px`,
+        width: 'auto',
+        maxWidth: 'none',
+        opacity: deco.opacity ?? 1,
+        userSelect: 'none' as const,
+        pointerEvents: 'none' as const,
+        display: 'block',
+      },
+      className: css.hotDeco,
+    }
+    const onBroken = (): void => {
+      setHotBrokenDecos(prev => (prev[deco.src] ? prev : { ...prev, [deco.src]: true }))
+    }
+    if (deco.kind === 'video') {
+      return (
+        <video
+          key={deco.src}
+          {...common}
+          src={deco.src}
+          autoPlay
+          loop
+          muted
+          playsInline
+          onError={onBroken}
+        />
+      )
+    }
+    return (
+      <img
+        key={deco.src}
+        {...common}
+        src={deco.src}
+        alt=""
+        draggable={false}
+        onError={onBroken}
+      />
+    )
+  }
+  const decosLeft = hotDecos.filter(d => (d.position ?? 'right') === 'left').map(renderHotDeco)
+  const decosRight = hotDecos.filter(d => (d.position ?? 'right') === 'right').map(renderHotDeco)
+  const decosAbove = hotDecos.filter(d => d.position === 'above').map(renderHotDeco)
+  const decosBelow = hotDecos.filter(d => d.position === 'below').map(renderHotDeco)
   // HeightLab V24b：视频复刻二级页面的空状态 = 引导选项区（无品牌 logo/品牌语）。
   const [replicationMode, setReplicationMode] = useState(
     () => localStorage.getItem('hl-console-mode') === 'replication',
@@ -356,7 +418,9 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
        让覆盖式标题栏下也能拖拽移动窗口；输入卡片位于其上层，不影响交互。 */
     <div className={css.root} data-tauri-drag-region="deep">
       <div className={css.stack}>
+        {decosAbove.length > 0 && <div className={css.hotDecoRow}>{decosAbove}</div>}
         <div className={css.headline}>
+          {decosLeft.length > 0 && <span className={css.hotDecoRow}>{decosLeft}</span>}
           {/* figma 34:10412: fish 34×25 leading the headline, gap 10. */}
           <span className={css.fishHitbox}>
             {/* HeightLab 2026-08-26：黑色胶囊 PNG（透明底）替代上游鱼形 logo，
@@ -397,7 +461,9 @@ export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
             </span>
             <span className={css.previewBadge}>{hotBrand?.badge ?? t('hero.preview')}</span>
           </span>
+          {decosRight.length > 0 && <span className={css.hotDecoRow}>{decosRight}</span>}
         </div>
+        {decosBelow.length > 0 && <div className={css.hotDecoRow}>{decosBelow}</div>}
         <div className={css.body}>
           {/* The composer remains mounted outside this component. */}
         </div>

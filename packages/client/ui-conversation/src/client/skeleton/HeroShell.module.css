@@ -313,3 +313,16 @@
   white-space: nowrap;
   min-width: 0;
 }
+
+/* O604（1220）：首页品牌区热更新装饰素材（图片/GIF/视频，如圣诞树）容器。 */
+.hotDecoRow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex: none;
+}
+
+.hotDeco {
+  object-fit: contain;
+}
