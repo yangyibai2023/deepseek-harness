@@ -325,7 +325,7 @@ export function CapsuleLoader({ progress = 0, burst = false, onBurstComplete }: 
   }, [burst])
 
   return (
-    <div ref={rootRef} className={css.root} data-hl-loader="a" data-hl-loader-scheme="light">
+    <div ref={rootRef} className={css.root} data-hl-loader="a" data-hl-loader-scheme={darkRef.current ? 'dark' : 'light'}>
       <svg
         ref={logoRef}
         className={css.logo}
