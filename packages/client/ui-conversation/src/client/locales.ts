@@ -98,7 +98,7 @@ export const zh = {
   'access.confirm.acknowledge': '我已了解风险，并愿意继续',
   'access.confirm.cancel': '取消',
   'access.confirm.enable': '启用完全权限',
-  'hero.headline': '从一张产品图，到一支带货视频',
+  'hero.headline': '寻求内容与商业结合的最优解',
   // 2026-10-21 用户拍板：徽章统一显示英文 "Beta"（中文侧也用 Beta，
   // 与英文侧一致；用户认为这样更高级，且避免中英混排）。
   'hero.preview': 'Beta',

@@ -39,9 +39,9 @@
   left: 50%;
   top: calc(50% + 128px);
   transform: translateX(-50%);
-  font-size: 16px;
+  font-size: 28px;
   font-weight: 600;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.8px;
   color: #0b0b0e;
   opacity: 0;
   white-space: nowrap;
@@ -51,8 +51,8 @@
 .brandWord small {
   font-weight: 500;
   opacity: 0.55;
-  margin-left: 8px;
-  letter-spacing: 0.4px;
+  margin-left: 10px;
+  letter-spacing: 0.6px;
 }
 
 .root[data-hl-loader-scheme='dark'] {

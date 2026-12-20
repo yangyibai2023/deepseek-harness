@@ -37,53 +37,22 @@
       #fx { width: 100vw; height: 100vh; pointer-events: none; }
       .brand-word {
         position: fixed; left: 50%; top: calc(50% + 128px); transform: translateX(-50%);
-        font-size: 16px; font-weight: 600; letter-spacing: 0.6px; color: var(--fg);
+        font-size: 28px; font-weight: 600; letter-spacing: 0.8px; color: var(--fg);
         background-image: linear-gradient(100deg, var(--fg) 0%, var(--fg) 42%, var(--sweep) 50%, var(--fg) 58%, var(--fg) 100%);
         background-size: 240% 100%; background-position: 0% 50%;
         -webkit-background-clip: text; background-clip: text;
         -webkit-text-fill-color: transparent; color: transparent;
         opacity: 0; pointer-events: none; white-space: nowrap; will-change: opacity, transform;
       }
-      .brand-word small { font-weight: 500; opacity: 0.55; margin-left: 8px; letter-spacing: 0.4px; }
-      /* HeightLab 2026-09-20（V30）文案保留：闪屏底部打字机（主界面 EmptyHero 同款文案）。
-         文案 SSOT=新官网 v2；动效参数同官网/EmptyHero
-         （type 95ms / hold 2600ms / delete 42ms / gap 600ms / 初始 500ms）。 */
-      .typewriter {
-        position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%);
-        max-width: min(760px, calc(100vw - 96px));
-        text-align: center;
-        font-size: 15px;
-        font-weight: 500;
-        color: var(--muted);
-        letter-spacing: 0.5px;
-        line-height: 1.4;
-        min-height: 1.4em; /* 行高锁定：两句长度不同也不跳行 */
-        animation: hl-splash-fade 0.6s ease both;
-      }
-      .caret {
-        display: inline-block;
-        color: var(--caret);
-        animation: hl-caret 1s steps(1) infinite;
-        margin-left: 2px;
-      }
-      @keyframes hl-caret {
-        0%, 49% { opacity: 1; }
-        50%, 100% { opacity: 0; }
-      }
-      @keyframes hl-splash-fade {
-        from { opacity: 0; transform: translate(-50%, 8px); }
-        to { opacity: 1; transform: translate(-50%, 0); }
-      }
+      .brand-word small { font-weight: 500; opacity: 0.55; margin-left: 10px; letter-spacing: 0.6px; }
+      /* 2026-12-20（用户令）：启动页旧打字机文案整组删除，只留 logo 动画 + 品牌字。 */
       @media (prefers-reduced-motion: reduce) {
-        .typewriter { animation: none; }
-        .caret { animation: none; }
+        .brand-word { animation: none; }
       }
     </style>
-  </head>
-  <body>
     <script>
-      /* 启动首帧主题（同步执行，早于绘制）：壳注入的 __HL_BOOT_SCHEME__ 优先，
-         其次 URL ?scheme=；都没有 = 新用户默认浅色。 */
+      /* 启动首帧主题（同步执行，早于首次绘制；放 <head> 内防暗色用户闪白）：
+         壳注入的 __HL_BOOT_SCHEME__ 优先，其次 URL ?scheme=；都没有 = 新用户默认浅色。 */
       (function () {
         try {
           var s = window.__HL_BOOT_SCHEME__;
@@ -95,6 +64,8 @@
         } catch (e) {}
       })();
     </script>
+  </head>
+  <body>
     <div class="stage">
       <svg class="logo-svg" id="logoSvg" viewBox="0 0 2000 2000" aria-label="HeightLab">
         <defs>
@@ -123,7 +94,6 @@
       </svg>
       <canvas id="fx"></canvas>
       <div class="brand-word" id="brandWord">HeightLab<small>高能实验室</small></div>
-      <div class="typewriter"><span id="text"></span><span class="caret">▍</span></div>
     </div>
     <script>
       // A 版启动动画：蓝图描边 → 扫描充能（自下而上）→ 定格脉冲环 → 粒子散开 → 品牌字
@@ -332,28 +302,6 @@
         requestAnimationFrame(frame)
       }
 
-      // 打字机（文案保留，gate 依赖：从一张产品图 / 带货）
-      ;(function () {
-        var phrases = ['从一张产品图，到一支带货视频', '文案、图片、视频，电商内容一站生成']
-        var TYPE_MS = 95, HOLD_MS = 2600, DELETE_MS = 42, GAP_MS = 600, START_MS = 500
-        var el = document.getElementById('text')
-        var phrase = 0, chars = 0, deleting = false
-        function step() {
-          var current = phrases[phrase] || ''
-          if (!deleting) {
-            chars += 1
-            el.textContent = current.slice(0, chars)
-            if (chars >= current.length) { deleting = true; window.setTimeout(step, HOLD_MS); return }
-            window.setTimeout(step, TYPE_MS)
-          } else {
-            chars -= 1
-            el.textContent = current.slice(0, chars)
-            if (chars <= 0) { deleting = false; phrase = (phrase + 1) % phrases.length; window.setTimeout(step, GAP_MS); return }
-            window.setTimeout(step, DELETE_MS)
-          }
-        }
-        window.setTimeout(step, START_MS)
-      })()
     </script>
   </body>
 </html>
