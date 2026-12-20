@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { KernelSignal, LoaderStatus } from './loader-status.ts'
 import { HeightLabAuthGate, HeightLabLoginPage } from './HeightLabAuth.tsx'
-import { HeightLabOnboarding, readOnboarding } from './HeightLabOnboarding.tsx'
+import { HeightLabOnboarding, markOnboardingDone, readOnboarding } from './HeightLabOnboarding.tsx'
 import { CapsuleLoader } from './capsule-loader.tsx'
 
 /** Tauri 桥（withGlobalTauri）的最小类型面，仅用于就绪信号。 */
@@ -63,9 +63,13 @@ export function AppRoot(props: AppRootProps) {
   // 登录门是否已给出结论（handleReady 已调用）。用独立 ref：phaseRef 会被
   // 每次渲染的 `phaseRef.current = phase` 覆盖，不能作为“门已完成”的依据。
   const gateDoneRef = useRef(false)
-  /* ⭐O291：首登三步引导。已完成的用户直接进主界面；未完成的登录后先看引导，
-   * 完成/跳过后才挂真实 UI（localStorage `hl-onboarding-v1`）。 */
-  const [onboardingNeeded, setOnboardingNeeded] = useState<boolean>(() => !readOnboarding().done)
+  /* ⭐O291：首登三步引导。⭐O607（2026-12-20 用户令）：完成态云化为权威——
+   * 已注册用户（换机/重装/清本地）永不再弹；新用户首次登录弹一次；云端
+   * 不可达一律按已完成处理（绝不误弹）。本地 `hl-onboarding-v1` 只作快速路径/
+   * 离线缓存（本地已 done 就不查云端）。 */
+  const [onboardingNeeded, setOnboardingNeeded] = useState<boolean>(false)
+  const [onboardingChecked, setOnboardingChecked] = useState<boolean>(() => readOnboarding().done)
+  const onboardingCheckedRef = useRef(readOnboarding().done)
   const mountedRef = useRef(false)
   const mountOnce = useCallback((): void => {
     if (mountedRef.current) return
@@ -124,19 +128,55 @@ export function AppRoot(props: AppRootProps) {
     } catch {
       // 非 Tauri（纯浏览器预览）忽略
     }
-    if (target === 'signed-in' && settled && !onboardingNeeded) {
+    if (target === 'signed-in' && settled && onboardingChecked && !onboardingNeeded) {
       mountOnce()
     }
-  }, [props, settled, target, onboardingNeeded, mountOnce])
+  }, [props, settled, target, onboardingChecked, onboardingNeeded, mountOnce])
 
   // 登录成功时插件树可能还没 settled：burst 完成只会把 phase 设成 done 并
   // 停在胶囊。settled 后来翻成 true 时必须再挂真实 UI，否则例子页/主界面
   // 会永远转圈（Windows 登录后 Host 重启尤其容易踩中）。
   useEffect(() => {
-    if (phase === 'done' && target === 'signed-in' && settled && !onboardingNeeded) {
+    if (phase === 'done' && target === 'signed-in' && settled && onboardingChecked && !onboardingNeeded) {
       mountOnce()
     }
-  }, [phase, target, settled, onboardingNeeded, mountOnce])
+  }, [phase, target, settled, onboardingChecked, onboardingNeeded, mountOnce])
+
+  /* ⭐O607：登录成功且插件树就绪后查询云端引导完成态（一次）。
+   * - done===true / 请求失败 / 超时 → 不弹（老用户/离线都不误弹）
+   * - done===false（云端确认是首次登录的新用户）→ 弹一次，完成/跳过后写回云端 */
+  useEffect(() => {
+    if (onboardingCheckedRef.current) return
+    if (target !== 'signed-in' || !settled) return
+    let cancelled = false
+    const finishCheck = (needed: boolean): void => {
+      if (cancelled) return
+      onboardingCheckedRef.current = true
+      setOnboardingNeeded(needed)
+      setOnboardingChecked(true)
+    }
+    void (async () => {
+      try {
+        const res = await Promise.race([
+          fetch('/hl/onboarding', { cache: 'no-store' }),
+          new Promise<never>((_resolve, reject) => {
+            window.setTimeout(() => reject(new Error('onboarding timeout')), 3000)
+          }),
+        ])
+        if (!res.ok) { finishCheck(false); return }
+        const data = await res.json().catch(() => null) as { done?: unknown } | null
+        const needed = data?.done === false
+        if (!needed) {
+          // 云端确认已完成/老用户：写本地快速路径，后续启动不再查云端。
+          try { markOnboardingDone({ skipped: true }) } catch { /* ignore */ }
+        }
+        finishCheck(needed)
+      } catch {
+        finishCheck(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [target, settled])
 
   // 兜底：页面只要挂载并渲染了首帧，就通知壳层关闭启动小框。
   // 即使认证门/胶囊动画因某种原因没走完，也保证主窗口能弹出来。
@@ -218,9 +258,22 @@ export function AppRoot(props: AppRootProps) {
 
   // 散开完成后 mountRealUI() 已卸载本根并挂载真实 UI；此处仅为防御。
   if (target === 'signed-in' && settled && phase === 'done') {
-    /* ⭐O291：未完成新手引导 → 先引导，完成后（或跳过）再挂真实 UI。 */
+    /* ⭐O291/O607：云端确认未完成新手引导 → 先引导，完成后（或跳过）写回云端再挂真实 UI。 */
     if (onboardingNeeded) {
-      return <HeightLabOnboarding onDone={() => { setOnboardingNeeded(false) }} />
+      return <HeightLabOnboarding onDone={(answers) => {
+        try {
+          void fetch('/hl/onboarding', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ skipped: answers.skipped === true }),
+          }).catch(() => { /* 本地已完成；下次启动本地快速路径直接跳过 */ })
+        } catch { /* 非致命 */ }
+        setOnboardingNeeded(false)
+      }} />
+    }
+    if (!onboardingChecked) {
+      /* 云端完成态查询中（通常 <300ms）：保持启动动画，不闪空白/不提前挂载。 */
+      return <CapsuleLoader progress={1} burst={false} />
     }
     return null
   }

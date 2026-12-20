@@ -17,8 +17,10 @@ export const FONT_SIZE_FIELD = 'fontSize'
 /** Theme preference persisted by the product Appearance row. */
 export type ThemePreference = typeof THEME_PREFERENCES[number]
 
-/** Default preference when the user-settings document has no override. */
-export const DEFAULT_PREFERENCE: ThemePreference = 'system'
+/** Default preference when the user-settings document has no override.
+ * HeightLab 2026-12-20（用户令）：所有新用户默认白色（light），不跟随系统；
+ * 用户自己选的 light/dark/system 由 Host 设置持久化。 */
+export const DEFAULT_PREFERENCE: ThemePreference = 'light'
 
 /** Smallest accepted content font size (px). */
 export const FONT_SIZE_MIN = 10

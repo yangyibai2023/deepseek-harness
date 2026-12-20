@@ -83,9 +83,10 @@ import { REPLICATION_GROUPS } from './HeightLabTemplateDock.tsx'
  * 动画又从头跑一遍。改为 sessionStorage 记忆「本进程已跑完」：
  *   · 重启 App = 新会话 = sessionStorage 清空 → 再跑一次（符合「打开 APP 时走一遍」）
  *   · 应用内导航/重挂载 → 直接渲染最终句 + done，无动画（符合「不重启就不要动」） */
+/* 2026-12-20（用户令）：品牌区两句——开场句 → 品牌句，打完即固定；
+ * 仅打开 App 时跑一遍（sessionStorage 记忆），之后始终停在品牌句。 */
 const HERO_TYPING_PHRASES = [
-  '从一张产品图，到一支带货视频',
-  '文案、图片、视频，电商内容一站生成',
+  '寻求内容与商业结合的最优解',
   'HeightLab 高能实验室',
 ]
 const TYPED_DONE_KEY = 'hl-hero-typed-done'

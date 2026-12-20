@@ -6,23 +6,55 @@
     <title>HeightLab</title>
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { height: 100%; }
+      /* ⭐O607（2026-12-20）：启动面跟随用户持久化主题——新用户默认白色（light），
+         用户在 APP 里选了暗色则启动首帧也是暗色（不闪白）；壳经
+         window.__HL_BOOT_SCHEME__ / URL ?scheme= 传入解析后的方案。 */
+      :root {
+        --bg: radial-gradient(1200px 800px at 50% 42%, #ffffff 0%, #f4f6fa 100%);
+        --fg: #0b0b0e;
+        --muted: #8a9097;
+        --caret: #b3b9c2;
+        --sweep: #9aa7bd;
+      }
+      html.dark {
+        --bg: radial-gradient(1200px 800px at 50% 42%, #101218 0%, #0b0d12 100%);
+        --fg: #f5f7fa;
+        --muted: #8a93a3;
+        --caret: #5b6475;
+        --sweep: #ffffff;
+      }
+      html, body { height: 100%; overflow: hidden; }
       body {
-        background: #f5f6f7;
+        background: var(--bg);
+        color: var(--fg);
         display: flex; align-items: center; justify-content: center;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
         -webkit-font-smoothing: antialiased;
       }
-      /* HeightLab 2026-09-20（V30）：启动页去白卡嵌底，内容=官网 v2 口径的
-         headline 打字机（主界面 EmptyHero 同款文案/参数放大版）。
-         文案 SSOT=新官网 v2（宪法铁律 19）；动效参数同官网/EmptyHero
+      .stage { position: fixed; inset: 0; display: grid; place-items: center; }
+      .stage svg, .stage canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+      .logo-svg { top: calc(50% - 34px); width: min(280px, 40vw); height: auto; overflow: visible; }
+      #fx { width: 100vw; height: 100vh; pointer-events: none; }
+      .brand-word {
+        position: fixed; left: 50%; top: calc(50% + 128px); transform: translateX(-50%);
+        font-size: 16px; font-weight: 600; letter-spacing: 0.6px; color: var(--fg);
+        background-image: linear-gradient(100deg, var(--fg) 0%, var(--fg) 42%, var(--sweep) 50%, var(--fg) 58%, var(--fg) 100%);
+        background-size: 240% 100%; background-position: 0% 50%;
+        -webkit-background-clip: text; background-clip: text;
+        -webkit-text-fill-color: transparent; color: transparent;
+        opacity: 0; pointer-events: none; white-space: nowrap; will-change: opacity, transform;
+      }
+      .brand-word small { font-weight: 500; opacity: 0.55; margin-left: 8px; letter-spacing: 0.4px; }
+      /* HeightLab 2026-09-20（V30）文案保留：闪屏底部打字机（主界面 EmptyHero 同款文案）。
+         文案 SSOT=新官网 v2；动效参数同官网/EmptyHero
          （type 95ms / hold 2600ms / delete 42ms / gap 600ms / 初始 500ms）。 */
       .typewriter {
+        position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%);
         max-width: min(760px, calc(100vw - 96px));
         text-align: center;
-        font-size: 34px;
-        font-weight: 600;
-        color: #111;
+        font-size: 15px;
+        font-weight: 500;
+        color: var(--muted);
         letter-spacing: 0.5px;
         line-height: 1.4;
         min-height: 1.4em; /* 行高锁定：两句长度不同也不跳行 */
@@ -30,7 +62,7 @@
       }
       .caret {
         display: inline-block;
-        color: #999;
+        color: var(--caret);
         animation: hl-caret 1s steps(1) infinite;
         margin-left: 2px;
       }
@@ -38,24 +70,271 @@
         0%, 49% { opacity: 1; }
         50%, 100% { opacity: 0; }
       }
+      @keyframes hl-splash-fade {
+        from { opacity: 0; transform: translate(-50%, 8px); }
+        to { opacity: 1; transform: translate(-50%, 0); }
+      }
       @media (prefers-reduced-motion: reduce) {
         .typewriter { animation: none; }
         .caret { animation: none; }
       }
-      @keyframes hl-splash-fade {
-        from { opacity: 0; transform: translateY(8px); }
-        to { opacity: 1; transform: none; }
-      }
     </style>
   </head>
   <body>
-    <div class="typewriter"><span id="text"></span><span class="caret">▍</span></div>
     <script>
+      /* 启动首帧主题（同步执行，早于绘制）：壳注入的 __HL_BOOT_SCHEME__ 优先，
+         其次 URL ?scheme=；都没有 = 新用户默认浅色。 */
       (function () {
-        var phrases = [
-          '从一张产品图，到一支带货视频',
-          '文案、图片、视频，电商内容一站生成'
-        ]
+        try {
+          var s = window.__HL_BOOT_SCHEME__;
+          if (s !== 'dark' && s !== 'light') {
+            try { s = new URLSearchParams(location.search).get('scheme'); } catch (e) {}
+          }
+          if (s === 'dark') document.documentElement.classList.add('dark');
+          window.__HL_SCHEME__ = s === 'dark' ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
+    <div class="stage">
+      <svg class="logo-svg" id="logoSvg" viewBox="0 0 2000 2000" aria-label="HeightLab">
+        <defs>
+          <linearGradient id="blueprintGrad" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" stop-color="#002FA7"/>
+            <stop offset="0.55" stop-color="#3551C4"/>
+            <stop offset="1" stop-color="#679EFE"/>
+          </linearGradient>
+          <linearGradient id="sweepGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="620" y2="2000">
+            <stop offset="0.40" stop-color="#ffffff" stop-opacity="0"/>
+            <stop offset="0.47" stop-color="#ffffff" stop-opacity="0.22"/>
+            <stop offset="0.50" stop-color="#ffffff" stop-opacity="0.78"/>
+            <stop offset="0.53" stop-color="#ffffff" stop-opacity="0.22"/>
+            <stop offset="0.60" stop-color="#ffffff" stop-opacity="0"/>
+            <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+          </linearGradient>
+          <clipPath id="belowScan"><rect id="scanRect" x="0" y="0" width="2000" height="0"/></clipPath>
+          <clipPath id="aboveScan"><rect id="outlineRect" x="0" y="0" width="2000" height="2000"/></clipPath>
+        </defs>
+        <g transform="translate(0,2000) scale(1,-1)">
+          <path id="pOutline" d="M1308 1573 c-21 -6 -53 -18 -71 -26 -27 -13 -70 -33 -261 -121 -25 -12 -34 -11 -70 4 -203 90 -416 95 -459 10 -126 -246 599 -834 1025 -832 162 1 206 88 127 247 -16 33 -25 61 -20 63 5 2 26 16 45 31 262 208 132 625 -199 634 -43 1 -95 -3 -117 -10z m11 -90 c0 -5 -3 -9 -9 -11 -5 -2 -10 4 -10 13 0 16 16 14 19 -2z m-39 -16 c0 -12 -146 -87 -170 -87 -33 0 1 31 68 63 84 39 102 44 102 24z m-550 -26 c25 -7 71 -21 104 -33 l58 -21 -88 -42 c-49 -22 -122 -56 -161 -75 -81 -37 -80 -36 -55 -67 l17 -22 40 20 c35 18 174 79 179 79 1 0 0 -18 -2 -40 -8 -76 89 -319 150 -379 35 -34 162 -100 208 -107 35 -6 45 -2 289 113 l54 26 18 -24 c24 -32 49 -105 49 -144 0 -123 -262 -91 -551 66 -314 170 -604 492 -558 617 18 48 131 63 249 33z M424 1156 c-194 -131 -219 -382 -55 -545 80 -80 134 -103 245 -103 99 0 94 -2 421 151 l59 28 -31 17 c-43 22 -37 23 -155 -33 -212 -100 -242 -110 -308 -104 -227 20 -346 261 -224 454 25 40 108 109 130 109 18 0 18 10 -2 38 -20 28 -20 28 -80 -12z" clip-path="url(#aboveScan)" fill="none" stroke="url(#blueprintGrad)" stroke-width="26" stroke-linejoin="round" opacity="0"/>
+          <g clip-path="url(#belowScan)">
+            <path id="pFill" d="M1308 1573 c-21 -6 -53 -18 -71 -26 -27 -13 -70 -33 -261 -121 -25 -12 -34 -11 -70 4 -203 90 -416 95 -459 10 -126 -246 599 -834 1025 -832 162 1 206 88 127 247 -16 33 -25 61 -20 63 5 2 26 16 45 31 262 208 132 625 -199 634 -43 1 -95 -3 -117 -10z m11 -90 c0 -5 -3 -9 -9 -11 -5 -2 -10 4 -10 13 0 16 16 14 19 -2z m-39 -16 c0 -12 -146 -87 -170 -87 -33 0 1 31 68 63 84 39 102 44 102 24z m-550 -26 c25 -7 71 -21 104 -33 l58 -21 -88 -42 c-49 -22 -122 -56 -161 -75 -81 -37 -80 -36 -55 -67 l17 -22 40 20 c35 18 174 79 179 79 1 0 0 -18 -2 -40 -8 -76 89 -319 150 -379 35 -34 162 -100 208 -107 35 -6 45 -2 289 113 l54 26 18 -24 c24 -32 49 -105 49 -144 0 -123 -262 -91 -551 66 -314 170 -604 492 -558 617 18 48 131 63 249 33z M424 1156 c-194 -131 -219 -382 -55 -545 80 -80 134 -103 245 -103 99 0 94 -2 421 151 l59 28 -31 17 c-43 22 -37 23 -155 -33 -212 -100 -242 -110 -308 -104 -227 20 -346 261 -224 454 25 40 108 109 130 109 18 0 18 10 -2 38 -20 28 -20 28 -80 -12z" fill="var(--fg)"/>
+          </g>
+        </g>
+      </svg>
+      <canvas id="fx"></canvas>
+      <div class="brand-word" id="brandWord">HeightLab<small>高能实验室</small></div>
+      <div class="typewriter"><span id="text"></span><span class="caret">▍</span></div>
+    </div>
+    <script>
+      // A 版启动动画：蓝图描边 → 扫描充能（自下而上）→ 定格脉冲环 → 粒子散开 → 品牌字
+      // 启动面固定白色（默认浅色统一）；无蓝边；克莱因蓝仅用于线稿与脉冲环。
+      var PATH = "M1308 1573 c-21 -6 -53 -18 -71 -26 -27 -13 -70 -33 -261 -121 -25 -12 -34 -11 -70 4 -203 90 -416 95 -459 10 -126 -246 599 -834 1025 -832 162 1 206 88 127 247 -16 33 -25 61 -20 63 5 2 26 16 45 31 262 208 132 625 -199 634 -43 1 -95 -3 -117 -10z m11 -90 c0 -5 -3 -9 -9 -11 -5 -2 -10 4 -10 13 0 16 16 14 19 -2z m-39 -16 c0 -12 -146 -87 -170 -87 -33 0 1 31 68 63 84 39 102 44 102 24z m-550 -26 c25 -7 71 -21 104 -33 l58 -21 -88 -42 c-49 -22 -122 -56 -161 -75 -81 -37 -80 -36 -55 -67 l17 -22 40 20 c35 18 174 79 179 79 1 0 0 -18 -2 -40 -8 -76 89 -319 150 -379 35 -34 162 -100 208 -107 35 -6 45 -2 289 113 l54 26 18 -24 c24 -32 49 -105 49 -144 0 -123 -262 -91 -551 66 -314 170 -604 492 -558 617 18 48 131 63 249 33z M424 1156 c-194 -131 -219 -382 -55 -545 80 -80 134 -103 245 -103 99 0 94 -2 421 151 l59 28 -31 17 c-43 22 -37 23 -155 -33 -212 -100 -242 -110 -308 -104 -227 20 -346 261 -224 454 25 40 108 109 130 109 18 0 18 10 -2 38 -20 28 -20 28 -80 -12z"
+      var DUR = 4100
+      var reduced = false
+      try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch (e) {}
+      var svg = document.getElementById('logoSvg')
+      var pOutline = document.getElementById('pOutline')
+      var pFill = document.getElementById('pFill')
+      var scanRect = document.getElementById('scanRect')
+      var outlineRect = document.getElementById('outlineRect')
+      var fx = document.getElementById('fx')
+      var ctx = fx.getContext('2d')
+      var brandWord = document.getElementById('brandWord')
+      var dpr = Math.min(window.devicePixelRatio || 1, 2)
+
+      var sweepGrad = document.getElementById('sweepGrad')
+      var pSweep = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      pSweep.setAttribute('d', PATH)
+      pSweep.setAttribute('fill', 'url(#sweepGrad)')
+      pSweep.setAttribute('opacity', '0')
+      pFill.parentNode.appendChild(pSweep)
+
+      function resize() { fx.width = Math.max(1, Math.floor(innerWidth * dpr)); fx.height = Math.max(1, Math.floor(innerHeight * dpr)) }
+      resize()
+      addEventListener('resize', resize)
+
+      // 从 logo 填充区采样粒子（离屏）
+      var SAMPLE = 2600
+      var off = document.createElement('canvas'); off.width = SAMPLE; off.height = SAMPLE
+      var octx = off.getContext('2d')
+      octx.translate(0, SAMPLE); octx.scale(SAMPLE / 2000, -SAMPLE / 2000)
+      octx.fillStyle = '#000'; octx.fill(new Path2D(PATH))
+      var particles = []
+      {
+        var img = octx.getImageData(0, 0, SAMPLE, SAMPLE).data
+        var step = 5
+        var pts = []
+        for (var y = 0; y < SAMPLE; y += step) for (var x = 0; x < SAMPLE; x += step) {
+          if (img[(y * SAMPLE + x) * 4 + 3] > 140) pts.push([x / SAMPLE - 0.5, y / SAMPLE - 0.5])
+        }
+        for (var i = pts.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = pts[i]; pts[i] = pts[j]; pts[j] = tmp }
+        var chosen = pts.slice(0, Math.min(620, pts.length))
+        particles = chosen.map(function (p) {
+          var nx = p[0], ny = p[1]
+          var ang = Math.atan2(ny, nx) + (Math.random() - 0.5) * 1.0
+          var dist = 0.05 + Math.random() * 0.17
+          return { nx: nx, ny: ny, vx: Math.cos(ang) * dist, vy: Math.sin(ang) * dist - 0.08, size: 1.2 + Math.random() * 3.0, delay: Math.random() * 0.25, kind: Math.random(), rot: Math.random() * Math.PI }
+        })
+      }
+
+      var IS_DARK = false
+      try { IS_DARK = document.documentElement.classList.contains('dark') } catch (e) {}
+      var COLORS = IS_DARK
+        ? { fg: '#f5f7fa', klein: '#3551C4', mid: '#679EFE', hi: '#9cc2ff', bg: '#0b0d12' }
+        : { fg: '#0b0b0e', klein: '#002FA7', mid: '#3551C4', hi: '#679EFE', bg: '#ffffff' }
+      try {
+        if (IS_DARK && sweepGrad) {
+          var stops = sweepGrad.querySelectorAll('stop')
+          for (var si = 0; si < stops.length; si++) {
+            stops[si].setAttribute('stop-color', '#ffffff')
+            var op = [0, 0.10, 0.42, 0.10, 0, 0][si]
+            if (op !== undefined) stops[si].setAttribute('stop-opacity', String(op))
+          }
+        }
+      } catch (e) {}
+      function clamp(v, a, b) { a = a === undefined ? 0 : a; b = b === undefined ? 1 : b; return Math.max(a, Math.min(b, v)) }
+      function easeOutCubic(x) { return 1 - Math.pow(1 - x, 3) }
+      function easeInOutCubic(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2 }
+      function hexA(hex, a) {
+        var h = hex.replace('#', '')
+        var full = h.length === 3 ? h.split('').map(function (c) { return c + c }).join('') : h
+        return 'rgba(' + parseInt(full.slice(0, 2), 16) + ',' + parseInt(full.slice(2, 4), 16) + ',' + parseInt(full.slice(4, 6), 16) + ',' + a + ')'
+      }
+
+      function render(t) {
+        // 时间线（秒）：
+        // 0.00–0.30 蓝点 + 涟漪 / 0.15–0.55 蓝图描边淡入
+        // 0.35–1.95 扫描线自下而上充能（无蓝边） / 0.6–2.55 柔光扫过
+        // 1.95–2.85 定格脉冲环（细环+高光弧+柔光晕）
+        // 2.6–3.65 粒子散开 + Logo 淡出 / 2.95–4.05 品牌字（页面居中下方）+ 柔光扫过
+        var scanP = easeInOutCubic(clamp((t - 0.35) / 1.6))
+        var scanH = 2000 * scanP
+        scanRect.setAttribute('y', '0')
+        scanRect.setAttribute('height', String(scanH))
+        outlineRect.setAttribute('y', String(scanH))
+        outlineRect.setAttribute('height', String(2000 - scanH))
+
+        var outlineIn = easeOutCubic(clamp((t - 0.15) / 0.4))
+        var outlineOut = t > 2.65 ? clamp(1 - (t - 2.65) / 0.4) : 1
+        pOutline.setAttribute('opacity', String(0.34 * outlineIn * outlineOut))
+
+        var fillFade = t > 2.65 ? clamp(1 - (t - 2.65) / 0.35) : 1
+        pFill.setAttribute('opacity', String(fillFade))
+
+        if (t > 0.6 && t < 2.55) {
+          var se = easeInOutCubic(clamp((t - 0.6) / 1.95))
+          var bx = -600 + se * 2400
+          sweepGrad.setAttribute('x1', String(bx))
+          sweepGrad.setAttribute('y1', '0')
+          sweepGrad.setAttribute('x2', String(bx + 620))
+          sweepGrad.setAttribute('y2', '2000')
+          pSweep.setAttribute('opacity', String(0.95 * fillFade))
+        } else {
+          pSweep.setAttribute('opacity', '0')
+        }
+
+        var scale = 1
+        if (t > 1.95 && t < 2.45) scale = 1 + 0.06 * Math.sin(clamp((t - 1.95) / 0.5) * Math.PI)
+        var fadeOut = t > 2.65 ? clamp(1 - (t - 2.65) / 0.4) : 1
+        svg.style.opacity = String(fadeOut)
+        svg.style.transform = 'translate(-50%, -50%) scale(' + scale + ')'
+
+        var wordIn = clamp((t - 2.95) / 0.4)
+        var wordOut = clamp((t - 3.75) / 0.3)
+        brandWord.style.opacity = String(wordIn * (1 - wordOut))
+        brandWord.style.transform = 'translateX(-50%) translateY(' + ((1 - easeOutCubic(wordIn)) * 12) + 'px)'
+        var wp = easeInOutCubic(clamp((t - 3.0) / 0.85))
+        brandWord.style.backgroundPosition = (-120 + wp * 240) + '% 50%'
+
+        ctx.clearRect(0, 0, fx.width, fx.height)
+        var cx = fx.width / 2, cy = fx.height / 2
+        var base = Math.min(fx.width, fx.height)
+        var logoSize = base * 0.44
+        var logoVisual = logoSize * 0.72
+        var logoCenterY = cy - 34 * dpr
+
+        var glowIn = clamp(t / 0.45) * (t < 2.65 ? 1 : clamp(1 - (t - 2.65) / 0.5))
+        if (glowIn > 0.001) {
+          var g = ctx.createRadialGradient(cx, logoCenterY, 0, cx, logoCenterY, base * 0.52)
+          g.addColorStop(0, hexA(COLORS.mid, 0.15 * glowIn))
+          g.addColorStop(0.5, hexA(COLORS.klein, 0.06 * glowIn))
+          g.addColorStop(1, hexA(COLORS.klein, 0))
+          ctx.fillStyle = g; ctx.fillRect(0, 0, fx.width, fx.height)
+        }
+        if (t < 0.65) {
+          var p = t / 0.65
+          ctx.beginPath(); ctx.arc(cx, logoCenterY, base * (0.012 + 0.09 * easeOutCubic(p)), 0, Math.PI * 2)
+          ctx.strokeStyle = hexA(COLORS.klein, 0.5 * (1 - p)); ctx.lineWidth = 2 * dpr; ctx.stroke()
+          var dot = base * 0.012 * (1 - easeOutCubic(clamp((t - 0.25) / 0.3)))
+          if (dot > 0) { ctx.beginPath(); ctx.arc(cx, logoCenterY, dot, 0, Math.PI * 2); ctx.fillStyle = COLORS.klein; ctx.fill() }
+        }
+        if (t > 1.95 && t < 2.85) {
+          var rp = (t - 1.95) / 0.9
+          var re = easeOutCubic(rp)
+          var r0 = base * (0.115 + 0.235 * re)
+          var halo = ctx.createRadialGradient(cx, logoCenterY, r0 * 0.72, cx, logoCenterY, r0 * 1.28)
+          halo.addColorStop(0, hexA(COLORS.hi, 0))
+          halo.addColorStop(0.45, hexA(COLORS.hi, 0.12 * (1 - rp)))
+          halo.addColorStop(0.55, hexA(COLORS.hi, 0.16 * (1 - rp)))
+          halo.addColorStop(1, hexA(COLORS.hi, 0))
+          ctx.fillStyle = halo; ctx.fillRect(0, 0, fx.width, fx.height)
+          ctx.save()
+          ctx.beginPath(); ctx.arc(cx, logoCenterY, r0, 0, Math.PI * 2)
+          ctx.strokeStyle = hexA(COLORS.hi, 0.38 * (1 - rp)); ctx.lineWidth = 1.2 * dpr; ctx.lineCap = 'round'; ctx.stroke()
+          ctx.beginPath(); ctx.arc(cx, logoCenterY, r0 * 0.86, 0, Math.PI * 2)
+          ctx.strokeStyle = hexA(COLORS.mid, 0.18 * (1 - rp)); ctx.lineWidth = 0.8 * dpr; ctx.stroke()
+          var a0 = -0.5 + rp * 2.2
+          ctx.beginPath(); ctx.arc(cx, logoCenterY, r0, a0, a0 + Math.PI / 3)
+          ctx.strokeStyle = hexA(COLORS.hi, 0.78 * (1 - rp)); ctx.lineWidth = 1.8 * dpr; ctx.stroke()
+          ctx.restore()
+        }
+        if (t > 2.6) {
+          for (var pi = 0; pi < particles.length; pi++) {
+            var pt = particles[pi]
+            var local = clamp((t - 2.6 - pt.delay) / 0.95)
+            if (local <= 0) continue
+            var e = easeOutCubic(local)
+            var sx = cx + pt.nx * logoVisual + pt.vx * base * e
+            var sy = logoCenterY + pt.ny * logoVisual + pt.vy * base * e + 0.03 * base * local * local
+            var alpha = (1 - local) * 0.92
+            ctx.save(); ctx.translate(sx, sy); ctx.rotate(pt.rot + local * 3); ctx.globalAlpha = alpha
+            ctx.fillStyle = pt.kind < 0.38 ? COLORS.fg : (pt.kind < 0.68 ? COLORS.klein : (pt.kind < 0.88 ? COLORS.mid : COLORS.hi))
+            var sz = pt.size * dpr * (1 - local * 0.3)
+            ctx.beginPath(); ctx.roundRect(-sz / 2, -sz / 2, sz, sz * (0.75 + 0.5 * Math.abs(Math.sin(local * 7))), sz * 0.3); ctx.fill()
+            ctx.restore()
+          }
+        }
+      }
+
+      // 静态兜底（reduced-motion）：满充能实心 logo + 品牌字
+      function renderStatic() {
+        scanRect.setAttribute('height', '2000')
+        outlineRect.setAttribute('y', '2000')
+        outlineRect.setAttribute('height', '0')
+        pOutline.setAttribute('opacity', '0')
+        pFill.setAttribute('opacity', '1')
+        pSweep.setAttribute('opacity', '0')
+        svg.style.opacity = '1'
+        svg.style.transform = 'translate(-50%, -50%) scale(1)'
+        brandWord.style.opacity = '1'
+        brandWord.style.transform = 'translateX(-50%)'
+        ctx.clearRect(0, 0, fx.width, fx.height)
+      }
+
+      var t0 = performance.now()
+      function frame(now) {
+        render(((now - t0) % DUR) / 1000)
+        requestAnimationFrame(frame)
+      }
+      if (reduced) {
+        renderStatic()
+      } else {
+        requestAnimationFrame(frame)
+      }
+
+      // 打字机（文案保留，gate 依赖：从一张产品图 / 带货）
+      ;(function () {
+        var phrases = ['从一张产品图，到一支带货视频', '文案、图片、视频，电商内容一站生成']
         var TYPE_MS = 95, HOLD_MS = 2600, DELETE_MS = 42, GAP_MS = 600, START_MS = 500
         var el = document.getElementById('text')
         var phrase = 0, chars = 0, deleting = false
@@ -64,21 +343,12 @@
           if (!deleting) {
             chars += 1
             el.textContent = current.slice(0, chars)
-            if (chars >= current.length) {
-              deleting = true
-              window.setTimeout(step, HOLD_MS)
-              return
-            }
+            if (chars >= current.length) { deleting = true; window.setTimeout(step, HOLD_MS); return }
             window.setTimeout(step, TYPE_MS)
           } else {
             chars -= 1
             el.textContent = current.slice(0, chars)
-            if (chars <= 0) {
-              deleting = false
-              phrase = (phrase + 1) % phrases.length
-              window.setTimeout(step, GAP_MS)
-              return
-            }
+            if (chars <= 0) { deleting = false; phrase = (phrase + 1) % phrases.length; window.setTimeout(step, GAP_MS); return }
             window.setTimeout(step, DELETE_MS)
           }
         }

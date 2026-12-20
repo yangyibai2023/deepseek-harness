@@ -303,13 +303,29 @@ async function signInRedirect(mode: InteractionMode): Promise<void> {
   window.location.href = loginUrl
 }
 
+/* ⭐O607（2026-12-20）：启动页统一——默认白色；用户持久化暗色主题时
+ * 登录门首帧就跟随暗色（壳注入 __HL_BOOT_SCHEME__ / body[data-ds-dark-theme]），
+ * 不再出现「暗色用户启动闪白」。主题 token 就绪后仍由 token 接管。 */
+function authBootDark(): boolean {
+  try {
+    if (document.body.hasAttribute('data-ds-dark-theme')) return true
+    return (window as unknown as { __HL_BOOT_SCHEME__?: string }).__HL_BOOT_SCHEME__ === 'dark'
+  } catch {
+    return false
+  }
+}
+
 const pageStyle: React.CSSProperties = {
   minHeight: '100vh',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  background: 'var(--dsw-alias-bg-base, #f5f6f7)',
-  color: 'var(--dsw-alias-label-primary, #111)',
+  background: authBootDark()
+    ? 'var(--dsw-alias-bg-base, #151517)'
+    : 'var(--dsw-alias-bg-base, #ffffff)',
+  color: authBootDark()
+    ? 'var(--dsw-alias-label-primary, #f2f3f5)'
+    : 'var(--dsw-alias-label-primary, #111)',
 }
 
 // HeightLab 2026-09-20（V30）：登录卡去白底/阴影/圆角——直接嵌在页面背景上；

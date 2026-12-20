@@ -65,8 +65,19 @@ const APPEARANCES: ReadonlyArray<{ id: 'light' | 'dark' | 'system'; title: strin
   { id: 'system', title: '跟随系统', desc: '随 macOS 外观自动切换' },
 ]
 
-/** 按外观选项应用到页面（与 ui-theme 的 body[data-ds-dark-theme] 同口径）。 */
+/** 按外观选项应用到页面（与 ui-theme 的 body[data-ds-dark-theme] 同口径）。
+ * ⭐O607：优先走主题引擎 API（持久化到宿主设置，重启保持）；不可用时退回
+ * 直接切换 DOM 属性（至少当前会话一致）。 */
 export function applyOnboardingAppearance(choice: 'light' | 'dark' | 'system'): void {
+  try {
+    const api = (window as unknown as {
+      __HL_THEME_API__?: { selectTemplate?: (id: string) => boolean }
+    }).__HL_THEME_API__
+    if (api && typeof api.selectTemplate === 'function') {
+      api.selectTemplate(`mode-${choice}`)
+      return
+    }
+  } catch { /* 退回 DOM */ }
   try {
     const systemDark = choice === 'system'
       && typeof matchMedia !== 'undefined'
@@ -82,7 +93,8 @@ export function applyOnboardingAppearance(choice: 'light' | 'dark' | 'system'): 
 const root: CSSProperties = {
   position: 'fixed', inset: 0, zIndex: 9999,
   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-  background: 'var(--dsw-alias-bg-base, #fff)',
+  /* O607：统一消费主题 token（浅色默认白 / 暗色自动跟随），不再硬编码黑白。 */
+  background: 'var(--dsw-alias-bg-base, var(--dsh-boot-bg, #fff))',
   color: 'var(--dsw-alias-label-primary, #111)',
   padding: '32px 24px',
   boxSizing: 'border-box',
@@ -97,20 +109,20 @@ const card: CSSProperties = {
 
 const topRow: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-  fontSize: 13, color: '#8a9097',
+  fontSize: 13, color: 'var(--dsw-alias-label-tertiary, #8a9097)',
 }
 
 const skipBtn: CSSProperties = {
   border: 'none', background: 'transparent', cursor: 'pointer',
-  fontSize: 13, color: '#8a9097', padding: '4px 2px',
+  fontSize: 13, color: 'var(--dsw-alias-label-tertiary, #8a9097)', padding: '4px 2px',
 }
 
 const dots: CSSProperties = { display: 'flex', gap: 6, alignItems: 'center' }
 
 const dot = (active: boolean, done: boolean): CSSProperties => ({
   width: active ? 12 : 8, height: active ? 12 : 8, borderRadius: 999,
-  background: active || done ? '#111' : 'rgba(127,127,127,0.28)',
-  boxShadow: active ? '0 0 0 3px rgba(17,17,17,0.14)' : undefined,
+  background: active || done ? 'var(--dsw-alias-label-primary, #111)' : 'var(--dsw-alias-border-l2, rgba(127,127,127,0.28))',
+  boxShadow: active ? '0 0 0 3px color-mix(in srgb, var(--dsw-alias-label-primary, #111) 14%, transparent)' : undefined,
   transition: 'all 0.2s ease',
 })
 
@@ -119,17 +131,18 @@ const title: CSSProperties = {
 }
 
 const sub: CSSProperties = {
-  fontSize: 13, lineHeight: '20px', color: '#8a9097', margin: '-12px 0 0',
+  fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-tertiary, #8a9097)', margin: '-12px 0 0',
 }
 
 const fieldLabel: CSSProperties = {
-  fontSize: 13, fontWeight: 600, color: '#595959', marginBottom: 8, display: 'block',
+  fontSize: 13, fontWeight: 600, color: 'var(--dsw-alias-label-secondary, #595959)', marginBottom: 8, display: 'block',
 }
 
 const input: CSSProperties = {
-  width: '100%', height: 40, border: 'none', borderRadius: 10,
-  background: 'rgba(127,127,127,0.06)', padding: '0 12px', fontSize: 14,
+  width: '100%', height: 40, borderRadius: 10,
+  background: 'var(--dsw-alias-bg-layer-2, rgba(127,127,127,0.06))', padding: '0 12px', fontSize: 14,
   color: 'var(--dsw-alias-label-primary, #111)', outline: 'none', boxSizing: 'border-box',
+  border: '1px solid var(--dsw-alias-border-l2, transparent)',
 }
 
 const pillWrap: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 }
@@ -137,8 +150,8 @@ const pillWrap: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 }
 const pill = (on: boolean): CSSProperties => ({
   border: 'none', borderRadius: 999, padding: '8px 14px', fontSize: 13,
   cursor: 'pointer', fontWeight: on ? 600 : 400,
-  background: on ? '#111' : 'rgba(127,127,127,0.08)',
-  color: on ? '#fff' : '#595959',
+  background: on ? 'var(--dsw-alias-label-primary, #111)' : 'var(--dsw-alias-bg-layer-2, rgba(127,127,127,0.08))',
+  color: on ? 'var(--dsw-alias-bg-base, #fff)' : 'var(--dsw-alias-label-secondary, #595959)',
   transition: 'background 0.15s ease, color 0.15s ease',
 })
 
@@ -147,14 +160,14 @@ const choices: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 
 const choice = (on: boolean): CSSProperties => ({
   display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start',
   padding: '12px 14px', border: 'none', borderRadius: 12, cursor: 'pointer',
-  background: on ? '#111' : 'rgba(127,127,127,0.06)', textAlign: 'left',
+  background: on ? 'var(--dsw-alias-label-primary, #111)' : 'var(--dsw-alias-bg-layer-2, rgba(127,127,127,0.06))', textAlign: 'left',
 })
 
 const choiceTitle = (on: boolean): CSSProperties => ({
-  fontSize: 14, fontWeight: 600, color: on ? '#fff' : '#111',
+  fontSize: 14, fontWeight: 600, color: on ? 'var(--dsw-alias-bg-base, #fff)' : 'var(--dsw-alias-label-primary, #111)',
 })
 const choiceDesc = (on: boolean): CSSProperties => ({
-  fontSize: 12, color: on ? 'rgba(255,255,255,0.62)' : '#8a9097',
+  fontSize: 12, color: on ? 'color-mix(in srgb, var(--dsw-alias-bg-base, #fff) 62%, transparent)' : 'var(--dsw-alias-label-tertiary, #8a9097)',
 })
 
 const actions: CSSProperties = {
@@ -164,8 +177,8 @@ const actions: CSSProperties = {
 const btn = (primary: boolean, disabled: boolean): CSSProperties => ({
   border: 'none', borderRadius: 999, padding: '11px 30px', fontSize: 14, fontWeight: 600,
   cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.4 : 1,
-  background: primary ? '#111' : 'rgba(127,127,127,0.10)',
-  color: primary ? '#fff' : '#1f1f1f',
+  background: primary ? 'var(--dsw-alias-label-primary, #111)' : 'var(--dsw-alias-bg-layer-2, rgba(127,127,127,0.10))',
+  color: primary ? 'var(--dsw-alias-bg-base, #fff)' : 'var(--dsw-alias-label-primary, #1f1f1f)',
 })
 
 export function HeightLabOnboarding(props: { onDone: (answers: OnboardingAnswers) => void }): ReactNode {
@@ -175,7 +188,8 @@ export function HeightLabOnboarding(props: { onDone: (answers: OnboardingAnswers
   const [industry, setIndustry] = useState<string[]>([])
   const [platform, setPlatform] = useState<string[]>([])
   const [teamSize, setTeamSize] = useState('')
-  const [appearance, setAppearance] = useState<'light' | 'dark' | 'system'>('system')
+  const [appearance, setAppearance] = useState<'light' | 'dark' | 'system'>('light')
+  const [appearanceTouched, setAppearanceTouched] = useState(false)
 
   const toggle = (setter: (fn: (prev: string[]) => string[]) => void, v: string): void => {
     setter(prev => (prev.includes(v) ? prev.filter(x => x !== v) : [...prev, v]))
@@ -185,12 +199,13 @@ export function HeightLabOnboarding(props: { onDone: (answers: OnboardingAnswers
       done: true, skipped, name: name.trim(), source, industry, platform,
       teamSize, appearance, at: new Date().toISOString(),
     }
-    if (!skipped) applyOnboardingAppearance(appearance)
+    if (!skipped && appearanceTouched) applyOnboardingAppearance(appearance)
     markOnboardingDone(answers)
     props.onDone(answers)
   }
   const pickAppearance = (id: 'light' | 'dark' | 'system'): void => {
     setAppearance(id)
+    setAppearanceTouched(true)
     applyOnboardingAppearance(id)
   }
 
