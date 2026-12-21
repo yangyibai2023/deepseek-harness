@@ -25,7 +25,9 @@ import {
   buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable,
   deriveWizardContract, resolveVoiceChoice, DEFAULT_SOURCE_FACTS,
   normalizeCharacterMode,
-  type CharacterMode, type SourceFacts,
+  applySemanticPlanToChanges, normalizeSemanticPlanLite, semanticLayerLabel,
+  semanticPlanCopy, semanticPlanPrefills, matchSemanticCharacterAsset, needsSemanticBackfill,
+  type CharacterMode, type SourceFacts, type WizardChanges,
 } from './wizardFlow.ts'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 import { wrapTemplateTodos } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -35,6 +37,61 @@ import { wrapTemplateTodos } from '@deepseek-ai/dsh-client-ui-conversation/clien
 /** ⭐O504：换脸类模式（face_only/face_wardrobe）已隐藏——恢复旧快照时归一到 full_person。 */
 function mapVisibleCharacterMode(mode: CharacterMode): CharacterMode {
   return mode === 'face_only' || mode === 'face_wardrobe' ? 'full_person' : mode
+}
+
+/** ⭐O617/R1：语义映射结果（WizardChanges，可选字段）→ 向导完整 changes 状态（每个布尔都补齐）。 */
+function toWizardChanges(w: WizardChanges): {
+  product: boolean
+  character: boolean
+  scene: boolean
+  copy: boolean
+  characterMode: CharacterMode
+  accessory: boolean
+  props: boolean
+  light: boolean
+  audio: boolean
+  text: boolean
+  effect: boolean
+  action: boolean
+  camera: boolean
+  semantic: boolean
+} {
+  return {
+    product: w.product === true,
+    character: w.character === true,
+    scene: w.scene === true,
+    copy: w.copy === true,
+    characterMode: normalizeCharacterMode(w.characterMode),
+    accessory: w.accessory === true,
+    props: w.props === true,
+    light: w.light === true,
+    audio: w.audio === true,
+    text: w.text === true,
+    effect: w.effect === true,
+    action: w.action === true,
+    camera: w.camera === true,
+    semantic: w.semantic === true,
+  }
+}
+
+/** ⭐O617/R1：/hl/characters 响应 → 人物资产行（清单加载与智能改造按名匹配共用同一解析）。 */
+function characterRowsFromApi(j: { items?: Array<Record<string, unknown>> }): CharacterAssetRow[] {
+  const rows: CharacterAssetRow[] = []
+  for (const it of j.items ?? []) {
+    const frames = Array.isArray(it.frame_urls)
+      ? (it.frame_urls as unknown[]).filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u))
+      : []
+    const videoUrl = typeof it.video_url === 'string' && /^https?:\/\//.test(it.video_url) ? it.video_url : null
+    if (frames.length === 0 && videoUrl === null) continue
+    rows.push({
+      ref: String(it.character_reference ?? ''),
+      name: String(it.name ?? '') || '未命名人物',
+      frameUrls: frames.slice(0, 6),
+      audioUrl: typeof it.audio_url === 'string' && /^https?:\/\//.test(it.audio_url) ? it.audio_url : null,
+      videoUrl,
+    })
+  }
+  return rows
 }
 
 function stripCopyReplacementNotes(raw: string): string {
@@ -132,7 +189,22 @@ interface WizardSnapshot {
   repMode: 'storyboard' | 'pixel'
   sourceMode: 'upload' | 'link'
   linkUrl: string
-  changes: { product: boolean; character: boolean; scene: boolean; copy: boolean; characterMode?: CharacterMode }
+  changes: {
+    product: boolean
+    character: boolean
+    scene: boolean
+    copy: boolean
+    characterMode?: CharacterMode
+    semantic?: boolean
+    accessory?: boolean
+    props?: boolean
+    light?: boolean
+    audio?: boolean
+    text?: boolean
+    effect?: boolean
+    action?: boolean
+    camera?: boolean
+  }
   productName: string
   productImgs: PickedFile[]
   characterImgs: PickedFile[]
@@ -985,7 +1057,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (typeof snap.linkUrl === 'string') setLinkUrl(snap.linkUrl)
         if (snap.changes !== undefined) {
           const c = snap.changes as Partial<Record<'product' | 'character' | 'scene' | 'copy' | 'accessory' | 'props' | 'light' | 'audio' | 'text' | 'effect' | 'action' | 'camera' | 'semantic', boolean>>
-          setChanges({
+          const restored = {
             product: c.product === true,
             character: c.character === true,
             scene: c.scene === true,
@@ -1006,7 +1078,18 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
                 (snap.changes as { characterMode?: unknown } | undefined)?.characterMode ?? snap.characterMode,
               ),
             ),
-          })
+          }
+          /* ⭐O617/R1（1222）：旧快照兼容 —— R1 之前保存的「智能改造已出方案但未回填 changes」
+           * 草稿：恢复时幂等回填 changes/copyMode/copyDraft（applySemanticPlanToChanges 幂等）。 */
+          if (restored.semantic === true && snap.semanticPlan !== undefined && snap.semanticPlan !== null
+            && needsSemanticBackfill(restored, typeof snap.copyMode === 'string' ? snap.copyMode : 'keep', snap.semanticPlan)) {
+            setChanges(toWizardChanges(applySemanticPlanToChanges(snap.semanticPlan, restored)))
+            const legacyCopy = semanticPlanCopy(snap.semanticPlan, typeof snap.copyDraft === 'string' ? snap.copyDraft : '')
+            if (legacyCopy.copyMode === 'rewrite') setCopyMode('rewrite')
+            if (legacyCopy.copyDraft.trim() !== '') setCopyDraft(legacyCopy.copyDraft)
+          } else {
+            setChanges(restored)
+          }
         } else if (snap.characterMode !== undefined) {
           setChanges(c => ({
             ...c,
@@ -1080,7 +1163,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (snap.resolution === '480P' || snap.resolution === '768P' || snap.resolution === '1080P' || snap.resolution === '2K') setResolution(snap.resolution)
         if (typeof snap.voiceLanguage === 'string') setVoiceLanguage(snap.voiceLanguage)
         if (typeof snap.semanticDesc === 'string') setSemanticDesc(snap.semanticDesc)
-        if (snap.semanticPlan !== undefined && snap.semanticPlan !== null) setSemanticPlan(snap.semanticPlan)
+        if (snap.semanticPlan !== undefined && snap.semanticPlan !== null) {
+          /* ⭐O617/R1：旧快照里的方案可能是中文层/中文 copy.mode → 显示/映射前统一归一化。 */
+          setSemanticPlan(normalizeSemanticPlanLite(snap.semanticPlan) as unknown as SemanticPlan)
+        }
         if (typeof snap.copyDraft === 'string') {
           setCopyDraft(snap.copyDraft)
           /* O279：快照恢复的草案视为用户所有（可能是他改过的），轮询不得覆盖。 */
@@ -2282,14 +2368,23 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         /* ⭐O571（1219）：语义改造理解——轮询 semantic_plan 与素材问答回答。 */
         if (screen === 'semantic') {
           const sp = k('semantic_plan')
+          const sa = k('semantic_answers')
+          const serverAnswers = sa !== null && typeof sa === 'object' && !Array.isArray(sa)
+            ? sa as Record<string, string>
+            : null
           if (sp !== null && typeof sp === 'object' && !Array.isArray(sp)) {
-            setSemanticPlan(sp as SemanticPlan)
+            /* ⭐O617/R1：方案先归一化（中文层/中文 copy.mode → canonical），并保留用户在右侧
+             * 「我的理解」屏内联填写的答案（本地编辑优先于服务端旧值），避免轮询冲掉。 */
+            setSemanticPlan((prev) => {
+              const norm = normalizeSemanticPlanLite(sp) as unknown as SemanticPlan
+              const answers = { ...(serverAnswers ?? {}), ...(norm.answers ?? {}), ...(prev?.answers ?? {}) }
+              const merged: SemanticPlan = { ...norm, ...(Object.keys(answers).length > 0 ? { answers } : {}) }
+              return prev !== null && JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged
+            })
             setSemanticLoading(false)
             setSemanticError('')
-          }
-          const sa = k('semantic_answers')
-          if (sa !== null && typeof sa === 'object' && !Array.isArray(sa)) {
-            setSemanticPlan(prev => ({ ...(prev ?? {}), answers: sa as Record<string, string> }))
+          } else if (serverAnswers !== null) {
+            setSemanticPlan(prev => prev === null ? prev : { ...prev, answers: { ...serverAnswers, ...(prev.answers ?? {}) } })
           }
           if (semanticLoading) {
             const st = k('status')
@@ -2663,29 +2758,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   }, [])
 
   useEffect(() => {
-    if (screen !== 'character') return
+    /* ⭐O617/R1：进入「我的理解」屏也要加载人物资产清单（方案点名人物时可按名唯一匹配自动选中）。 */
+    if (screen !== 'character' && screen !== 'semantic') return
     let cancelled = false
     void (async () => {
       try {
         const res = await fetch('/hl/characters')
         if (!res.ok) return
         const j = (await res.json()) as { items?: Array<Record<string, unknown>> }
-        const rows: CharacterAssetRow[] = []
-        for (const it of j.items ?? []) {
-          const frames = Array.isArray(it.frame_urls)
-            ? (it.frame_urls as unknown[]).filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u))
-            : []
-          const videoUrl = typeof it.video_url === 'string' && /^https?:\/\//.test(it.video_url) ? it.video_url : null
-          if (frames.length === 0 && videoUrl === null) continue
-          rows.push({
-            ref: String(it.character_reference ?? ''),
-            name: String(it.name ?? '') || '未命名人物',
-            frameUrls: frames.slice(0, 6),
-            audioUrl: typeof it.audio_url === 'string' && /^https?:\/\//.test(it.audio_url) ? it.audio_url : null,
-            videoUrl,
-          })
-        }
-        if (!cancelled) setCharacterList(rows)
+        if (!cancelled) setCharacterList(characterRowsFromApi(j))
       } catch { /* 静默：清单拿不到不影响「自己传图」这条主路径 */ }
     })()
     return () => { cancelled = true }
@@ -3654,10 +3735,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具',
       `用户原始描述：${desc}`,
       '1. 先读取本次任务的拆解结果（scene_manifest.json / media_profile.json；原片路径见下方路径或本会话任务目录）。',
-      '2. 调用 heightlab_semantic_plan(description="用户描述")，工具会结合拆解结果给出结构化方案（summary / keep / replace / copy / needs_assets）。',
-      '3. 必须调用 workflow_stage(template=视频复刻, action=update, stage=方案确认, status=wait_user, semantic_plan=<工具返回的 JSON>) 把方案回传给右侧向导。',
-      '4. 如果方案里 needs_assets 非空（缺品牌/产品/人物/场景等素材），在用户确认方案后、开始生成前，用 ask_user_question 在左侧对话里一次问清（每轮 1-3 题，带「先跳过」选项）；用户的回答通过 workflow_stage(semantic_answers={...}) 回传。',
-      '5. ⛔ 现在不要生成任何画面、不要改文案定稿、不要开始合成——等用户确认方案再继续。',
+      '2. 调用 heightlab_semantic_plan(description="用户描述")，工具会结合拆解结果给出结构化方案（覆盖全部 13 个改造层：产品/人物/服装/场景/文案/字幕花字/动效转场/配乐音效/光线色调/动作表演/镜头节奏/配饰/道具；每层明确 replace 或默认 keep，copy 明确 keep/rewrite）。',
+      '3. 工具返回后**立刻**调用 workflow_stage(template=视频复刻, action=update, stage=方案确认, status=wait_user, semantic_plan=<工具返回的 JSON>) 把方案回传给右侧「我的理解」屏（⛔ 不要改写方案里的层名或 copy.mode，中文/未知层会被拒绝）。',
+      '4. ⛔ 不要用 validate_dsh_ui 在左侧画方案卡片、不要用 ask_user_question 提问、不要在聊天里复述方案——缺素材的问题由用户在右侧「我的理解」屏内联回答，答案会随向导快照保存。',
+      '5. 本轮在左侧只回一句：「方案已生成，请在右侧确认。」然后等待。⛔ 现在不要生成任何画面、不要改文案定稿、不要开始合成——等用户确认方案再继续。',
     ].join('\n')
     try {
       await fetch('/hl/wizard-task', {
@@ -3669,6 +3750,54 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     window.dispatchEvent(new CustomEvent('hl:send-template', {
       detail: { text: '请按「视频复刻 · 智能改造理解」继续（任务参数已由右侧创作控制台下发）。' },
     }))
+  }
+
+  /** ⭐O617/R1：右侧「我的理解」屏内联回答 needs_assets（写进 semanticPlan.answers 随快照持久化）。 */
+  const setSemanticAnswer = (id: string, value: string): void => {
+    setSemanticPlan(prev => prev === null ? prev : { ...prev, answers: { ...(prev.answers ?? {}), [id]: value } })
+  }
+
+  /**
+   * ⭐O617 + O615（R1）：确认「我的理解」→ **方案回写 changes / copyMode / copyDraft**（契约=方案），
+   * 再按新 changes 现算下一步（不能拿旧 order：旧 order 里还没有映射出来的各层屏）。
+   * 预填：#产品名/服装描述、copy draft；人物资产按名唯一命中自动选中并落盘偏好。
+   */
+  const confirmSemanticPlan = (): void => {
+    const plan = semanticPlan
+    if (plan === null) return
+    const norm = normalizeSemanticPlanLite(plan)
+    const mapped = applySemanticPlanToChanges(norm, changes)
+    const copy = semanticPlanCopy(norm, copyDraft)
+    const prefills = semanticPlanPrefills(norm)
+    setChanges(toWizardChanges(mapped))
+    setCopyMode(copy.copyMode)
+    if (copy.copyDraft.trim() !== '') setCopyDraft(copy.copyDraft)
+    if (prefills.productName !== undefined && productName.trim() === '') setProductName(prefills.productName)
+    if (prefills.wardrobeDesc !== undefined && wardrobeDesc.trim() === '') setWardrobeDesc(prefills.wardrobeDesc)
+    setSemanticPlan({ ...(norm as unknown as SemanticPlan), ...(plan.answers !== undefined ? { answers: plan.answers } : {}) })
+    /* 方案点名人物 → 按名唯一命中人物资产时自动选中（不唯一/找不到留给人物屏手动选）。 */
+    if (mapped.character === true && characterAsset === null && normalizeCharacterMode(mapped.characterMode) !== 'wardrobe_only') {
+      const applyMatch = (rows: CharacterAssetRow[]): void => {
+        const hit = matchSemanticCharacterAsset(norm, rows)
+        if (hit !== null) {
+          setCharacterAsset(hit)
+          void persistCharacterPreference(hit)
+        }
+      }
+      if (characterList.length > 0) applyMatch(characterList)
+      else {
+        void fetch('/hl/characters')
+          .then(r => (r.ok ? r.json() : { items: [] }))
+          .then((j: { items?: Array<Record<string, unknown>> }) => {
+            const rows = characterRowsFromApi(j)
+            setCharacterList(rows)
+            applyMatch(rows)
+          })
+          .catch(() => { /* 自动匹配失败不阻塞 */ })
+      }
+    }
+    const nextOrder = buildWizardOrder(mapped, sourceFacts)
+    goNext((nextNavigable(nextOrder, 'semantic') ?? 'specs') as Screen)
   }
 
   if (screen === 'select') {
@@ -3787,49 +3916,93 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * 用户确认后才继续走正常向导（文案 → 声音 → 规格 → 生成）。 */
   if (screen === 'semantic') {
     const plan = semanticPlan
+    const planLite = plan === null ? null : normalizeSemanticPlanLite(plan)
     return shell(
       <>
         <div className={css.wizTitle}>我的理解</div>
         <div className={css.wizSub}>
           {semanticLoading
             ? '正在结合拆解结果理解你的需求…'
-            : plan === null
+            : planLite === null
               ? '还没拿到理解结果——点下方「重新理解」再试一次，或返回修改描述。'
-              : '按拆解到的元素和你的描述，我准备这样改；确认无误后继续。'}
+              : '按拆解到的元素和你的描述，我准备这样改；确认后会自动帮你勾好对应的改造项并继续。'}
         </div>
         {semanticError !== '' ? <div className={css.wizSub} style={{ color: '#b45309' }}>{semanticError}</div> : null}
-        {plan !== null ? (
+        {planLite !== null ? (
           <>
-            {plan.summary !== undefined && plan.summary !== '' ? (
-              <div className={css.wizSummary}>{plan.summary}</div>
+            {planLite.summary !== '' ? (
+              <div className={css.wizSummary}>{planLite.summary}</div>
             ) : null}
-            {(plan.replace ?? []).length > 0 ? (
+            {planLite.replace.length > 0 ? (
               <>
                 <div className={css.wizSectionTitle}>要改的部分</div>
                 <div className={css.wizShotList}>
-                  {(plan.replace ?? []).map((r, i) => (
+                  {planLite.replace.map((r, i) => (
                     <div key={i} className={css.wizShotCard}>
                       <div className={css.wizShotHead}>
-                        <span className={css.wizShotIdx}>{r.layer ?? '改造'}</span>
+                        <span className={css.wizShotIdx}>{semanticLayerLabel(r.layer)}</span>
                       </div>
-                      {(r.target ?? '') !== '' ? <div className={css.wizShotAction}>{r.target}</div> : null}
-                      {(r.how ?? '') !== '' ? <div className={css.wizSub}>{r.how}</div> : null}
+                      {r.target !== '' ? <div className={css.wizShotAction}>{r.target}</div> : null}
+                      {r.how !== '' ? <div className={css.wizSub}>{r.how}</div> : null}
                     </div>
                   ))}
                 </div>
               </>
             ) : null}
-            {(plan.keep ?? []).length > 0 ? (
+            {planLite.copy.mode === 'rewrite' ? (
+              <div className={css.wizSub}>
+                文案：重写{planLite.copy.draft !== undefined ? `（草案：${planLite.copy.draft}）` : '（进入文案屏时自动生成）'}
+                {planLite.copy.note !== undefined ? ` · 补充说明：${planLite.copy.note}` : ''}
+              </div>
+            ) : null}
+            {planLite.keep.length > 0 ? (
               <>
                 <div className={css.wizSectionTitle}>保留不变</div>
-                <div className={css.wizSub}>{(plan.keep ?? []).join('、')}</div>
+                <div className={css.wizSub}>{planLite.keep.map(semanticLayerLabel).join('、')}</div>
               </>
             ) : null}
-            {(plan.needs_assets ?? []).length > 0 ? (
-              <div className={css.wizSub} style={{ color: '#8a6d3b' }}>
-                还缺素材：{(plan.needs_assets ?? []).map(n => n.question ?? n.id ?? '').filter(Boolean).join('；')}
-                （继续后会在左侧对话里问你，也可以先跳过）
+            {planLite.rejected.length > 0 ? (
+              <div className={css.wizSub} style={{ color: '#b45309' }}>
+                方案里有不支持的改造层（已忽略，不会生效）：{planLite.rejected.map(x => `${x.layer !== '' ? x.layer : '未知'}（${x.reason}）`).join('、')}
               </div>
+            ) : null}
+            {planLite.needs_assets.length > 0 ? (
+              <>
+                <div className={css.wizSectionTitle}>还需要你补充（可直接在这里选/填）</div>
+                {planLite.needs_assets.map((n) => {
+                  const id = n.id
+                  const cur = plan?.answers?.[id] ?? ''
+                  const opts = n.options.length > 0 ? n.options : ['提供素材', '先跳过']
+                  return (
+                    <div key={id} className={css.wizShotCard}>
+                      <div className={css.wizShotHead}>
+                        <span className={css.wizShotIdx}>{n.question !== '' ? n.question : id}</span>
+                      </div>
+                      <div className={css.wizChoices} style={{ marginTop: 6 }}>
+                        {opts.map(opt => (
+                          <button
+                            key={opt}
+                            type="button"
+                            className={`${css.wizChoice} ${cur === opt ? css.wizChoiceOn : ''}`}
+                            onClick={() => setSemanticAnswer(id, cur === opt ? '' : opt)}
+                          >
+                            <span className={css.wizChoiceTitle}>{cur === opt ? '✓ ' : ''}{opt}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        className={css.wizCopyArea}
+                        style={{ minHeight: 0, marginTop: 6 }}
+                        value={opts.includes(cur) ? '' : cur}
+                        placeholder="或直接填写具体说明（可选）"
+                        onChange={e => setSemanticAnswer(id, e.target.value)}
+                      />
+                    </div>
+                  )
+                })}
+                <div className={css.wizSub}>不填也可以继续（= 先跳过）；你的回答会随方案带给后续步骤。</div>
+              </>
             ) : null}
           </>
         ) : null}
@@ -3838,9 +4011,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           {ghostBtn('重新理解', () => { void requestSemanticPlan() })}
         </div>
         <div className={css.wizActions}>
-          {primaryBtn('确认并继续', semanticLoading || plan === null, () => {
-            goNext(nextNavigable(order, 'semantic') as Screen)
-          })}
+          {primaryBtn('确认并继续', semanticLoading || planLite === null, () => { confirmSemanticPlan() })}
         </div>
       </>,
     )

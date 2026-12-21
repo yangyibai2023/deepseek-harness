@@ -195,7 +195,8 @@ export function deriveWizardContract(input: {
   }
 
   return {
-    hasSpeech, copy, voice, copyPreview: hasSpeech, copyChoice: hasSpeech && !c.product, copyVoice: hasSpeech,
+    /* ⭐O617/R1：智能改造时文案由方案唯一决定 → 契约层 screens.copyChoice 也恒 false（与 mcp 同源） */
+    hasSpeech, copy, voice, copyPreview: hasSpeech, copyChoice: hasSpeech && !c.product && c.semantic !== true, copyVoice: hasSpeech,
     product: c.product ? 'replace' : 'keep',
     character: faceReplace ? 'replace' : 'keep',
     scene: c.scene && !sceneRefMissing ? 'replace' : 'keep',
@@ -298,6 +299,9 @@ export function needsCopyVoice(_c: WizardChanges, source?: SourceFacts): boolean
  * 不换产品且有口播 → 出现，且排在 copyPreview（确认文案）之前：先定怎么写，再看稿。
  */
 export function needsCopyChoice(c: WizardChanges, source?: SourceFacts): boolean {
+  /* ⭐O615（R1，1222）：智能改造时文案怎么处理已由方案里的 copy 决定（copyMode/copyDraft 自动回填），
+   * 再问一次「保持原片/整篇重写」就是与「我的理解」重复（用户截图实测）。 */
+  if (c.semantic === true) return false
   return sourceHasSpeech((source ?? DEFAULT_SOURCE_FACTS).audioKind) && c.product !== true
 }
 
@@ -376,4 +380,328 @@ export function reachableFromSelect(c: WizardChanges, source?: SourceFacts): Flo
     cur = next
   }
   return seen
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * ⭐⭐⭐O617 + O615（R1，1222）：智能改造方案 → 向导 changes 的唯一映射
+ *
+ * 事故：智能改造确认后只 goNext()，从未把方案写回 changes ⇒ 契约仍是「保持原片」
+ * （人物没换）＋方案与派发文本自相矛盾＋确认后仍弹 copyChoice。
+ * 现在：方案确认 → applySemanticPlanToChanges() 自动回写 changes / copyMode / copyDraft
+ * → deriveWizardContract 只读 changes ⇒ 派发契约行 / 编译器 / 参考图全链一致。
+ *
+ * 能力集合 = 手动模式全集（13 层）；中文层名/中文 copy.mode 在此归一；
+ * 未知层进 rejected（⛔ 不静默忽略）。
+ * ⛔ 与 services/mcp-tools/src/tools/semanticPlanTool.ts 同表（门禁逐项比对）。
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+export const SEMANTIC_LAYERS = [
+  'product', 'character', 'wardrobe', 'scene', 'copy', 'text', 'effect', 'audio', 'light', 'action', 'camera', 'accessory', 'props',
+] as const
+export type SemanticLayer = (typeof SEMANTIC_LAYERS)[number]
+
+export const SEMANTIC_LAYER_LABELS: Record<SemanticLayer, string> = {
+  product: '产品', character: '人物', wardrobe: '服装', scene: '场景', copy: '文案', text: '字幕/花字',
+  effect: '动效转场', audio: '配乐/音效', light: '光线色调', action: '动作表演', camera: '镜头节奏',
+  accessory: '配饰', props: '道具',
+}
+
+export const SEMANTIC_LAYER_ALIASES: Record<string, SemanticLayer> = {
+  // 人物
+  '人物': 'character', '角色': 'character', '主持人': 'character', '博主': 'character', '模特': 'character',
+  '主角': 'character', '出镜人': 'character', '换人': 'character', '人物替换': 'character', '换人物': 'character',
+  'character': 'character', 'person': 'character', 'people': 'character', 'subject': 'character',
+  // 服装
+  '服装': 'wardrobe', '衣服': 'wardrobe', '穿搭': 'wardrobe', '着装': 'wardrobe', '换装': 'wardrobe',
+  '服饰': 'wardrobe', '衣装': 'wardrobe', '换服装': 'wardrobe', '服装替换': 'wardrobe',
+  'wardrobe': 'wardrobe', 'outfit': 'wardrobe', 'clothing': 'wardrobe', 'clothes': 'wardrobe',
+  // 场景
+  '背景': 'scene', '场景': 'scene', '房间': 'scene', '环境': 'scene', '场地': 'scene', '布景': 'scene',
+  '空间': 'scene', '换场景': 'scene', '背景替换': 'scene',
+  'scene': 'scene', 'background': 'scene', 'location': 'scene', 'setting': 'scene',
+  // 产品
+  '产品': 'product', '商品': 'product', '货品': 'product', '产品外观': 'product', '换产品': 'product',
+  'product': 'product', 'item': 'product',
+  // 文案
+  '文案': 'copy', '口播': 'copy', '台词': 'copy', '脚本': 'copy', '话术': 'copy', '口播文案': 'copy',
+  '文案内容': 'copy', '改文案': 'copy', '重写文案': 'copy',
+  'copy': 'copy', 'script': 'copy', 'dialogue': 'copy', 'voiceover': 'copy',
+  // 字幕/文字
+  '字幕': 'text', '花字': 'text', '文字': 'text', '画面文字': 'text', '字幕文字': 'text', '标题': 'text',
+  '贴纸': 'text', '水印': 'text', 'logo': 'text', 'brand': 'text', 'watermark': 'text',
+  'text': 'text', 'subtitle': 'text', 'subtitles': 'text', 'caption': 'text', 'captions': 'text', 'title': 'text',
+  // 动效
+  '动效': 'effect', '转场': 'effect', '特效': 'effect', '动画': 'effect', '动效转场': 'effect',
+  'effect': 'effect', 'effects': 'effect', 'transition': 'effect', 'transitions': 'effect', 'animation': 'effect',
+  // 声音/配乐
+  '声音': 'audio', '配音': 'audio', '配乐': 'audio', '音乐': 'audio', '音效': 'audio', '音频': 'audio',
+  '背景音乐': 'audio', '音轨': 'audio', '配乐音效': 'audio', '人声': 'audio', '音色': 'audio',
+  'audio': 'audio', 'music': 'audio', 'bgm': 'audio', 'sound': 'audio', 'soundtrack': 'audio', 'voice': 'audio',
+  // 光线
+  '光线': 'light', '色调': 'light', '灯光': 'light', '光影': 'light', '氛围': 'light', '换光线': 'light',
+  '光线色调': 'light', '色彩': 'light', '滤镜': 'light',
+  'light': 'light', 'lighting': 'light', 'tone': 'light', 'colortone': 'light', 'filter': 'light',
+  // 动作
+  '动作': 'action', '表演': 'action', '表情': 'action', '姿态': 'action', '手势': 'action', '动作表演': 'action',
+  'action': 'action', 'motion': 'action', 'performance': 'action', 'pose': 'action',
+  // 镜头
+  '镜头': 'camera', '运镜': 'camera', '机位': 'camera', '景别': 'camera', '构图': 'camera', '剪辑': 'camera',
+  '节奏': 'camera', '镜头节奏': 'camera', '时长': 'camera', '剪辑节奏': 'camera',
+  'camera': 'camera', 'shot': 'camera', 'framing': 'camera', 'editing': 'camera', 'pacing': 'camera', 'duration': 'camera',
+  // 配饰
+  '配饰': 'accessory', '饰品': 'accessory', '首饰': 'accessory', '佩戴物': 'accessory',
+  'accessory': 'accessory', 'accessories': 'accessory',
+  // 道具
+  '道具': 'props', 'prop': 'props', 'props': 'props',
+}
+
+const normAliasKey = (raw: string): string => raw.trim().toLowerCase().replace(/[\s_\-/\u3000]+/g, '')
+const ALIAS_EXACT = new Map<string, SemanticLayer>()
+for (const [k, v] of Object.entries(SEMANTIC_LAYER_ALIASES)) {
+  const nk = normAliasKey(k)
+  if (nk !== '' && !ALIAS_EXACT.has(nk)) ALIAS_EXACT.set(nk, v)
+}
+const ALIAS_CJK = Object.entries(SEMANTIC_LAYER_ALIASES)
+  .filter(([k]) => /[\u4e00-\u9fff]/.test(k))
+  .map(([k, v]) => ({ k: normAliasKey(k), v }))
+  .sort((a, b) => b.k.length - a.k.length)
+
+/** 把任意层名归一为 canonical 层；无法识别返回 null（调用方显式记录 rejected）。 */
+export function canonicalSemanticLayer(raw: unknown, allowSubstring = true): SemanticLayer | null {
+  if (typeof raw !== 'string') return null
+  const nk = normAliasKey(raw)
+  if (nk === '') return null
+  const direct = ALIAS_EXACT.get(nk)
+  if (direct !== undefined) return direct
+  if (allowSubstring) {
+    for (const { k, v } of ALIAS_CJK) {
+      if (nk.includes(k)) return v
+    }
+  }
+  return null
+}
+
+export function classifySemanticCopyMode(raw: unknown): 'keep' | 'rewrite' | null {
+  if (raw === undefined || raw === null) return null
+  if (typeof raw !== 'string') return null
+  const t = raw.trim().toLowerCase()
+  if (t === '') return null
+  if (t === 'keep' || t === 'rewrite') return t
+  const cleaned = t.replace(/不(重写|改写|修改|替换|润色|改)/g, '')
+  if (cleaned.includes('rewrite') || cleaned.includes('重写') || cleaned.includes('改写')
+    || cleaned.includes('润色') || cleaned.includes('替换') || cleaned.includes('修改') || cleaned.includes('改')) {
+    return 'rewrite'
+  }
+  if (cleaned.includes('keep') || cleaned.includes('保留') || cleaned.includes('不变') || cleaned.includes('原样') || cleaned.includes('维持')) {
+    return 'keep'
+  }
+  return null
+}
+
+export function semanticLayerLabel(layer: unknown): string {
+  const c = canonicalSemanticLayer(layer)
+  if (c !== null) return SEMANTIC_LAYER_LABELS[c]
+  return typeof layer === 'string' && layer.trim() !== '' ? layer : '改造'
+}
+
+export interface SemanticPlanLite {
+  summary: string
+  keep: string[]
+  replace: Array<{ layer: SemanticLayer; target: string; how: string; reason: string }>
+  copy: { mode: 'keep' | 'rewrite'; draft?: string; note?: string }
+  needs_assets: Array<{ id: string; question: string; options: string[] }>
+  decisions: Record<SemanticLayer, 'keep' | 'replace'>
+  rejected: Array<{ layer: string; reason: string }>
+  answers?: Record<string, string>
+}
+
+/** 客户端归一化（旧快照兼容 + 显示/映射前统一口径；与 mcp normalizeSemanticPlan 同语义）。 */
+export function normalizeSemanticPlanLite(raw: unknown): SemanticPlanLite {
+  const o = (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) ? raw as Record<string, unknown> : {}
+  const rejected: Array<{ layer: string; reason: string }> = []
+  const replace: SemanticPlanLite['replace'] = []
+  const seen = new Set<SemanticLayer>()
+  for (const item of (Array.isArray(o.replace) ? o.replace as unknown[] : [])) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      rejected.push({ layer: '', reason: 'replace 条目不是对象' })
+      continue
+    }
+    const r = item as Record<string, unknown>
+    const rawLayer = typeof r.layer === 'string' ? r.layer.trim() : ''
+    if (rawLayer === '') { rejected.push({ layer: '', reason: 'replace 条目缺少 layer' }); continue }
+    const canon = canonicalSemanticLayer(rawLayer)
+    if (canon === null) { rejected.push({ layer: rawLayer.slice(0, 40), reason: '不是支持的改造层' }); continue }
+    if (seen.has(canon)) { rejected.push({ layer: rawLayer.slice(0, 40), reason: '同一改造层重复出现（保留首条）' }); continue }
+    seen.add(canon)
+    replace.push({
+      layer: canon,
+      target: typeof r.target === 'string' ? r.target.slice(0, 200) : '',
+      how: typeof r.how === 'string' ? r.how.slice(0, 300) : '',
+      reason: typeof r.reason === 'string' ? r.reason.slice(0, 160) : '',
+    })
+    if (replace.length >= SEMANTIC_LAYERS.length) break
+  }
+  const copyRaw = (o.copy !== null && typeof o.copy === 'object' && !Array.isArray(o.copy)) ? o.copy as Record<string, unknown> : {}
+  const rawMode = copyRaw.mode
+  const copyLayerReplace = seen.has('copy')
+  const copyMode: 'keep' | 'rewrite' = copyLayerReplace ? 'rewrite' : (classifySemanticCopyMode(rawMode) ?? 'keep')
+  const rawModeText = typeof rawMode === 'string' ? rawMode.trim() : ''
+  const copyNote = rawModeText !== '' && rawModeText.toLowerCase() !== 'keep' && rawModeText.toLowerCase() !== 'rewrite'
+    ? rawModeText.slice(0, 160)
+    : ''
+  const replacedSet = new Set<string>([...seen, ...(copyMode === 'rewrite' ? ['copy'] : [])])
+  const keep: string[] = []
+  const keepSeen = new Set<string>()
+  for (const x of (Array.isArray(o.keep) ? o.keep as unknown[] : [])) {
+    if (typeof x !== 'string' || x.trim() === '') continue
+    /* keep 是自由文本（如「原片节奏」）：只认精确层名，不做中文包含匹配 */
+    const canon = canonicalSemanticLayer(x, false)
+    if (canon !== null && replacedSet.has(canon)) continue
+    const v = canon ?? x.trim()
+    if (keepSeen.has(v)) continue
+    keepSeen.add(v)
+    keep.push(v)
+    if (keep.length >= 13) break
+  }
+  const needs = (Array.isArray(o.needs_assets) ? o.needs_assets as unknown[] : [])
+    .filter((n): n is Record<string, unknown> => n !== null && typeof n === 'object' && !Array.isArray(n))
+    .slice(0, 3)
+    .map((n, i) => ({
+      id: typeof n.id === 'string' && n.id !== '' ? n.id.slice(0, 40) : `need_${String(i + 1)}`,
+      question: typeof n.question === 'string' ? n.question.slice(0, 200) : '',
+      options: Array.isArray(n.options)
+        ? (n.options as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 4)
+        : ['提供素材', '先跳过'],
+    }))
+  const decisions = {} as Record<SemanticLayer, 'keep' | 'replace'>
+  for (const l of SEMANTIC_LAYERS) decisions[l] = seen.has(l) ? 'replace' : 'keep'
+  if (copyMode === 'rewrite') decisions.copy = 'replace'
+  const answersRaw = (o.answers !== null && typeof o.answers === 'object' && !Array.isArray(o.answers))
+    ? o.answers as Record<string, unknown> : null
+  return {
+    summary: typeof o.summary === 'string' ? o.summary.slice(0, 300) : '',
+    keep,
+    replace,
+    copy: {
+      mode: copyMode,
+      ...(typeof copyRaw.draft === 'string' && copyRaw.draft.trim() !== '' ? { draft: copyRaw.draft.slice(0, 600) } : {}),
+      ...(copyNote !== '' ? { note: copyNote } : {}),
+    },
+    needs_assets: needs,
+    decisions,
+    rejected,
+    ...(answersRaw !== null
+      ? { answers: Object.fromEntries(Object.entries(answersRaw).map(([k, v]) => [k, String(v).slice(0, 500)])) }
+      : {}),
+  }
+}
+
+const SEMANTIC_CHANGE_KEYS = ['product', 'character', 'scene', 'copy', 'accessory', 'props', 'light', 'audio', 'text', 'effect', 'action', 'camera'] as const
+
+/** changes 上是否已有任何「语义映射出来的」改造层为 true（旧快照回填判据）。 */
+export function hasMappedSemanticLayers(c: WizardChanges): boolean {
+  return SEMANTIC_CHANGE_KEYS.some(k => c[k] === true)
+}
+
+/**
+ * ⭐O617（R1）：智能改造方案 → 向导 changes 的唯一映射（纯函数，门禁可 import）。
+ * · 未点名的层一律重置为 false（= 保持原片 keep）；
+ * · character/wardrobe 精确映射到 4 种换人模式；
+ * · copy 层/copy.mode=rewrite → changes.copy=true（copyMode/copyDraft 由 semanticPlanCopy 给出）；
+ * · semantic 保持 true；幂等（同方案重复应用结果不变）。
+ */
+export function applySemanticPlanToChanges(plan: unknown, prev: WizardChanges): WizardChanges {
+  const norm = normalizeSemanticPlanLite(plan)
+  const next: WizardChanges = {
+    ...prev,
+    product: false, character: false, scene: false, copy: false,
+    accessory: false, props: false, light: false, audio: false, text: false, effect: false, action: false, camera: false,
+    semantic: true,
+    characterMode: DEFAULT_CHARACTER_MODE,
+  }
+  const layers = new Set(norm.replace.map(r => r.layer))
+  if (layers.has('product')) next.product = true
+  if (layers.has('scene')) next.scene = true
+  if (layers.has('text')) next.text = true
+  if (layers.has('effect')) next.effect = true
+  if (layers.has('audio')) next.audio = true
+  if (layers.has('light')) next.light = true
+  if (layers.has('action')) next.action = true
+  if (layers.has('camera')) next.camera = true
+  if (layers.has('accessory')) next.accessory = true
+  if (layers.has('props')) next.props = true
+  if (layers.has('copy') || norm.copy.mode === 'rewrite') next.copy = true
+
+  const wantCharacter = layers.has('character')
+  const wantWardrobe = layers.has('wardrobe')
+  if (wantCharacter || wantWardrobe) {
+    next.character = true
+    if (!wantCharacter) {
+      next.characterMode = 'wardrobe_only'
+    } else {
+      const entry = norm.replace.find(r => r.layer === 'character')
+      const text = `${entry?.target ?? ''} ${entry?.how ?? ''} ${entry?.reason ?? ''}`
+      let mode: CharacterMode = 'full_person'
+      if (/只换(?:脸|五官)|仅换脸|face[_ -]?only/i.test(text)) mode = 'face_only'
+      else if (/只换(?:服装|衣服|衣|穿搭)|仅换服装|wardrobe[_ -]?only/i.test(text)) mode = 'wardrobe_only'
+      else if (/(?:换脸|换五官)[^。；;]{0,12}(?:换)?(?:服装|衣服|穿搭)|(?:服装|衣服|穿搭)[^。；;]{0,12}换脸|face[_ -]?wardrobe/i.test(text)) mode = 'face_wardrobe'
+      else if (wantWardrobe) mode = 'full_person'
+      next.characterMode = normalizeCharacterMode(mode)
+    }
+  }
+  return next
+}
+
+/** 方案里的文案决定 → 向导 copyMode/copyDraft（确认后自动回填，不再弹 copyChoice）。 */
+export function semanticPlanCopy(plan: unknown, prevDraft = ''): { copyMode: 'keep' | 'rewrite'; copyDraft: string } {
+  const norm = normalizeSemanticPlanLite(plan)
+  return {
+    copyMode: norm.copy.mode,
+    copyDraft: typeof norm.copy.draft === 'string' && norm.copy.draft.trim() !== '' ? norm.copy.draft : prevDraft,
+  }
+}
+
+/** 方案里的产品名/服装描述预填（仅用于预填空输入框，不覆盖用户已有输入）。 */
+export function semanticPlanPrefills(plan: unknown): { productName?: string; wardrobeDesc?: string } {
+  const norm = normalizeSemanticPlanLite(plan)
+  const out: { productName?: string; wardrobeDesc?: string } = {}
+  const prod = norm.replace.find(r => r.layer === 'product')
+  if (prod !== undefined && prod.target.trim() !== '') out.productName = prod.target.trim().slice(0, 80)
+  const wd = norm.replace.find(r => r.layer === 'wardrobe')
+  if (wd !== undefined) {
+    const desc = [wd.target.trim(), wd.how.trim()].filter(s => s !== '').join('；')
+    if (desc !== '') out.wardrobeDesc = desc.slice(0, 200)
+  }
+  return out
+}
+
+/** 按名匹配人物资产：唯一命中才返回（名字写进方案里且资产名在方案文本或反之）。 */
+export function matchSemanticCharacterAsset<T extends { name?: string; ref?: string }>(
+  plan: unknown,
+  assets: readonly T[],
+): T | null {
+  const norm = normalizeSemanticPlanLite(plan)
+  const entry = norm.replace.find(r => r.layer === 'character')
+  if (entry === undefined) return null
+  const target = entry.target.trim()
+  const hay = `${target} ${entry.how} ${entry.reason}`
+  if (hay.trim() === '') return null
+  const hits = assets.filter((a) => {
+    const n = typeof a.name === 'string' ? a.name.trim() : ''
+    if (n.length < 2) return false
+    return hay.includes(n) || (target.length >= 2 && n.includes(target))
+  })
+  if (hits.length !== 1) return null
+  return hits[0] ?? null
+}
+
+/** 旧快照兼容：semantic=true 且已有方案但 changes 尚未映射（R1 前保存的草稿）→ 需要回填。 */
+export function needsSemanticBackfill(changes: WizardChanges, copyMode: string, plan: unknown): boolean {
+  if (changes.semantic !== true || plan === null || plan === undefined) return false
+  const mapped = applySemanticPlanToChanges(plan, changes)
+  const layerDiff = SEMANTIC_CHANGE_KEYS.some(k => (mapped[k] === true) !== (changes[k] === true))
+  const modeDiff = normalizeCharacterMode(mapped.characterMode) !== normalizeCharacterMode(changes.characterMode)
+  const copy = semanticPlanCopy(plan, '')
+  const copyDiff = copy.copyMode === 'rewrite' && copyMode !== 'rewrite'
+  return layerDiff || modeDiff || copyDiff
 }
