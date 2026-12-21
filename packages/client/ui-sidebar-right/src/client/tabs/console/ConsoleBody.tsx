@@ -1667,7 +1667,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
         const v = (templateValues[f.id] ?? '').trim()
         return v === '' ? [] : [`- ${f.label}：${v}`]
       })),
-      `- 官方 skill 全文：~/.heightlab/heightlab-skills/${templateSchema.skill}/SKILL.md——必须先读取该文件并严格按其工作流与产出规范执行；本任务参数与其冲突时以 skill 为准。`,
+      `- 官方 skill：执行前先调用 skill 工具按名加载 \`${templateSchema.skill}\`（只按 skill 名路由，由运行时解析真实路径；返回的 resourceBase 目录即该 skill 目录，references/ 一并可读；读不到就如实说明，不要凭猜测执行）；本任务参数与其冲突时以 skill 为准。`,
     ].join('\n')
 
     /* ⭐⭐⭐O299b（2026-12-05 用户令「完全按照爆款复刻的规范来……坚决杜绝自己猜」）：

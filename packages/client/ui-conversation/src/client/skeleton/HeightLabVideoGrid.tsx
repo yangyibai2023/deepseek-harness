@@ -81,9 +81,10 @@ export function HeightLabVideoGrid() {
    */
   const useTemplateInChat = (item: typeof VIDEO_CATALOG[number]): void => {
     // 芯片只显示模板名；prompt 是发送时替换进去的完整指令（用户不可见）。
-    const prompt = `请使用创作模板「${item.name}」`
-      + `（skill：${item.skill}，可读取 ~/.heightlab/heightlab-skills/${item.skill}/SKILL.md 全文），`
-      + '严格按该模板的工作流与产出规范执行我的任务：\n'
+    // O628-E：只按 skill 名路由（正文由登录后 runSkillSync 下发到运行时 skills 目录，
+    // 旧硬编码 ~/.heightlab/heightlab-skills/... 路径既不是真落盘位置，也是 stub/空挂）。
+    const prompt = `请使用创作模板「${item.name}」（skill：${item.skill}，`
+      + '请先调用 skill 工具按名加载该 skill 全文，再严格按该模板的工作流与产出规范执行我的任务：\n'
     window.dispatchEvent(new CustomEvent('hl:insert-template-chip', {
       detail: { label: item.name, prompt, skill: item.skill },
     }))

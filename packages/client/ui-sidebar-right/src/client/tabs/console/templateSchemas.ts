@@ -1036,7 +1036,8 @@ export const TEMPLATE_FIELD_EXTENSIONS: Record<string, TemplateField[]> = {
  * 2026-11-08（O44 阻断修复）：返回前把 `skill` 覆盖为目录传入的真实值——
  * 目录与本地 skill 目录统一为 `heightlab-studio-*` 前缀，而 TEMPLATE_SCHEMAS
  * 的 key 是历史 `heightlab-studio-*`；若不覆盖，ConsoleBody 任务文本尾行的
- * `~/.heightlab/heightlab-skills/<skill>/SKILL.md` 会指向不存在的目录（空挂）。 */
+ * 官方 skill 名会指向错误目录。O628-E 起任务文本只按 skill 名路由（正文由
+ * 登录后 runSkillSync 下发到运行时 skills 目录），不再硬编码任何 home 路径。 */
 export function schemaForTemplate(templateId: string, skill: string): TemplateSchema {
   const base = schemaForSkill(skill)
   const resolved = skill !== '' && base.skill !== skill ? { ...base, skill } : base
