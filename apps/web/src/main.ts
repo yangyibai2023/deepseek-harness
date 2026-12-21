@@ -8,7 +8,7 @@ import { AppWebEntry, applyIndexInjections } from '@deepseek-ai/dsh-client-web'
  * window.error 抓不到；console.error 与 unhandledrejection 是唯一通用信号源。
  * 这里内联最小实现（与主仓 apps/web/src/telemetry.ts 同口径）：
  * - 只采版本/错误类型/消息摘要（≤500 字符），不采对话内容与提示词；
- * - 匿名可写（网关限速覆盖），localStorage 有 heightlab-token 时附带身份由服务端关联；
+ * - 匿名可写（网关限速覆盖）；O629 二期起 renderer 不再持有凭据（不附带 Authorization）；
  * - 限流 10 条/分钟，防故障风暴刷爆端点；所有失败静默（遥测永不影响主功能）。
  * 上报目标与桥端心跳同源（HEIGHTLAB_CLOUD_URL 语义）：默认 https://www.heightlabai.com。
  */
@@ -18,13 +18,10 @@ const HL_APP_VERSION = '0.5.12'
 let hlErrWindowStart = 0
 let hlErrWindowCount = 0
 
+/* O629 二期（1222）：凭据所有权收回宿主——renderer 不再从 localStorage 读取 token。
+ * 遥测匿名可写（网关限速覆盖），需要身份关联时由宿主侧心跳/服务端补。 */
 function hlAuthHeaders(): Record<string, string> {
-  try {
-    const token = localStorage.getItem('heightlab-token') || ''
-    return token ? { authorization: `Bearer ${token}` } : {}
-  } catch {
-    return {}
-  }
+  return {}
 }
 
 function hlReportError(kind: string, message: string): void {

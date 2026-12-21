@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import {
   AUTH_MSG_INVALID,
+  AUTH_MSG_OAUTH_RESTART,
   AUTH_MSG_UNREACHABLE,
+  authorizeUrlFromStartResponse,
   classifyLoginError,
   formatLoginDiag,
+  hostOAuthResultFromResponse,
   isStaleLoginGeneration,
+  outcomeForHostOAuth,
   outcomeForVerdict,
   pushResultFromAuthResponse,
   safeErrorName,
   verdictFromMeBody,
   verdictFromMeError,
   verdictFromMeStatus,
+  verdictFromSessionBody,
 } from '../src/heightlab-auth-verdict.ts'
 
 /* O626/O629 登录三态判定单测（2026-12-22）：
@@ -107,5 +112,34 @@ describe('O626/O629 登录三态判定', () => {
     expect(isStaleLoginGeneration(2, 2)).toBe(false)
     expect(isStaleLoginGeneration(3, 2)).toBe(true)
     expect(isStaleLoginGeneration(2, Number.NaN)).toBe(false)
+  })
+
+  it('F1 宿主会话权威：/hl/me 无 token 响应判定', () => {
+    expect(verdictFromSessionBody({ ok: true, userId: 'u1' })).toBe('ok')
+    expect(verdictFromSessionBody({ ok: true, userId: '' })).toBe('invalid')
+    expect(verdictFromSessionBody({ ok: false, userId: 'u1' })).toBe('invalid')
+    expect(verdictFromSessionBody(null)).toBe('invalid')
+  })
+
+  it('F2 宿主 OAuth start：仅 https URL 可用', () => {
+    expect(authorizeUrlFromStartResponse(true, { ok: true, url: 'https://auth.heightlabai.com/oidc/auth?x=1' }))
+      .toBe('https://auth.heightlabai.com/oidc/auth?x=1')
+    expect(authorizeUrlFromStartResponse(true, { ok: true, url: 'http://evil.example/x' })).toBeNull()
+    expect(authorizeUrlFromStartResponse(false, { ok: true, url: 'https://a/b' })).toBeNull()
+    expect(authorizeUrlFromStartResponse(true, { ok: false, url: 'https://a/b' })).toBeNull()
+    expect(authorizeUrlFromStartResponse(true, null)).toBeNull()
+  })
+
+  it('F3 宿主 OAuth callback 结果 → 四态', () => {
+    expect(hostOAuthResultFromResponse(true, 200, { ok: true, authOwner: 'host' })).toMatchObject({ ok: true, status: 200 })
+    expect(outcomeForHostOAuth({ ok: true, status: 200, error: '', retryable: false })).toEqual({ state: 'signed-in' })
+    expect(outcomeForHostOAuth({ ok: false, status: 503, error: 'LOGIN_UNREACHABLE', retryable: true }))
+      .toEqual({ state: 'unreachable', message: AUTH_MSG_UNREACHABLE })
+    expect(outcomeForHostOAuth({ ok: false, status: 401, error: 'LOGIN_INVALID', retryable: false }))
+      .toEqual({ state: 'signed-out', message: AUTH_MSG_INVALID })
+    expect(outcomeForHostOAuth({ ok: false, status: 409, error: 'OAUTH_STATE_LOST', retryable: false }))
+      .toEqual({ state: 'signed-out', message: AUTH_MSG_OAUTH_RESTART })
+    expect(outcomeForHostOAuth({ ok: false, status: 0, error: 'LOGIN_UNREACHABLE', retryable: true }))
+      .toEqual({ state: 'unreachable', message: AUTH_MSG_UNREACHABLE })
   })
 })

@@ -10,22 +10,24 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import {
+  AUTH_MSG_UNREACHABLE,
+  authorizeUrlFromStartResponse,
   classifyLoginError,
   formatLoginDiag,
-  isStaleLoginGeneration,
+  hostOAuthResultFromResponse,
+  outcomeForHostOAuth,
   outcomeForVerdict,
   pushResultFromAuthResponse,
   safeErrorName,
-  verdictFromMeBody,
   verdictFromMeError,
   verdictFromMeStatus,
+  verdictFromSessionBody,
   type AuthGateState,
+  type HostOAuthResult,
   type HostTokenVerdict,
   type PushTokenToHostResult,
 } from './heightlab-auth-verdict.ts'
 
-const LOGTO_ENDPOINT = 'https://auth.heightlabai.com'
-const LOGTO_APP_ID = 'u3icuh7r31p3jkhrfhjfx'
 const TOKEN_KEY = 'heightlab-token'
 const REFRESH_TOKEN_KEY = 'heightlab-refresh-token'
 const ACCOUNT_TOKEN_KEY = 'heightlab-account-token'
@@ -112,125 +114,149 @@ try {
   document.body.dataset.hlAuth = 'out'
 } catch { /* non-fatal */ }
 
-function storedToken(): string | null {
-  try { return localStorage.getItem(TOKEN_KEY) } catch { return null }
-}
-
-function setStoredToken(token: string): void {
-  try { localStorage.setItem(TOKEN_KEY, token) } catch { /* ignore */ }
-}
-
-function storedRefreshToken(): string | null {
-  try { return localStorage.getItem(REFRESH_TOKEN_KEY) } catch { return null }
-}
-
-function setStoredRefreshToken(token: string): void {
-  try { localStorage.setItem(REFRESH_TOKEN_KEY, token) } catch { /* ignore */ }
-}
-
-function storedAccountToken(): string | null {
-  try { return localStorage.getItem(ACCOUNT_TOKEN_KEY) } catch { return null }
-}
-
-function setStoredAccountToken(token: string): void {
-  try { localStorage.setItem(ACCOUNT_TOKEN_KEY, token) } catch { /* ignore */ }
-}
-
-/* O629 二期地基：本次页面生命周期内已见的最大宿主会话代数（判断陈旧响应）。 */
-let lastSeenLoginGeneration: number | null = null
-
-async function pushTokenToHost(token: string, refreshToken?: string, accountToken?: string): Promise<PushTokenToHostResult> {
+/* ⭐O629 二期（1222）：凭据所有权收回宿主——renderer 不再持有/保存/回传 token。
+ * 登录：POST /hl/auth/start 拿授权 URL（宿主生成 state+PKCE，verifier 留宿主）→ 跳转 Logto →
+ * 回调 POST /hl/auth/callback { code, state } 由宿主换码并建会话，响应只有会话状态（无 token）。
+ * 启动：GET /hl/me（不带 Authorization，宿主会话权威）判定四态；旧版本 localStorage 残留
+ * 凭据只用于一次性迁移（POST /hl/auth 后立即清除）。 */
+function legacyKeysPresent(): boolean {
   try {
-    const res = await fetch('/hl/auth', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        token,
-        refreshToken: refreshToken || undefined,
-        accountToken: accountToken || undefined,
-      }),
-    })
-    const data = (await res.json().catch(() => null)) as {
-      ok?: unknown
-      refreshToken?: unknown
-      restartExpected?: unknown
-      generation?: unknown
-      error?: unknown
-    } | null
-    /* O103（2026-11-27）：宿主可能已在后台轮换 refresh token（浏览器副本
-     * 陈旧）；/hl/auth 响应回传宿主最终采用的 refresh，此处同步
-     * localStorage——双源收敛到宿主单源，下次重推不再是旧的。 */
-    /* O629 二期地基：宿主会话代数单调——晚到的旧代数响应不得覆盖更新的 refresh。 */
-    const hostGeneration = typeof data?.generation === 'number' ? data.generation : null
-    const staleGeneration = hostGeneration !== null && isStaleLoginGeneration(lastSeenLoginGeneration, hostGeneration)
-    if (hostGeneration !== null && !staleGeneration) lastSeenLoginGeneration = hostGeneration
-    if (!staleGeneration && typeof data?.refreshToken === 'string' && data.refreshToken !== '') {
-      if (data.refreshToken !== storedRefreshToken()) setStoredRefreshToken(data.refreshToken)
-    }
-    // O626/O629：以前只取 restartExpected 吞掉非 2xx / ok:false → 本地有 token、
-    // 宿主无会话，主界面假登录。现在必须 res.ok 且 data.ok===true 才算宿主已建会话。
-    const result = pushResultFromAuthResponse(res.ok, res.status, data)
-    if (!result.ok) {
-      /* O629 日志白名单：只记分类/状态码，不记 data.error 原文（可能含服务端细节）。 */
-      console.warn('[hl/auth] pushTokenToHost failed', formatLoginDiag(classifyLoginError({ stage: 'auth', ok: false, status: res.status })))
-    }
-    return result
-  } catch (error) {
-    console.warn('[hl/auth] pushTokenToHost network error', formatLoginDiag(classifyLoginError({ stage: 'auth', ok: false, status: 0 })), 'error=' + safeErrorName(error))
-    return { ok: false, status: 0, restartExpected: false }
-  }
+    return localStorage.getItem(TOKEN_KEY) !== null
+      || localStorage.getItem(REFRESH_TOKEN_KEY) !== null
+      || localStorage.getItem(ACCOUNT_TOKEN_KEY) !== null
+      || localStorage.getItem(PKCE_VERIFIER_KEY) !== null
+  } catch { return false }
 }
 
-/** Ask the Host to validate the credential; only a valid login passes. */
-/** 从 JWT 里取 sub（仅解码 payload，不验签——验签由宿主/网关负责）。 */
-function jwtSub(token: string): string | null {
+function clearLegacyStoredCredentials(): void {
   try {
-    const part = token.split('.')[1]
-    if (part === undefined || part === '') return null
-    const padded = part.replace(/-/g, '+').replace(/_/g, '/')
-    const json = atob(padded + '='.repeat((4 - (padded.length % 4)) % 4))
-    const payload = JSON.parse(json) as { sub?: unknown }
-    return typeof payload.sub === 'string' && payload.sub !== '' ? payload.sub : null
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(REFRESH_TOKEN_KEY)
+    localStorage.removeItem(ACCOUNT_TOKEN_KEY)
+    localStorage.removeItem(PKCE_VERIFIER_KEY)
+  } catch { /* ignore */ }
+}
+
+function readLegacyCredential(): { token: string; refreshToken: string; accountToken: string } | null {
+  try {
+    const token = localStorage.getItem(TOKEN_KEY) ?? ''
+    if (token === '') return null
+    return {
+      token,
+      refreshToken: localStorage.getItem(REFRESH_TOKEN_KEY) ?? '',
+      accountToken: localStorage.getItem(ACCOUNT_TOKEN_KEY) ?? '',
+    }
   } catch {
     return null
   }
 }
 
-/* O111（2026-11-27）：三态判定——'unreachable'（宿主 503 LOGIN_UNREACHABLE，
- * JWKS 取不到=离线/认证服务不可达）与 'invalid'（真过期/伪造）必须区分：
- * 旧二态实现把离线也判 false → 登录门清掉本地 token → 用户被登出且离线
- * 重登也失败（「登录已过期」文案还是错的）。unreachable 保留凭据。 */
-/* 2026-12-22 O626/O629：三态判定收口到 heightlab-auth-verdict.ts（纯函数）——
- * 旧实现在网络错误/超时时返回 'invalid'，会把「离线」当「凭据过期」清掉登录态。 */
-async function hostAcceptsToken(token: string): Promise<HostTokenVerdict> {
+/** 宿主是登录态唯一权威：/hl/me 不带任何 token（宿主用自己的会话）。 */
+async function hostSessionVerdict(): Promise<HostTokenVerdict> {
   try {
     const res = await Promise.race([
-      // 2026-11-02 修复（未登录可直接进软件的 BUG）：
-      // 原实现只看 res.ok。但 /hl/me 是宿主路由，它返回的是**宿主当前会话**，
-      // 与前端传入的 token 无关——只要宿主有会话，假 token 也返回 200
-      // （实测：Bearer invalid-fake-token-xxx → 200）。于是前端把过期/伪造的
-      // 本地 token 当成有效，直接放行进主界面 = 未登录也能用。
-      // 现在必须**回显的 userId 与本地 token 的 sub 一致**才算通过。
-      fetch('/hl/me', {
-        headers: { authorization: `Bearer ${token}` },
-      }),
+      fetch('/hl/me', { cache: 'no-store' }),
       new Promise<never>((_resolve, reject) => {
-        // 校验请求挂起时不能让登录门永远停在 checking（卡粒子）：8s 后按
-        // 不可达处理（verdictFromMeError → unreachable），保留本地凭据、落登录页可重试。
         window.setTimeout(() => reject(new Error('me timeout')), 8_000)
       }),
     ])
     const byStatus = verdictFromMeStatus(res.status)
     if (byStatus !== null) return byStatus
-    // token 自校验：解析 JWT payload 的 sub，与 /hl/me 回显的 userId 比对。
-    // 拿不到 payload 或对不上 → 视为无效（宁可让用户重登，也不放行）。
-    const body = (await res.json().catch(() => null)) as { userId?: string } | null
-    return verdictFromMeBody(jwtSub(token), body)
+    const body = (await res.json().catch(() => null)) as { ok?: unknown; userId?: unknown } | null
+    return verdictFromSessionBody(body)
   } catch {
-    /* O626/O629：网络错误/8s 超时按 unreachable 处理（保留本地 token，可重试）；
-     * 旧实现返回 'invalid' → 离线被误判登录过期并清凭据。 */
-    console.warn('[hl/auth] hostAcceptsToken unreachable', formatLoginDiag(classifyLoginError({ stage: 'me', verdict: 'unreachable', status: 0 })))
+    console.warn('[hl/auth] hostSession unreachable', formatLoginDiag(classifyLoginError({ stage: 'me', verdict: 'unreachable', status: 0 })))
     return verdictFromMeError()
+  }
+}
+
+/** 让宿主生成 state + PKCE 并返回 Logto 授权 URL（renderer 不持有 verifier）。 */
+async function startHostOAuth(mode: InteractionMode): Promise<{ ok: true; url: string } | { ok: false; message: string }> {
+  try {
+    const res = await fetch('/hl/auth/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode, redirectUri: REDIRECT_URI }),
+    })
+    const data = (await res.json().catch(() => null)) as { ok?: unknown; url?: unknown } | null
+    const url = authorizeUrlFromStartResponse(res.ok, data)
+    if (url === null) {
+      console.warn('[hl/auth] oauth start failed', formatLoginDiag(classifyLoginError({ stage: 'auth', ok: false, status: res.status })))
+      return { ok: false, message: res.status >= 500 ? AUTH_MSG_UNREACHABLE : '登录服务暂时不可用，请稍后重试。' }
+    }
+    return { ok: true, url }
+  } catch (error) {
+    console.warn('[hl/auth] oauth start network error', formatLoginDiag(classifyLoginError({ stage: 'auth', ok: false, status: 0 })), 'error=' + safeErrorName(error))
+    return { ok: false, message: '网络异常，请稍后重试' }
+  }
+}
+
+/** 回调换码由宿主完成：renderer 只提交 code/state，拿回会话状态（不含 token）。 */
+async function completeHostOAuth(code: string, state: string): Promise<HostOAuthResult> {
+  try {
+    const res = await Promise.race([
+      fetch('/hl/auth/callback', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code, state }),
+      }),
+      new Promise<never>((_resolve, reject) => {
+        window.setTimeout(() => reject(new Error('callback timeout')), 11_000)
+      }),
+    ])
+    const data = (await res.json().catch(() => null)) as { ok?: unknown; error?: unknown; retryable?: unknown } | null
+    const result = hostOAuthResultFromResponse(res.ok, res.status, data)
+    if (!result.ok) {
+      console.warn('[hl/auth] oauth callback failed', formatLoginDiag(classifyLoginError({ stage: 'exchange', ok: false, status: res.status })))
+    }
+    return result
+  } catch (error) {
+    console.warn('[hl/auth] oauth callback network error', formatLoginDiag(classifyLoginError({ stage: 'exchange', ok: false, status: 0 })), 'error=' + safeErrorName(error))
+    return { ok: false, status: 0, error: 'LOGIN_UNREACHABLE', retryable: true }
+  }
+}
+
+/** 旧版本（≤0.6.0）localStorage 残留凭据一次性迁移进宿主；成功后立即删除本地副本。 */
+async function migrateLegacyCredential(): Promise<PushTokenToHostResult | null> {
+  const legacy = readLegacyCredential()
+  if (legacy === null) return null
+  try {
+    const res = await fetch('/hl/auth', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        token: legacy.token,
+        refreshToken: legacy.refreshToken || undefined,
+        accountToken: legacy.accountToken || undefined,
+      }),
+    })
+    const data = (await res.json().catch(() => null)) as { ok?: unknown; restartExpected?: unknown } | null
+    const result = pushResultFromAuthResponse(res.ok, res.status, data)
+    if (!result.ok) {
+      console.warn('[hl/auth] legacy migrate failed', formatLoginDiag(classifyLoginError({ stage: 'auth', ok: false, status: res.status })))
+      if (result.status === 400 || result.status === 401 || result.status === 403) clearLegacyStoredCredentials()
+    } else {
+      clearLegacyStoredCredentials()
+    }
+    return result
+  } catch (error) {
+    console.warn('[hl/auth] legacy migrate network error', formatLoginDiag(classifyLoginError({ stage: 'auth', ok: false, status: 0 })), 'error=' + safeErrorName(error))
+    return { ok: false, status: 0, restartExpected: false }
+  }
+}
+
+/** 仅开发测试（dev mock）：把合成 JWT 交给宿主建 dev 会话，不落 localStorage。 */
+async function devMockSignIn(token: string): Promise<boolean> {
+  try {
+    const res = await fetch('/hl/auth', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+    })
+    const data = (await res.json().catch(() => null)) as { ok?: unknown } | null
+    return pushResultFromAuthResponse(res.ok, res.status, data).ok
+  } catch {
+    return false
   }
 }
 
@@ -254,90 +280,6 @@ async function waitForHostReady(timeoutMs = 15_000): Promise<boolean> {
     if (Date.now() >= deadline) return false
     await new Promise<void>((resolve) => { window.setTimeout(resolve, 400) })
   }
-}
-
-function base64Url(bytes: Uint8Array): string {
-  let bin = ''
-  for (const b of bytes) bin += String.fromCharCode(b)
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
-}
-
-async function pkcePair(): Promise<{ verifier: string; challenge: string }> {
-  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)))
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  return { verifier, challenge: base64Url(new Uint8Array(digest)) }
-}
-
-async function exchangeCode(code: string): Promise<{ token: string; refreshToken: string | null; accountToken: string | null } | null> {
-  try {
-    // localStorage, not sessionStorage: WKWebView clears sessionStorage on a
-    // cross-origin navigation (127.0.0.1 -> auth.heightlab.cn and back), which
-    // silently destroyed the PKCE verifier and made the callback flash back.
-    const verifier = localStorage.getItem(PKCE_VERIFIER_KEY) ?? ''
-    localStorage.removeItem(PKCE_VERIFIER_KEY)
-    const res = await Promise.race([
-      fetch(`${LOGTO_ENDPOINT}/oidc/token`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'authorization_code',
-          client_id: LOGTO_APP_ID,
-          redirect_uri: REDIRECT_URI,
-          code,
-          code_verifier: verifier,
-        }).toString(),
-      }),
-      new Promise<Response>((_resolve, reject) => {
-        // 换码请求挂起时不能让登录门永远停在 checking（卡粒子）：15s 后
-        // 按失败处理并落到登录页，用户可重试。
-        window.setTimeout(() => reject(new Error('exchange timeout')), 15_000)
-      }),
-    ])
-    if (!res.ok) return null
-    const data = await res.json()
-    // HeightLab cloud APIs authenticate with the Logto ID token (JWT), the
-    // same credential the legacy frontend used; access_token alone is
-    // rejected with AUTH_TOKEN_INVALID.
-    const token = typeof data.id_token === 'string'
-      ? data.id_token
-      : (typeof data.access_token === 'string' ? data.access_token : null)
-    if (!token) return null
-    return {
-      token,
-      refreshToken: typeof data.refresh_token === 'string' ? data.refresh_token : null,
-      // Logto Account API 需要 OP 签发的 opaque access token（不是 ID token）。
-      accountToken: typeof data.access_token === 'string' ? data.access_token : null,
-    }
-  } catch {
-    return null
-  }
-}
-
-async function signInRedirect(mode: InteractionMode): Promise<void> {
-  const { verifier, challenge } = await pkcePair()
-  localStorage.setItem(PKCE_VERIFIER_KEY, verifier)
-  const params = new URLSearchParams({
-    client_id: LOGTO_APP_ID,
-    redirect_uri: REDIRECT_URI,
-    response_type: 'code',
-    // offline_access：让 Logto 返回 refresh_token，宿主可在 access token
-    // 过期前静默续期，避免会话中途所有工具调用 401。
-    scope: 'openid profile email offline_access',
-    code_challenge: challenge,
-    code_challenge_method: 'S256',
-    state: Math.random().toString(36).slice(2),
-    // Logto 支持 interaction_mode：注册直达注册页，登录直达登录页。
-    interaction_mode: mode,
-    /* 2026-11-03（0.5.3 批 3，B3 登出免密重登修复）：
-     * prompt=login 强制 Logto 显示登录页，即使用户已有 SSO 会话。
-     * 没有这个参数，登出后点击登录会复用旧 SSO 会话直接免密进入，
-     * 用户无法切换账号（退出失去意义）。 */
-    prompt: 'login',
-  })
-  const loginUrl = `${LOGTO_ENDPOINT}/oidc/auth?${params.toString()}`
-  // 0.3.17 成熟逻辑：主窗口原地跳转（嵌入式登录，无弹窗）。WKWebView 在同一
-  // 窗口内完成 Logto 交互并回到 /callback，SPA 回退保证回调页能换码登录。
-  window.location.href = loginUrl
 }
 
 /* ⭐O607（2026-12-20）：登录页明暗只消费 `--dsw-alias-*` token 与
@@ -405,8 +347,8 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
   }, [])
 
   const startRegister = async () => {
-    /* O78：注册不再校验邀请码——服务端已恒放行，这里直接走注册跳转。
-     * 保留宿主就绪等待（干净机器首次启动需完成初始化）。 */
+    /* O78：注册不再校验邀请码——服务端已恒放行。
+     * O629 二期：授权 URL 由宿主生成（state+PKCE 在宿主），renderer 不接触凭据。 */
     setBusy(true)
     setError(null)
     try {
@@ -414,9 +356,12 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
         setError('服务正在初始化，请稍候几秒后重试')
         return
       }
-      await signInRedirect('signUp')
-    } catch {
-      setError('网络异常，请稍后重试')
+      const started = await startHostOAuth('signUp')
+      if (!started.ok) {
+        setError(started.message)
+        return
+      }
+      window.location.href = started.url
     } finally {
       setBusy(false)
     }
@@ -427,9 +372,12 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
     setError(null)
     setBusy(true)
     try {
-      await signInRedirect('signIn')
-    } catch {
-      setError('网络异常，请稍后重试')
+      const started = await startHostOAuth('signIn')
+      if (!started.ok) {
+        setError(started.message)
+        return
+      }
+      window.location.href = started.url
     } finally {
       setBusy(false)
     }
@@ -532,14 +480,12 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
               className="hl-auth-btn hl-auth-btn-ghost"
               disabled={busy}
               onClick={() => {
-                try {
-                  localStorage.removeItem(TOKEN_KEY)
-                  localStorage.removeItem(REFRESH_TOKEN_KEY)
-                  localStorage.removeItem(ACCOUNT_TOKEN_KEY)
-                  localStorage.removeItem(PKCE_VERIFIER_KEY)
-                } catch { /* ignore */ }
-                setError(null)
-                window.location.reload()
+                void (async () => {
+                  setError(null)
+                  try { await fetch('/hl/signout', { method: 'POST' }) } catch { /* 清本地仍继续 */ }
+                  clearLegacyStoredCredentials()
+                  window.location.reload()
+                })()
               }}
             >
               重置登录
@@ -562,10 +508,9 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
                 btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
               const now = Math.floor(Date.now() / 1000)
               const mockJwt = `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url({ sub: 'hl-e2e-dev', iat: now, exp: now + 90 * 24 * 3600 })}.dev-mock`
-              setStoredToken(mockJwt)
               void (async () => {
-                await pushTokenToHost(mockJwt)
-                window.location.reload()
+                if (await devMockSignIn(mockJwt)) window.location.reload()
+                else setError('开发测试登录失败，请重试')
               })()
             }}
           >
@@ -592,6 +537,7 @@ export function HeightLabAuthGate({
     // set/get 早已不存在，纯化石，删除。
     const params = new URLSearchParams(window.location.search)
     const code = params.get('code')
+    const state = params.get('state')
     // 诊断触发：URL 带 hl_auto_login=1 时先存 sessionStorage（登录页挂载前
     // 参数会被 replaceState 剥掉），供登录页自动点登录复现完整链路。
     if (params.get('hl_auto_login') === '1') {
@@ -612,12 +558,6 @@ export function HeightLabAuthGate({
       else if (next === 'unreachable') onReady('unreachable', errorMessage)
       else onReady('signed-out', errorMessage)
     }
-    const clearStoredCredentials = (): void => {
-      try {
-        localStorage.removeItem(TOKEN_KEY)
-        localStorage.removeItem(ACCOUNT_TOKEN_KEY)
-      } catch { /* ignore */ }
-    }
     const stripCallbackUrl = (): void => {
       try {
         window.history.replaceState({}, '', window.location.pathname)
@@ -626,93 +566,46 @@ export function HeightLabAuthGate({
     void (async () => {
       try {
         if (code) {
-          console.log('[hl/auth] exchangeCode start')
-          const auth = await exchangeCode(code)
-          console.log('[hl/auth] exchangeCode result', formatLoginDiag(classifyLoginError({ stage: 'exchange', ok: auth !== null })))
-          if (auth) {
-            /* O626/O629：三态判定单一权威（verdictFromMe* 纯函数）——
-             * 旧实现 `if (auth && await hostAcceptsToken(...))` 把三态字符串当布尔，
-             * 'invalid'/'unreachable' 均为真 → 503 也走 signed-in（假登录）。 */
-            const verdict = await hostAcceptsToken(auth.token)
-            if (verdict === 'unreachable') {
-              /* Logto 换码成功但宿主暂时连不上登录服务：保留刚拿到的凭据
-               * （下次启动 / 点重试自动恢复），但绝不进 signed-in。 */
-              setStoredToken(auth.token)
-              if (auth.refreshToken) setStoredRefreshToken(auth.refreshToken)
-              if (auth.accountToken) setStoredAccountToken(auth.accountToken)
-              stripCallbackUrl()
-              const outcome = outcomeForVerdict(verdict)
-              finish(outcome.state, outcome.message)
-              return
-            }
-            if (verdict === 'invalid') {
-              clearStoredCredentials()
-              stripCallbackUrl()
-              const outcome = outcomeForVerdict(verdict)
-              finish(outcome.state, outcome.message)
-              return
-            }
-            /* verdict === 'ok'：仅凭据有效才继续推宿主。 */
-            /* O78：注册后不再绑定邀请码（限制已取消）。 */
-            setStoredToken(auth.token)
-            if (auth.refreshToken) setStoredRefreshToken(auth.refreshToken)
-            if (auth.accountToken) setStoredAccountToken(auth.accountToken)
-            const pushed = await pushTokenToHost(auth.token, auth.refreshToken ?? undefined, auth.accountToken ?? undefined)
-            /* O626/O629：/hl/auth 非 2xx 或 ok!==true = 宿主没建会话 → 不得 signed-in。 */
-            if (!pushed.ok) {
-              stripCallbackUrl()
-              const outcome = outcomeForVerdict('ok', pushed)
-              if (outcome.state === 'signed-out') clearStoredCredentials()
-              finish(outcome.state, outcome.message)
-              return
-            }
-            // HeightLab：首次登录（或登出后重登）宿主会按用户重启并重新导航。
-            // 绝不能在旧文档上 finish(signed-in)：10s 空等后挂载真实 UI
-            // 会撞上正在重启的 Host，例子页/工作区会永远停在 loading。
-            if (pushed.restartExpected) {
-              /* 2026-11-03 修复：restartExpected 时不能清除 watchdog——
-               * 如果壳 watcher 没有导航（如开发版 HOME 不一致），前端会永远卡住。
-               * 让 watchdog 继续运行，12s 后超时显示登录页，用户可重试。
-               * 2026-11-03 深夜修正：restartExpected 时必须调用 finish('signed-in')——
-               * 否则 AppRoot 永远停留在 checking 阶段（粒子页面）。
-               * 壳导航会重启宿主并刷新页面，所以这里先进入主界面没关系。 */
-              console.log('[hl/auth] restartExpected, finishing signed-in and waiting for shell navigation')
-              stripCallbackUrl()
-              finish('signed-in')
-              return
-            }
-            // Strip the code from the URL.
-            stripCallbackUrl()
+          /* O629 二期：回调只交 code/state 给宿主，由宿主换码并建立会话（renderer 无 token）。 */
+          console.log('[hl/auth] host oauth callback start')
+          const result = await completeHostOAuth(code, state ?? '')
+          stripCallbackUrl()
+          const outcome = outcomeForHostOAuth(result)
+          console.log('[hl/auth] host oauth callback result', formatLoginDiag(classifyLoginError({ stage: 'exchange', ok: result.ok, status: result.status })))
+          if (outcome.state === 'signed-in') {
+            if (legacyKeysPresent()) clearLegacyStoredCredentials()
             finish('signed-in')
             return
           }
-          stripCallbackUrl()
-        }
-        const existing = storedToken()
-        if (existing) {
-          const verdict = await hostAcceptsToken(existing)
-          if (verdict === 'ok') {
-            const pushed = await pushTokenToHost(existing, storedRefreshToken() ?? undefined, storedAccountToken() ?? undefined)
-            const outcome = outcomeForVerdict('ok', pushed)
-            if (outcome.state === 'signed-in') {
-              finish('signed-in')
-              return
-            }
-            if (outcome.state === 'signed-out') clearStoredCredentials()
-            /* push 失败（503/网络）：本地凭据仍在，留在登录页可重试（不清态）。 */
-            finish(outcome.state, outcome.message)
-            return
-          }
-          /* O111/O629：unreachable 不清凭据（登录页可重试）；invalid 清凭据重登。 */
-          const outcome = outcomeForVerdict(verdict)
-          if (outcome.state === 'signed-out') clearStoredCredentials()
           finish(outcome.state, outcome.message)
           return
         }
+        /* 启动：宿主会话是唯一权威（/hl/me 不带凭据）。 */
+        const verdict = await hostSessionVerdict()
+        if (verdict === 'ok') {
+          if (legacyKeysPresent()) clearLegacyStoredCredentials()
+          stripCallbackUrl()
+          finish('signed-in')
+          return
+        }
+        if (verdict === 'unreachable') {
+          /* 网络/宿主持久会话验签不可达：不误判登出、不清遗留凭据，可重试。 */
+          stripCallbackUrl()
+          const outcome = outcomeForVerdict('unreachable')
+          finish(outcome.state, outcome.message)
+          return
+        }
+        /* 宿主无会话（invalid）：仅当旧版本 localStorage 仍有凭据时做一次性迁移，
+         * 成功后立即清本地副本——此后 renderer 不再持有任何凭据。 */
+        const migrated = await migrateLegacyCredential()
         stripCallbackUrl()
+        if (migrated !== null) {
+          const outcome = outcomeForVerdict('ok', migrated)
+          finish(outcome.state, outcome.message)
+          return
+        }
         finish('signed-out')
       } catch (error) {
-        /* O629：未预期异常不因网络波动清掉既有本地凭据；剥离回调参数后落到登录页。 */
         console.warn('[hl/auth] auth gate failed', formatLoginDiag(classifyLoginError({ stage: 'gate', ok: false })), 'error=' + safeErrorName(error))
         stripCallbackUrl()
         finish('unreachable', '登录校验暂时失败，请检查网络后重试。')

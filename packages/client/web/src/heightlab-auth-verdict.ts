@@ -137,6 +137,57 @@ export function isStaleLoginGeneration(seen: number | null, incoming: number): b
   return incoming < seen
 }
 
+
+/* ⭐O629 二期（1222）：宿主独占 OAuth 会话——renderer 不接触 token 的会话判定纯函数。 */
+export const AUTH_MSG_OAUTH_RESTART = '登录会话已失效，请重新点击登录。'
+
+/** /hl/me（宿主会话权威）200 响应：ok===true 且带 userId 才算已登录。 */
+export function verdictFromSessionBody(body: { ok?: unknown; userId?: unknown } | null): HostTokenVerdict {
+  return body?.ok === true && typeof body?.userId === 'string' && body.userId !== '' ? 'ok' : 'invalid'
+}
+
+export interface HostOAuthResult {
+  ok: boolean
+  status: number
+  error: string
+  retryable: boolean
+}
+
+/** /hl/auth/start 响应 → 授权 URL（仅 https；不可用返回 null）。 */
+export function authorizeUrlFromStartResponse(
+  resOk: boolean,
+  data: { ok?: unknown; url?: unknown } | null,
+): string | null {
+  if (!resOk || data?.ok !== true || typeof data.url !== 'string') return null
+  return data.url.startsWith('https://') ? data.url : null
+}
+
+/** /hl/auth/callback 响应 → 归一结果（宿主响应永不含 token）。 */
+export function hostOAuthResultFromResponse(
+  resOk: boolean,
+  status: number,
+  data: { ok?: unknown; error?: unknown; retryable?: unknown; authOwner?: unknown } | null,
+): HostOAuthResult {
+  return {
+    ok: resOk && data?.ok === true,
+    status,
+    error: typeof data?.error === 'string' ? data.error : '',
+    retryable: data?.retryable === true,
+  }
+}
+
+/** 宿主 OAuth 回调结果 → 登录门四态 outcome。 */
+export function outcomeForHostOAuth(result: HostOAuthResult): AuthGateOutcome {
+  if (result.ok) return { state: 'signed-in' }
+  if (result.error === 'OAUTH_STATE_LOST' || result.error === 'OAUTH_STATE_INVALID' || result.error === 'OAUTH_CODE_MISSING') {
+    return { state: 'signed-out', message: AUTH_MSG_OAUTH_RESTART }
+  }
+  if (result.status === 400 || result.status === 401 || result.status === 403) {
+    return { state: 'signed-out', message: AUTH_MSG_INVALID }
+  }
+  return { state: 'unreachable', message: AUTH_MSG_UNREACHABLE }
+}
+
 export function safeErrorName(error: unknown): string {
   if (error instanceof Error && SAFE_ERROR_NAMES.has(error.name)) return error.name
   if (typeof error === 'object' && error !== null) {
