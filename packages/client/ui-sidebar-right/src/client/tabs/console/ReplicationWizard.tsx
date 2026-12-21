@@ -2062,6 +2062,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '    你照常只传 product_swap/character_swap/wardrobe_swap，不要自己写 prompt 或任何 Ref2VA 标签。',
       '  · 为什么：景别/机位/运镜/节奏/字幕样式/动效位置由**代码从 scene_manifest 逐字搬运**，',
       '    你手写一整段 prompt 会把机位和运镜一起改写 → 1:1 复刻被破坏（1214 实测：模型自认「第 3、5 段和原片不是一一对应的」）；',
+      '  · ⭐生成前先用 `dry_run: true` 对每段做一次预检（只编译+自检，不提交不扣费）；预检失败按一次列全的原因改到通过再正式提交；每段只正式提交 1 次。',
       '  · ⛔ product_swap / character_swap / wardrobe_swap 里**不许写**：动作、机位、运镜、字幕、台词；',
       '  · ⛔ character_swap 里**不许写换衣服/换服装**（换服装走 wardrobe_swap；只有换整个人例外）；',
       '  · ⛔ product_swap 里**不许写**原片做不到的动作（如「徒手挤汁」「徒手撕皮」）——',
