@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AUTH_MSG_INVALID,
+  AUTH_MSG_UNREACHABLE,
+  classifyLoginError,
+  formatLoginDiag,
+  isStaleLoginGeneration,
+  outcomeForVerdict,
   pushResultFromAuthResponse,
+  safeErrorName,
   verdictFromMeBody,
   verdictFromMeError,
   verdictFromMeStatus,
@@ -33,11 +40,72 @@ describe('O626/O629 登录三态判定', () => {
     expect(verdictFromMeBody(null, { userId: 'user-1' })).toBe('invalid')
   })
 
+  it('D1 outcomeForVerdict 四态单一权威：ok+push ok→signed-in', () => {
+    expect(outcomeForVerdict('ok', { ok: true, status: 200, restartExpected: false }))
+      .toEqual({ state: 'signed-in' })
+  })
+
+  it('D2 unreachable 保凭据可重试；push 5xx/0 也是 unreachable', () => {
+    expect(outcomeForVerdict('unreachable')).toEqual({
+      state: 'unreachable', message: AUTH_MSG_UNREACHABLE,
+    })
+    expect(outcomeForVerdict('ok', { ok: false, status: 503, restartExpected: false }))
+      .toEqual({ state: 'unreachable', message: AUTH_MSG_UNREACHABLE })
+    expect(outcomeForVerdict('ok', { ok: false, status: 0, restartExpected: false }))
+      .toEqual({ state: 'unreachable', message: AUTH_MSG_UNREACHABLE })
+  })
+
+  it('D3 invalid 与 push 401/403/400 → signed-out（清凭据重登）', () => {
+    expect(outcomeForVerdict('invalid')).toEqual({ state: 'signed-out', message: AUTH_MSG_INVALID })
+    for (const status of [400, 401, 403]) {
+      expect(outcomeForVerdict('ok', { ok: false, status, restartExpected: false }))
+        .toEqual({ state: 'signed-out', message: AUTH_MSG_INVALID })
+    }
+  })
+
+  it('D4 只有 verdict=ok 且无 push 结果（不应发生）默认拒绝假登录语义外的路径', () => {
+    expect(outcomeForVerdict('ok')).toEqual({ state: 'signed-in' })
+  })
+
   it('C1 /hl/auth 必须 res.ok && data.ok===true 才算成功', () => {
     expect(pushResultFromAuthResponse(true, 200, { ok: true }).ok).toBe(true)
     expect(pushResultFromAuthResponse(false, 503, { ok: false }).ok).toBe(false)
     expect(pushResultFromAuthResponse(true, 200, { ok: false }).ok).toBe(false)
     expect(pushResultFromAuthResponse(true, 200, null).ok).toBe(false)
     expect(pushResultFromAuthResponse(true, 200, { ok: true, restartExpected: true }).restartExpected).toBe(true)
+  })
+
+  it('E1 诊断分类：状态码矩阵（网络/5xx 可重试，400/401/403 不可重试）', () => {
+    expect(classifyLoginError({ stage: 'me', status: 503 })).toMatchObject({ code: 'NETWORK_UNREACHABLE', retryable: true })
+    expect(classifyLoginError({ stage: 'me', status: 0 })).toMatchObject({ code: 'NETWORK_UNREACHABLE', retryable: true })
+    expect(classifyLoginError({ stage: 'me', status: 401 })).toMatchObject({ code: 'AUTH_DENIED', retryable: false })
+    expect(classifyLoginError({ stage: 'auth', status: 400, ok: false })).toMatchObject({ code: 'AUTH_INVALID', retryable: false })
+    expect(classifyLoginError({ stage: 'auth', status: 403, ok: false })).toMatchObject({ code: 'AUTH_DENIED', retryable: false })
+    expect(classifyLoginError({ stage: 'auth', status: 200, ok: false })).toMatchObject({ code: 'HOST_ERROR', retryable: true })
+    expect(classifyLoginError({ stage: 'auth', status: 200, ok: true })).toMatchObject({ code: 'OK', retryable: false })
+  })
+
+  it('E2 诊断分类：verdict/exchange/gate 语义', () => {
+    expect(classifyLoginError({ stage: 'me', verdict: 'unreachable' })).toMatchObject({ code: 'NETWORK_UNREACHABLE', retryable: true })
+    expect(classifyLoginError({ stage: 'me', verdict: 'invalid' })).toMatchObject({ code: 'AUTH_INVALID', retryable: false })
+    expect(classifyLoginError({ stage: 'exchange', ok: false })).toMatchObject({ code: 'OAUTH_EXCHANGE_FAILED', retryable: true })
+    expect(classifyLoginError({ stage: 'gate', ok: false })).toMatchObject({ code: 'UNEXPECTED', retryable: true })
+  })
+
+  it('E3 日志白名单：formatLoginDiag 仅枚举/数字；safeErrorName 不吐 message', () => {
+    const line = formatLoginDiag(classifyLoginError({ stage: 'gate', ok: false }))
+    expect(line).toBe('[hl/auth] diag stage=gate code=UNEXPECTED status=0 retryable=1')
+    expect(line).not.toContain('token')
+    expect(safeErrorName(new Error('secret-token-123 at https://x?code=abc'))).toBe('Error')
+    expect(safeErrorName(new TypeError('x'))).toBe('TypeError')
+    expect(safeErrorName({ name: 'Evil', message: 'x' })).toBe('UnknownError')
+    expect(safeErrorName('raw string secret')).toBe('UnknownError')
+  })
+
+  it('E4 会话代数：陈旧响应可判别（二期 lease/generation 地基）', () => {
+    expect(isStaleLoginGeneration(null, 1)).toBe(false)
+    expect(isStaleLoginGeneration(2, 2)).toBe(false)
+    expect(isStaleLoginGeneration(3, 2)).toBe(true)
+    expect(isStaleLoginGeneration(2, Number.NaN)).toBe(false)
   })
 })

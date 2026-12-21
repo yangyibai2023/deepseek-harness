@@ -58,8 +58,14 @@ export function AppRoot(props: AppRootProps) {
   const status = useSyncExternalStore(props.status.subscribe, props.status.getSnapshot)
 
   const [phase, setPhase] = useState<StartupPhase>('boot')
-  const [target, setTarget] = useState<'signed-in' | 'signed-out' | null>(null)
+  const [target, setTarget] = useState<'signed-in' | 'signed-out' | 'unreachable' | null>(null)
   const [loginError, setLoginError] = useState<string | null>(null)
+  /* ⭐O629（1222）：登录后置同步门（对齐 MiniMax runtime projection）——登录成功后
+   * 等宿主把托管 key/模型目录同步完（/hl/login-sync-status phase==='ok'）再挂真实 UI，
+   * 避免先展示「暂无可用模型」/「服务鉴权失败」误导用户。失败/较慢给「重试」。 */
+  const [syncPhase, setSyncPhase] = useState<'checking' | 'ok' | 'failed' | 'slow'>('checking')
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [syncRetryTick, setSyncRetryTick] = useState(0)
   // 登录门是否已给出结论（handleReady 已调用）。用独立 ref：phaseRef 会被
   // 每次渲染的 `phaseRef.current = phase` 覆盖，不能作为“门已完成”的依据。
   const gateDoneRef = useRef(false)
@@ -104,7 +110,7 @@ export function AppRoot(props: AppRootProps) {
   }, [])
 
   const handleReady = useCallback((
-    next: 'signed-in' | 'signed-out',
+    next: 'signed-in' | 'signed-out' | 'unreachable',
     errorMessage?: string,
   ) => {
     gateDoneRef.current = true
@@ -128,19 +134,49 @@ export function AppRoot(props: AppRootProps) {
     } catch {
       // 非 Tauri（纯浏览器预览）忽略
     }
-    if (target === 'signed-in' && settled && onboardingChecked && !onboardingNeeded) {
+    if (target === 'signed-in' && settled && onboardingChecked && !onboardingNeeded && syncPhase === 'ok') {
       mountOnce()
     }
-  }, [props, settled, target, onboardingChecked, onboardingNeeded, mountOnce])
+  }, [props, settled, target, onboardingChecked, onboardingNeeded, syncPhase, mountOnce])
 
   // 登录成功时插件树可能还没 settled：burst 完成只会把 phase 设成 done 并
   // 停在胶囊。settled 后来翻成 true 时必须再挂真实 UI，否则例子页/主界面
   // 会永远转圈（Windows 登录后 Host 重启尤其容易踩中）。
   useEffect(() => {
-    if (phase === 'done' && target === 'signed-in' && settled && onboardingChecked && !onboardingNeeded) {
+    if (phase === 'done' && target === 'signed-in' && settled && onboardingChecked && !onboardingNeeded && syncPhase === 'ok') {
       mountOnce()
     }
-  }, [phase, target, settled, onboardingChecked, onboardingNeeded, mountOnce])
+  }, [phase, target, settled, onboardingChecked, onboardingNeeded, syncPhase, mountOnce])
+
+  /* O629 登录后置同步轮询：800ms 一次，ok→挂主界面；failed→失败屏+重试；
+   * 超过 20s 仍未 ok 标 slow（继续等，同时给「重试」），绝不先挂「暂无可用模型」界面。 */
+  useEffect(() => {
+    if (target !== 'signed-in' || !settled || !onboardingChecked || onboardingNeeded) return
+    let cancelled = false
+    let timer = 0
+    const startedAt = Date.now()
+    const poll = async (): Promise<void> => {
+      try {
+        const res = await fetch('/hl/login-sync-status', { cache: 'no-store' })
+        const data = res.ok ? await res.json().catch(() => null) as { phase?: unknown; error?: unknown } | null : null
+        if (cancelled) return
+        if (data?.phase === 'ok') { setSyncPhase('ok'); setSyncError(null); return }
+        if (data?.phase === 'failed') {
+          setSyncPhase('failed')
+          setSyncError(typeof data.error === 'string' && data.error !== '' ? data.error : '账户配置同步未完成')
+          return
+        }
+        setSyncPhase(Date.now() - startedAt > 20_000 ? 'slow' : 'checking')
+      } catch {
+        if (!cancelled) setSyncPhase(Date.now() - startedAt > 20_000 ? 'slow' : 'checking')
+      }
+      if (!cancelled) timer = window.setTimeout(() => { void poll() }, 800)
+    }
+    setSyncPhase('checking')
+    setSyncError(null)
+    void poll()
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [target, settled, onboardingChecked, onboardingNeeded, syncRetryTick])
 
   /* ⭐O607：登录成功且插件树就绪后查询云端引导完成态（一次）。
    * - done===true / 请求失败 / 超时 → 不弹（老用户/离线都不误弹）
@@ -274,6 +310,46 @@ export function AppRoot(props: AppRootProps) {
     if (!onboardingChecked) {
       /* 云端完成态查询中（通常 <300ms）：保持启动动画，不闪空白/不提前挂载。 */
       return <CapsuleLoader progress={1} burst={false} />
+    }
+    if (syncPhase !== 'ok') {
+      return (
+        <div style={{
+          position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column',
+          alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24,
+          background: 'var(--dsw-alias-bg-base, #fff)',
+          color: 'var(--dsw-alias-label-primary, #111)',
+          fontFamily: 'inherit', textAlign: 'center',
+        }}>
+          <div style={{ fontSize: 18, fontWeight: 600 }}>
+            {syncPhase === 'failed' ? '账户信息同步失败' : '正在同步账户…'}
+          </div>
+          <div style={{ fontSize: 13, color: 'var(--dsw-alias-label-secondary, #666)', maxWidth: 420 }}>
+            {syncPhase === 'failed'
+              ? '登录已完成，但账户配置暂未就绪。请重试。'
+              : syncPhase === 'slow'
+                ? '网络较慢，仍在同步账户配置，请稍候…'
+                : '登录成功，正在准备模型与账户配置'}
+          </div>
+          {(syncPhase === 'failed' || syncPhase === 'slow') && (
+            <button
+              type='button'
+              className='hl-auth-btn hl-auth-btn-ghost'
+              style={{ maxWidth: 220 }}
+              onClick={() => {
+                setSyncPhase('checking')
+                setSyncError(null)
+                void fetch('/hl/login-sync-retry', { method: 'POST' }).catch(() => { /* ignore */ })
+                setSyncRetryTick(n => n + 1)
+              }}
+            >
+              重试
+            </button>
+          )}
+          {syncError !== null && (
+            <div style={{ fontSize: 12, color: 'var(--dsw-alias-state-error-primary, #ec1313)' }}>{syncError}</div>
+          )}
+        </div>
+      )
     }
     return null
   }

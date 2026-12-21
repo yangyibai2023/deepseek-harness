@@ -44,3 +44,104 @@ export function pushResultFromAuthResponse(
     restartExpected: data?.restartExpected === true,
   }
 }
+
+/* ⭐O629（1222）：登录门状态单一权威（四态）——
+ *   checking → signed-in | signed-out | unreachable
+ * 由 verdict（/hl/me 校验）+ 可选 push 结果（/hl/auth）派生，UI/AppRoot 只消费它。 */
+export type AuthGateState = 'checking' | 'signed-in' | 'signed-out' | 'unreachable'
+
+export const AUTH_MSG_UNREACHABLE = '无法连接登录服务，请检查网络后重试。您的登录状态未失效。'
+export const AUTH_MSG_INVALID = '登录凭据无效或已过期，请重新登录。'
+
+export interface AuthGateOutcome {
+  state: Exclude<AuthGateState, 'checking'>
+  message?: string
+}
+
+/**
+ * 把 (verdict, push) 归一成登录门状态：
+ *   verdict=unreachable / ok+push 网络失败(0/5xx) → unreachable（保凭据可重试）
+ *   verdict=invalid / ok+push 400/401/403        → signed-out（清凭据重登）
+ *   verdict=ok + push ok                          → signed-in
+ */
+export function outcomeForVerdict(verdict: HostTokenVerdict, push?: PushTokenToHostResult): AuthGateOutcome {
+  if (verdict === 'unreachable') return { state: 'unreachable', message: AUTH_MSG_UNREACHABLE }
+  if (verdict === 'invalid') return { state: 'signed-out', message: AUTH_MSG_INVALID }
+  if (push !== undefined) {
+    if (push.ok) return { state: 'signed-in' }
+    if (push.status === 400 || push.status === 401 || push.status === 403) {
+      return { state: 'signed-out', message: AUTH_MSG_INVALID }
+    }
+    return { state: 'unreachable', message: AUTH_MSG_UNREACHABLE }
+  }
+  return { state: 'signed-in' }
+}
+
+/* ⭐O629（1222）：登录错误诊断分类 + 日志白名单（对照 MiniMax Code 日志白名单诊断）。
+ * 事故面：登录相关 console 日志此前直接打印 error 对象 / data.error（可能带 token、
+ * URL、邮箱、堆栈），既泄敏又难定位。现在只允许记录枚举字段：
+ *   stage（阶段）/ code（分类）/ status（HTTP 状态，0=网络失败）/ retryable。
+ * 分类是纯函数，单测与 verify-login-fault-matrix.mjs 共用同一权威。 */
+export type LoginStage = 'me' | 'auth' | 'exchange' | 'gate'
+
+export type LoginErrorCode =
+  | 'OK'
+  | 'NETWORK_UNREACHABLE'
+  | 'AUTH_INVALID'
+  | 'AUTH_DENIED'
+  | 'HOST_ERROR'
+  | 'OAUTH_EXCHANGE_FAILED'
+  | 'UNEXPECTED'
+
+export interface LoginDiagInput {
+  stage: LoginStage
+  status?: number
+  verdict?: HostTokenVerdict
+  ok?: boolean
+}
+
+export interface LoginDiagnostic {
+  stage: LoginStage
+  code: LoginErrorCode
+  status: number
+  retryable: boolean
+}
+
+export function classifyLoginError(input: LoginDiagInput): LoginDiagnostic {
+  const stage = input.stage
+  const status = typeof input.status === 'number' && Number.isFinite(input.status) ? input.status : 0
+  const finish = (code: LoginErrorCode, retryable: boolean): LoginDiagnostic => ({ stage, code, status, retryable })
+  if (input.ok === true) return finish('OK', false)
+  if (input.verdict === 'unreachable') return finish('NETWORK_UNREACHABLE', true)
+  if (input.verdict === 'invalid') return finish('AUTH_INVALID', false)
+  if (stage === 'exchange') return finish('OAUTH_EXCHANGE_FAILED', true)
+  if (stage === 'gate') return finish('UNEXPECTED', true)
+  if (status === 0) return finish('NETWORK_UNREACHABLE', true)
+  if (status === 400) return finish('AUTH_INVALID', false)
+  if (status === 401 || status === 403) return finish('AUTH_DENIED', false)
+  if (status === 502 || status === 503 || status === 504) return finish('NETWORK_UNREACHABLE', true)
+  return finish('HOST_ERROR', true)
+}
+
+/** 日志白名单：只输出枚举/数字字段，永不拼接 error.message / token / URL / code。 */
+export function formatLoginDiag(d: LoginDiagnostic): string {
+  return `[hl/auth] diag stage=${d.stage} code=${d.code} status=${d.status} retryable=${d.retryable ? '1' : '0'}`
+}
+
+const SAFE_ERROR_NAMES = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'AbortError', 'TimeoutError', 'NetworkError', 'DOMException'])
+
+/** 错误对象只允许输出白名单 name，禁止 message/stack（可能含 token/URL/路径）。 */
+/** 宿主会话代数（二期 lease/generation 地基）：incoming 小于已见代数 = 陈旧响应。 */
+export function isStaleLoginGeneration(seen: number | null, incoming: number): boolean {
+  if (seen === null || !Number.isFinite(incoming)) return false
+  return incoming < seen
+}
+
+export function safeErrorName(error: unknown): string {
+  if (error instanceof Error && SAFE_ERROR_NAMES.has(error.name)) return error.name
+  if (typeof error === 'object' && error !== null) {
+    const name = (error as { name?: unknown }).name
+    if (typeof name === 'string' && SAFE_ERROR_NAMES.has(name)) return name
+  }
+  return 'UnknownError'
+}
