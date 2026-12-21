@@ -273,16 +273,25 @@ export function wrapTemplateTodos(
     }))
   }
   const used = new Set<string>()
-  return todos.map((item, index) => {
-    /* ⭐O559：模板会话任务卡只展示标准业务步骤；不展示模型内部工作文本、详细结论或「正在做什么」。 */
-    const content = curatedStandardStep(item.content, ctx.template, index, item.status, used)
-    return {
-      content,
-      status: item.status,
-      activeForm: undefined,
-      result: undefined,
-      error: item.error !== undefined ? '这一步没有完成，请稍后重试' : undefined,
-      sourceKey: item.content,
-    }
-  })
+  /* ⭐O616（R4，1222）：**步骤卡按模板标准步骤顺序展示**（看懂原片→确认方案→准备素材→生成视频→检查成片→合成交付）。
+   * 事故：模型 todo 顺序任意（确认方案/生成视频/看懂原片/合成交付）→ 卡片顺序错乱、语义错位；
+   * 现在先映射标准步骤，再按标准步骤顺序稳定排序（状态跟着各自的原始 todo 走）。 */
+  const steps = standardStepsForTemplate(ctx.template)
+  const mapped = todos.map((item, index) => ({
+    item,
+    content: curatedStandardStep(item.content, ctx.template, index, item.status, used),
+  }))
+  const orderOf = (s: string): number => {
+    const i = steps.indexOf(s)
+    return i < 0 ? 999 : i
+  }
+  mapped.sort((a, b) => orderOf(a.content) - orderOf(b.content))
+  return mapped.map(({ item, content }) => ({
+    content,
+    status: item.status,
+    activeForm: undefined,
+    result: undefined,
+    error: item.error !== undefined ? '这一步没有完成，请稍后重试' : undefined,
+    sourceKey: item.content,
+  }))
 }

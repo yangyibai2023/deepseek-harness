@@ -81,11 +81,13 @@ describe('O548 template todo wrapper', () => {
       { content: '写入 /tmp/out.json', status: 'pending' as const },
     ]
     const view = wrapTemplateTodos(raw, undefined, { encapsulated: true, template: '视频复刻' })
-    expect(view.map(item => item.content)).toEqual(['生成视频', '确认方案', '准备素材'])
-    expect(view[0]?.sourceKey).toBe(raw[0]?.content)
-    expect(view[0]?.result).toBeUndefined()
-    expect(view[1]?.activeForm).toBeUndefined()
-    expect(view.map(item => item.status)).toEqual(['completed', 'in_progress', 'pending'])
+    /* ⭐O616（R4）：按模板标准步骤顺序展示（确认方案→准备素材→生成视频），状态跟随原始 todo。 */
+    expect(view.map(item => item.content)).toEqual(['确认方案', '准备素材', '生成视频'])
+    expect(view[0]?.sourceKey).toBe(raw[1]?.content)
+    expect(view[2]?.sourceKey).toBe(raw[0]?.content)
+    expect(view[2]?.result).toBeUndefined()
+    expect(view[0]?.activeForm).toBeUndefined()
+    expect(view.map(item => item.status)).toEqual(['in_progress', 'pending', 'completed'])
   })
 
   it('O559 shows only curated standard steps (drops model work text, activeForm and result)', () => {
@@ -112,6 +114,21 @@ describe('O548 template todo wrapper', () => {
     expect(gen[0]?.content).toBe('看懂原片'.length > 0 && gen[0]?.content !== '' ? gen[0]!.content : '生成视频')
     expect(gen[0]?.activeForm).toBeUndefined()
     expect(gen[0]?.result).toBeUndefined()
+  })
+
+  it('O616 orders model todos by standard template step order', () => {
+    const view = wrapTemplateTodos(
+      [
+        { content: '确认方案', status: 'in_progress' },
+        { content: '生成视频', status: 'pending' },
+        { content: '拆解原片镜头', status: 'completed' },
+        { content: '合成交付', status: 'pending' },
+      ],
+      undefined,
+      { encapsulated: true, template: '视频复刻' },
+    )
+    expect(view.map(item => item.content)).toEqual(['看懂原片', '确认方案', '生成视频', '合成交付'])
+    expect(view.find(item => item.content === '看懂原片')?.status).toBe('completed')
   })
 
   it('maps template label with stage suffix and generic fallback', () => {
