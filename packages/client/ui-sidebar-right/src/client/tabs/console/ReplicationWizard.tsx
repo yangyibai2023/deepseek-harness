@@ -2652,6 +2652,26 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
            * ⛔ 不再写「${w.stage}中…」这种暗示"正在高速推进"的说法。 */
           setProg(p => (floor > p.pct ? { pct: floor, text: `已进入「${w.stage}」阶段（等待真实进度）` } : p))
         }
+        /* ⭐⭐O616（R4，1222）：生成屏读**真实分段进度**（/hl/task-progress ← 任务目录 seg 台账），
+         * 有真实段数后覆盖 68% 台阶下限；缺少任务目录时如实显示「正在准备分段…」。 */
+        if (screen === 'generating') {
+          try {
+            const tr = await fetch(`/hl/task-progress?session=${encodeURIComponent(sessionId)}`).then(r => r.json()) as {
+              ok?: boolean
+              known?: boolean
+              total?: number
+              done?: number
+              submitted?: number
+              pct?: number
+              text?: string
+            }
+            if (tr.ok === true && tr.known === true && typeof tr.pct === 'number' && typeof tr.text === 'string') {
+              const pct = tr.pct
+              const text = tr.text
+              setProg(p => (p.pct === pct && p.text === text ? p : { pct, text }))
+            }
+          } catch { /* 宿主未就绪：继续等待 */ }
+        }
       } catch { /* 宿主未就绪：继续模拟进度 */ }
       /* O175af：失败屏用慢轮询（15s）——只为「左侧恢复后右侧能跟上」，
        * 不需要 2.5s 的高频。正常进度期保持 2.5s。 */
@@ -3252,7 +3272,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     const loadingLabel = analyzing ? '正在拆解' : (inAssembly ? '正在剪辑包装' : '正在生成')
     return shell(
       <div className={css.wizLoading}>
-        <div className={css.wizLoadingPct}>{loadingLabel} {Math.round(prog.pct)}%</div>
+        <div className={css.wizLoadingPct}>{loadingLabel}{prog.pct > 0 ? ` ${Math.round(prog.pct)}%` : ''}</div>
         <div className={css.wizLoadingBar}><div style={{ width: `${prog.pct}%` }} /></div>
         <div className={css.wizLoadingStage}>{prog.text}（进度可在左侧对话查看实时执行）</div>
         {stalled !== null
@@ -3264,13 +3284,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             </button>
           )
           : null}
-        {!analyzing
-          ? (
-            <button type="button" className={css.wizDemoLink} onClick={() => { setResultNote('演示预览：以下为结果页版式，真实成片以左侧对话交付为准。'); goNext('result') }}>
-              预览结果页（演示）
-            </button>
-          )
-          : null}
+        {/* ⭐O616（R4）：生成中隐藏演示链接（避免用户误点跳走）。 */}
       </div>,
     )
   }
