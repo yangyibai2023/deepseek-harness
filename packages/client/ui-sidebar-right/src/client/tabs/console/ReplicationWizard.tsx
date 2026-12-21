@@ -2807,8 +2807,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     try {
       const path = await uploadAsset('video', file)
       setSource({ ...row, path, uploading: false })
+      setUploadNote('')
       registerAsset('视频', file.name, path)
-    } catch {
+    } catch (err) {
+      /* ⭐O634b（1222 实测「传视频传不上去」）：不再静默重置上传框，明确提示原因（登录/磁盘满/格式/过大）。 */
+      setUploadNote(err instanceof Error ? err.message : '视频上传失败，请重试')
       setSource(null)
     }
   }
@@ -3247,6 +3250,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             </div>
           </>
         )}
+        {uploadNote !== '' ? <div className={css.wizSub} style={{ color: '#b45309' }}>{uploadNote}</div> : null}
         <div className={css.wizActions}>
           {primaryBtn('下一步', nextDisabled || cacheChecking, () => { void startAnalyzeFromUpload() })}
         </div>

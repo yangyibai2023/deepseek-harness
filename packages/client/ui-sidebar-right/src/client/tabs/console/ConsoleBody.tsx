@@ -175,8 +175,9 @@ export async function uploadAsset(kind: 'video' | 'image' | 'audio', file: File)
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ data, mimeType: file.type || (kind === 'video' ? 'video/mp4' : 'image/png'), name: file.name }),
   })
-  const json = (await res.json()) as { ok?: boolean; path?: string }
-  if (!json.ok || typeof json.path !== 'string') throw new Error('上传失败')
+  const json = (await res.json()) as { ok?: boolean; path?: string; message?: string; error?: string }
+  /* ⭐O634b：上传失败把宿主给的真实原因抛给调用方展示（⛔ 不再一律「上传失败」静默）。 */
+  if (!json.ok || typeof json.path !== 'string') throw new Error(json.message ?? (json.error === 'LOGIN_REQUIRED' ? '登录状态丢失，请重新进入' : '上传失败'))
   return json.path
 }
 
