@@ -2561,6 +2561,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (sessionIdRef.current !== sessionId) return
         const raw = (await res.json()) as WfStateResponse
         const w = raw.workflow ?? raw
+        /* ⭐O637（R2/R4，1222）：会话日志推断（inferred_from=session_log）只用于「历史会话右栏显示」，
+         * ⛔ 不能当真实阶段推进依据（拆解进行中无 workflow_stage 调用时被推断成 done → 提前跳「拆解完成」）。
+         * 推断态一律不触发 analyzing/generating 的 done/失败跳屏；真实 workflow-state 文件出现后再跟随。 */
+        if ((w as { inferred_from?: string }).inferred_from === 'session_log'
+          && (screen === 'analyzing' || screen === 'generating')) return
         const updatedAt = Date.parse(raw.updated_at ?? w.updated_at ?? '')
         if (Number.isFinite(updatedAt) && updatedAt < dispatchTimeRef.current) return
         /* O175 v7（用户实测「拆解失败却显示成功」）：失败必须显性呈现——
