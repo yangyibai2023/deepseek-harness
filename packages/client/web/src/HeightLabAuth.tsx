@@ -9,6 +9,14 @@
  * 邀请码（O78，2026-11-20 用户拍板「取消邀请码限制」）：注册/登录均不再需要邀请码。
  */
 import { useEffect, useRef, useState } from 'react'
+import {
+  pushResultFromAuthResponse,
+  verdictFromMeBody,
+  verdictFromMeError,
+  verdictFromMeStatus,
+  type HostTokenVerdict,
+  type PushTokenToHostResult,
+} from './heightlab-auth-verdict.ts'
 
 const LOGTO_ENDPOINT = 'https://auth.heightlabai.com'
 const LOGTO_APP_ID = 'u3icuh7r31p3jkhrfhjfx'
@@ -122,7 +130,7 @@ function setStoredAccountToken(token: string): void {
   try { localStorage.setItem(ACCOUNT_TOKEN_KEY, token) } catch { /* ignore */ }
 }
 
-async function pushTokenToHost(token: string, refreshToken?: string, accountToken?: string): Promise<{ restartExpected: boolean }> {
+async function pushTokenToHost(token: string, refreshToken?: string, accountToken?: string): Promise<PushTokenToHostResult> {
   try {
     const res = await fetch('/hl/auth', {
       method: 'POST',
@@ -133,17 +141,28 @@ async function pushTokenToHost(token: string, refreshToken?: string, accountToke
         accountToken: accountToken || undefined,
       }),
     })
-    const data = await res.json().catch(() => null)
+    const data = (await res.json().catch(() => null)) as {
+      ok?: unknown
+      refreshToken?: unknown
+      restartExpected?: unknown
+      error?: unknown
+    } | null
     /* O103（2026-11-27）：宿主可能已在后台轮换 refresh token（浏览器副本
      * 陈旧）；/hl/auth 响应回传宿主最终采用的 refresh，此处同步
      * localStorage——双源收敛到宿主单源，下次重推不再是旧的。 */
     if (typeof data?.refreshToken === 'string' && data.refreshToken !== '') {
       if (data.refreshToken !== storedRefreshToken()) setStoredRefreshToken(data.refreshToken)
     }
-    return { restartExpected: data?.restartExpected === true }
-  } catch {
-    // non-fatal: balance routes fall back；无法得知是否需重启时按“不等待”处理。
-    return { restartExpected: false }
+    // O626/O629：以前只取 restartExpected 吞掉非 2xx / ok:false → 本地有 token、
+    // 宿主无会话，主界面假登录。现在必须 res.ok 且 data.ok===true 才算宿主已建会话。
+    const result = pushResultFromAuthResponse(res.ok, res.status, data)
+    if (!result.ok) {
+      console.warn('[hl/auth] pushTokenToHost failed:', res.status, typeof data?.error === 'string' ? data.error : '')
+    }
+    return result
+  } catch (error) {
+    console.warn('[hl/auth] pushTokenToHost network error:', error)
+    return { ok: false, status: 0, restartExpected: false }
   }
 }
 
@@ -166,8 +185,8 @@ function jwtSub(token: string): string | null {
  * JWKS 取不到=离线/认证服务不可达）与 'invalid'（真过期/伪造）必须区分：
  * 旧二态实现把离线也判 false → 登录门清掉本地 token → 用户被登出且离线
  * 重登也失败（「登录已过期」文案还是错的）。unreachable 保留凭据。 */
-type HostTokenVerdict = 'ok' | 'invalid' | 'unreachable'
-
+/* 2026-12-22 O626/O629：三态判定收口到 heightlab-auth-verdict.ts（纯函数）——
+ * 旧实现在网络错误/超时时返回 'invalid'，会把「离线」当「凭据过期」清掉登录态。 */
 async function hostAcceptsToken(token: string): Promise<HostTokenVerdict> {
   try {
     const res = await Promise.race([
@@ -182,23 +201,21 @@ async function hostAcceptsToken(token: string): Promise<HostTokenVerdict> {
       }),
       new Promise<never>((_resolve, reject) => {
         // 校验请求挂起时不能让登录门永远停在 checking（卡粒子）：8s 后按
-        // 无效凭据处理，清掉并落到登录页，用户可重试。
+        // 不可达处理（verdictFromMeError → unreachable），保留本地凭据、落登录页可重试。
         window.setTimeout(() => reject(new Error('me timeout')), 8_000)
       }),
     ])
-    if (res.status === 503) return 'unreachable'
-    if (!res.ok) return 'invalid'
+    const byStatus = verdictFromMeStatus(res.status)
+    if (byStatus !== null) return byStatus
     // token 自校验：解析 JWT payload 的 sub，与 /hl/me 回显的 userId 比对。
     // 拿不到 payload 或对不上 → 视为无效（宁可让用户重登，也不放行）。
-    const expectedSub = jwtSub(token)
-    if (expectedSub === null) return 'invalid'
     const body = (await res.json().catch(() => null)) as { userId?: string } | null
-    /* 2026-11-03 调试：记录 hostAcceptsToken 结果 */
-    console.log('[hl/auth] hostAcceptsToken:', { expectedSub, bodyUserId: body?.userId, match: body?.userId === expectedSub })
-    return body?.userId === expectedSub ? 'ok' : 'invalid'
+    return verdictFromMeBody(jwtSub(token), body)
   } catch (error) {
-    console.log('[hl/auth] hostAcceptsToken error:', error)
-    return 'invalid'
+    /* O626/O629：网络错误/8s 超时按 unreachable 处理（保留本地 token，可重试）；
+     * 旧实现返回 'invalid' → 离线被误判登录过期并清凭据。 */
+    console.warn('[hl/auth] hostAcceptsToken unreachable:', error)
+    return verdictFromMeError()
   }
 }
 
@@ -481,7 +498,19 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
         </button>
 
         {error && (
-          <div role="alert" style={{ ...errorStyle, textAlign: 'center' }}>{error}</div>
+          <>
+            <div role="alert" style={{ ...errorStyle, textAlign: 'center' }}>{error}</div>
+            {/* O629：网络/登录服务不可达时给出明确「重试」入口（保留本地凭据重跑校验，
+                不要求用户重新走一遍登录；也不假装已登录）。 */}
+            <button
+              type="button"
+              className="hl-auth-btn hl-auth-btn-ghost"
+              disabled={busy}
+              onClick={() => { window.location.reload() }}
+            >
+              重试
+            </button>
+          </>
         )}
 
 
@@ -500,8 +529,10 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
               const now = Math.floor(Date.now() / 1000)
               const mockJwt = `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url({ sub: 'hl-e2e-dev', iat: now, exp: now + 90 * 24 * 3600 })}.dev-mock`
               setStoredToken(mockJwt)
-              void pushTokenToHost(mockJwt)
-              window.location.reload()
+              void (async () => {
+                await pushTokenToHost(mockJwt)
+                window.location.reload()
+              })()
             }}
           >
             直接进入（开发测试）
@@ -546,18 +577,63 @@ export function HeightLabAuthGate({
       if (next === 'signed-in') onReady('signed-in')
       else onReady('signed-out', errorMessage)
     }
+    const unreachableMessage = '无法连接登录服务，请检查网络后重试。您的登录状态未失效。'
+    const invalidMessage = '登录凭据无效或已过期，请重新登录。'
+    const clearStoredCredentials = (): void => {
+      try {
+        localStorage.removeItem(TOKEN_KEY)
+        localStorage.removeItem(ACCOUNT_TOKEN_KEY)
+      } catch { /* ignore */ }
+    }
+    const stripCallbackUrl = (): void => {
+      try {
+        window.history.replaceState({}, '', window.location.pathname)
+      } catch { /* ignore */ }
+    }
     void (async () => {
       try {
         if (code) {
           console.log('[hl/auth] exchangeCode start, code length:', code.length)
           const auth = await exchangeCode(code)
           console.log('[hl/auth] exchangeCode result:', auth ? 'success' : 'null')
-          if (auth && await hostAcceptsToken(auth.token)) {
+          if (auth) {
+            /* O626/O629：三态判定单一权威（verdictFromMe* 纯函数）——
+             * 旧实现 `if (auth && await hostAcceptsToken(...))` 把三态字符串当布尔，
+             * 'invalid'/'unreachable' 均为真 → 503 也走 signed-in（假登录）。 */
+            const verdict = await hostAcceptsToken(auth.token)
+            if (verdict === 'unreachable') {
+              /* Logto 换码成功但宿主暂时连不上登录服务：保留刚拿到的凭据
+               * （下次启动 / 点重试自动恢复），但绝不进 signed-in。 */
+              setStoredToken(auth.token)
+              if (auth.refreshToken) setStoredRefreshToken(auth.refreshToken)
+              if (auth.accountToken) setStoredAccountToken(auth.accountToken)
+              stripCallbackUrl()
+              finish('signed-out', unreachableMessage)
+              return
+            }
+            if (verdict === 'invalid') {
+              clearStoredCredentials()
+              stripCallbackUrl()
+              finish('signed-out', invalidMessage)
+              return
+            }
+            /* verdict === 'ok'：仅凭据有效才继续推宿主。 */
             /* O78：注册后不再绑定邀请码（限制已取消）。 */
             setStoredToken(auth.token)
             if (auth.refreshToken) setStoredRefreshToken(auth.refreshToken)
             if (auth.accountToken) setStoredAccountToken(auth.accountToken)
             const pushed = await pushTokenToHost(auth.token, auth.refreshToken ?? undefined, auth.accountToken ?? undefined)
+            /* O626/O629：/hl/auth 非 2xx 或 ok!==true = 宿主没建会话 → 不得 signed-in。 */
+            if (!pushed.ok) {
+              stripCallbackUrl()
+              if (pushed.status === 400 || pushed.status === 401 || pushed.status === 403) {
+                clearStoredCredentials()
+                finish('signed-out', invalidMessage)
+              } else {
+                finish('signed-out', unreachableMessage)
+              }
+              return
+            }
             // HeightLab：首次登录（或登出后重登）宿主会按用户重启并重新导航。
             // 绝不能在旧文档上 finish(signed-in)：10s 空等后挂载真实 UI
             // 会撞上正在重启的 Host，例子页/工作区会永远停在 loading。
@@ -569,57 +645,57 @@ export function HeightLabAuthGate({
                * 否则 AppRoot 永远停留在 checking 阶段（粒子页面）。
                * 壳导航会重启宿主并刷新页面，所以这里先进入主界面没关系。 */
               console.log('[hl/auth] restartExpected, finishing signed-in and waiting for shell navigation')
-              window.history.replaceState({}, '', window.location.pathname)
+              stripCallbackUrl()
               finish('signed-in')
               return
             }
             // Strip the code from the URL.
-            window.history.replaceState({}, '', window.location.pathname)
+            stripCallbackUrl()
             finish('signed-in')
             return
           }
-          try {
-            localStorage.removeItem(TOKEN_KEY)
-            localStorage.removeItem(ACCOUNT_TOKEN_KEY)
-          } catch { /* ignore */ }
+          stripCallbackUrl()
         }
         const existing = storedToken()
         if (existing) {
           const verdict = await hostAcceptsToken(existing)
           if (verdict === 'ok') {
-            await pushTokenToHost(existing, storedRefreshToken() ?? undefined, storedAccountToken() ?? undefined)
-            finish('signed-in')
+            const pushed = await pushTokenToHost(existing, storedRefreshToken() ?? undefined, storedAccountToken() ?? undefined)
+            if (pushed.ok) {
+              finish('signed-in')
+              return
+            }
+            if (pushed.status === 400 || pushed.status === 401 || pushed.status === 403) {
+              clearStoredCredentials()
+              finish('signed-out', invalidMessage)
+              return
+            }
+            /* push 失败（503/网络）：本地凭据仍在，留在登录页可重试（不清态）。 */
+            finish('signed-out', unreachableMessage)
             return
           }
           if (verdict === 'unreachable') {
-            /* O111：网络不可达不清凭据——留在登录页给出可重试的错误条，
-             * 网络恢复后用户点登录（或下次启动）即恢复，不会被误登出。 */
-            finish('signed-out', '无法连接登录服务，请检查网络后重试。您的登录状态未失效。')
+            /* O111/O629：网络不可达不清凭据——留在登录页给出可重试的错误条，
+             * 网络恢复后用户点重试（或下次启动）即恢复，不会被误登出。 */
+            finish('signed-out', unreachableMessage)
             return
           }
           // Invalid or expired credential: never grant access, clear it.
-          try {
-            localStorage.removeItem(TOKEN_KEY)
-            localStorage.removeItem(ACCOUNT_TOKEN_KEY)
-          } catch { /* ignore */ }
+          clearStoredCredentials()
+          finish('signed-out', invalidMessage)
+          return
         }
-        window.history.replaceState({}, '', window.location.pathname)
+        stripCallbackUrl()
         finish('signed-out')
       } catch (error) {
-        // 登录门任何未预期异常都不能卡在 checking（粒子页）：清理凭据、
-        // 剥离回调参数后落到登录页，用户可重试。
-        try {
-          localStorage.removeItem(TOKEN_KEY)
-          localStorage.removeItem(ACCOUNT_TOKEN_KEY)
-        } catch { /* ignore */ }
-        try {
-          window.history.replaceState({}, '', window.location.pathname)
-        } catch { /* ignore */ }
-        finish('signed-out', error instanceof Error ? error.message : String(error))
+        /* O629：未预期异常不因网络波动清掉既有本地凭据；剥离回调参数后落到登录页。 */
+        console.warn('[hl/auth] auth gate failed:', error)
+        stripCallbackUrl()
+        finish('signed-out', '登录校验暂时失败，请检查网络后重试。')
       }
     })()
     watchdog = window.setTimeout(() => {
-      if (!resolved) finish('signed-out', '登录状态校验超时，请重新登录')
+      if (!resolved) finish('signed-out', '登录状态校验超时，请检查网络后重试')
     }, 12_000)
     return () => window.clearTimeout(watchdog)
   }, [onReady])
