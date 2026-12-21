@@ -20,34 +20,35 @@ import pickerCss from './HeightLabModelDefaults.module.css'
 interface Option { id: string; label: string }
 
 /** 展示名优先用产品中文名，未知 id 回退自身。 */
+/* O628-D：显示名去掉供应商前缀（只保留可区分的版本名），不暴露模型供应商。 */
 const TEXT_LABEL: Readonly<Record<string, string>> = {
-  'deepseek-flash': 'DeepSeek V4.1 Flash',
-  'deepseek-v4-flash': 'DeepSeek V4 Flash（旧名）',
-  'deepseek-v4-pro': 'DeepSeek V4 Pro',
-  'claude-sonnet-4-6': 'Claude Sonnet 4.6',
-  'claude-sonnet-5': 'Claude Sonnet 5',
-  'claude-opus-4-6': 'Claude Opus 4.6',
-  'claude-opus-4-7': 'Claude Opus 4.7',
-  'claude-opus-4-8': 'Claude Opus 4.8',
-  'claude-opus-5': 'Claude Opus 5',
-  'gpt-5.6-sol': 'GPT-5.6 Sol',
-  'gpt-5.6-terra': 'GPT-5.6 Terra',
-  'gpt-6-luna': 'GPT-6 Luna',
-  'gpt-6-sol': 'GPT-6 Sol',
-  'gpt-6.1-sol': 'GPT-6.1 Sol',
-  'gpt-6.1-terra': 'GPT-6.1 Terra',
-  'glm-5.2': 'GLM-5.2',
-  'glm-5.3': 'GLM-5.3',
-  'kimi-k2.7': 'Kimi K2.7',
-  'kimi-k3': 'Kimi K3',
-  'qwen3.7-plus': 'Qwen 3.7 Plus',
-  'qwen3.7-max': 'Qwen 3.7 Max',
-  'grok-4.5': 'Grok 4.5',
-  'grok-4.7': 'Grok 4.7',
-  'MiniMax-M3': 'MiniMax M3',
-  'MiniMax-M3.1': 'MiniMax M3.1',
-  'mimo-v2.6-pro': 'MiMo V2.6 Pro',
-  'LongCat-2.0': 'LongCat 2.0',
+  'deepseek-flash': 'V4.1 Flash',
+  'deepseek-v4-flash': 'V4 Flash（旧名）',
+  'deepseek-v4-pro': 'V4 Pro',
+  'claude-sonnet-4-6': 'Sonnet 4.6',
+  'claude-sonnet-5': 'Sonnet 5',
+  'claude-opus-4-6': 'Opus 4.6',
+  'claude-opus-4-7': 'Opus 4.7',
+  'claude-opus-4-8': 'Opus 4.8',
+  'claude-opus-5': 'Opus 5',
+  'gpt-5.6-sol': '5.6 Sol',
+  'gpt-5.6-terra': '5.6 Terra',
+  'gpt-6-luna': '6 Luna',
+  'gpt-6-sol': '6 Sol',
+  'gpt-6.1-sol': '6.1 Sol',
+  'gpt-6.1-terra': '6.1 Terra',
+  'glm-5.2': '5.2',
+  'glm-5.3': '5.3',
+  'kimi-k2.7': 'K2.7',
+  'kimi-k3': 'K3',
+  'qwen3.7-plus': '3.7 Plus',
+  'qwen3.7-max': '3.7 Max',
+  'grok-4.5': '4.5',
+  'grok-4.7': '4.7',
+  'MiniMax-M3': 'M3',
+  'MiniMax-M3.1': 'M3.1',
+  'mimo-v2.6-pro': 'V2.6 Pro',
+  'LongCat-2.0': '2.0',
 }
 
 const IMAGE_LABEL: Readonly<Record<string, string>> = {
@@ -60,7 +61,7 @@ const IMAGE_LABEL: Readonly<Record<string, string>> = {
 }
 
 const VIDEO_LABEL: Readonly<Record<string, string>> = {
-  'MiniMax-H3': 'MiniMax H3',
+  'MiniMax-H3': '视频生成 V3',
 }
 
 interface Mapping { text: string; image: string; video: string }
@@ -82,7 +83,7 @@ const FALLBACK_OPTIONS: Record<keyof Mapping, Option[]> = {
     { id: 'gpt-image-2.6-sunburst', label: IMAGE_LABEL['gpt-image-2.6-sunburst'] ?? 'gpt-image-2.6-sunburst' },
   ],
   video: [
-    { id: 'MiniMax-H3', label: 'MiniMax H3' },
+    { id: 'MiniMax-H3', label: '视频生成 V3' },
   ],
 }
 

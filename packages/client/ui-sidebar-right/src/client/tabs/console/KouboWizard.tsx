@@ -4791,7 +4791,7 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
 
     {hasVideo ? (
       <div style={{ marginTop: 14 }}>
-        <div className={css.wizFieldLabel}>动效包装风格（真实 Remotion 动效 · 左右滑动 · 悬浮播样片 · 换风格/微调零视频生成费）</div>
+        <div className={css.wizFieldLabel}>动效包装风格（真实动效包装 · 左右滑动 · 悬浮播样片 · 换风格/微调零视频生成费）</div>
         <MotionStyleCarousel styles={subStyles} activeId={subStyleId} hoverId={hoverSubId}
           busyId={subBusy ? subStyleId : null}
           onSelect={(st) => { if (!subBusy) { setSubStyleId(st.id); void applySubtitleStyle(st) } }}
