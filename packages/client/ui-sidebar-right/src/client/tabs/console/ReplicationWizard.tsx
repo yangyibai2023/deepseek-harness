@@ -4659,6 +4659,18 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           : null}
         <div className={css.wizActions}>
           {ghostBtn('让 AI 重写一版', () => { void requestCopyDraft(true) })}
+          {/* ⭐1222 实测（S2 换装片：无口播文案，只有 0–2s 一句英文画外音 + BGM）：
+              文案草案为空/正在生成时，用户既不能点「下一步」也不知道该写什么 → 死在此屏。
+              增加一种明确选择：没有口播文案 → 保留原声，直接跳过此屏（仅在不换产品时提供）。 */}
+          {!changes.product && (copyDraft.trim() === '' || copyDraftLoading)
+            ? ghostBtn('没有口播文案，保留原声跳过', () => {
+              userEditedCopyRef.current = true
+              setCopyDraftLoading(false)
+              setCopyMode('keep')
+              setVoiceMode('keep')
+              goNext(nextAfter('copyPreview'))
+            })
+            : null}
           {/* ⭐O476（1214 用户指出）：这一屏只是**确认文案**，真正的生成在最后一步（第 11 步）。
              旧文案「确认，开始生成」会让用户以为点了就出片，实际后面还有 5 步 —— 误导。 */}
           {primaryBtn(
