@@ -246,6 +246,19 @@ export function resolveVoiceChoice(input: {
   return 'ai'
 }
 
+/**
+ * ⭐O614（1222 真机走查补齐）：顶部 › 箭头/前进入驻守卫——目标步未到达（reached 未含下一步）时禁止前进。
+ * 与圆点条 reached 禁用口径一致：可往回看已走过的步，但不能跳到还没走到的步
+ * （防「选片屏不保存直接点顶部箭头绕过校验」）。reached 未传时保持旧行为（兼容未接入的向导）。
+ */
+export function canStepForward<S extends string>(navSeq: readonly S[], navIdx: number, reached?: readonly S[]): boolean {
+  if (navIdx < 0 || navIdx >= navSeq.length - 1) return false
+  const next = navSeq[navIdx + 1]
+  if (next === undefined) return false
+  if (reached !== undefined && !reached.includes(next)) return false
+  return true
+}
+
 /** 实时态：可以出现在步序里（用于显示进度），但**不可回看**、不作为导航落点。 */
 export const TRANSIENT_SCREENS: readonly FlowScreen[] = ['analyzing', 'generating']
 

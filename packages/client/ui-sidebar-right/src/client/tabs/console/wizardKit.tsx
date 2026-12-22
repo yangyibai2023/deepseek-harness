@@ -29,6 +29,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import css from './console.module.css'
+import { canStepForward } from './wizardFlow.ts'
 
 /* ════════════════════════════════════════════════════════════════
  * 一、失败文案脱敏（商业机密红线，所有模板都必须用）
@@ -598,7 +599,8 @@ export function WizardShell<S extends string>(props: {
 }): ReactNode {
   const { tutorial, navSeq, navIdx, labels, stepLabel, onLook, reached, classNames: c, children } = props
   const canGoBack = navIdx > 0
-  const canGoForward = navIdx >= 0 && navIdx < navSeq.length - 1
+  /* ⭐O614：目标步未到达禁止前进（与圆点 reached 口径一致，防顶部箭头绕过选片保存校验）。 */
+  const canGoForward = canStepForward(navSeq, navIdx, reached)
   /* ⚠️ 用下标而不是 lastIndexOf——后者在多步回退后会落到「最后一个同名项」，
    * 导致 navIdx-1 仍是同一屏（1130 实测「点上一步没反应」）。 */
   const goBack = (): void => {
@@ -606,7 +608,8 @@ export function WizardShell<S extends string>(props: {
     if (prev !== undefined) onLook(prev)
   }
   const goForward = (): void => {
-    const next = navIdx >= 0 && navIdx < navSeq.length - 1 ? navSeq[navIdx + 1] : undefined
+    if (!canGoForward) return
+    const next = navSeq[navIdx + 1]
     if (next !== undefined) onLook(next)
   }
   return (
