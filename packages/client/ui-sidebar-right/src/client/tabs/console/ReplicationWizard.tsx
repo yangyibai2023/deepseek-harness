@@ -31,6 +31,7 @@ import {
 } from './wizardFlow.ts'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 import { wrapTemplateTodos } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { buildSpecsPreflight, type SpecsCheckStatus, type SpecsPreflightFacts } from './specsPreflight.ts'
 
 /** ⭐O405/O409：剥离带方括号标记的「替换清单」备注块，防混入文案框并被当台词念出/烧字幕。
  * 只认 `[替换清单]` / `【替换清单】` 标记，避免误删台词里正常出现的这四个字。 */
@@ -620,6 +621,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [resultNote, setResultNote] = useState('')
   /* ⭐O511：拆解结果全量摘要（拆解完成屏用；null=未加载/旧任务无 manifest）。 */
   const [sceneSummary, setSceneSummary] = useState<SceneSummary | null>(null)
+  /* ⭐A4（1222 用户确认效果图后落地）：specs 屏「预检检查卡」——读宿主 /hl/replication-preflight（只读任务产物，不扣费）。 */
+  const [specsFacts, setSpecsFacts] = useState<SpecsPreflightFacts | null>(null)
+  const [specsFactsLoading, setSpecsFactsLoading] = useState(false)
+  const [specsFactsError, setSpecsFactsError] = useState('')
+  const [specsFactsTick, setSpecsFactsTick] = useState(0)
+  const [specsOpen, setSpecsOpen] = useState<Record<string, boolean>>({})
   /* ⭐O417：上传槽类型提示（图片槽收到视频/非图片时明确告知，不再静默吞掉）。 */
   const [uploadNote, setUploadNote] = useState('')
   /* O175aq：失败提示独立存放（只给失败屏用），不与会画在「拆解完成」/「完成了」屏的
@@ -681,6 +688,17 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     hasSceneRef: sceneImgs.length > 0,
   })
   const hasSpeech = contractView.hasSpeech
+  /* ⭐A4（1222）：specs 屏预检结果（纯函数；有阻塞项时禁止「开始生成」）。 */
+  const specsPreflight = buildSpecsPreflight(specsFacts, {
+    contract: contractView,
+    hasSpeech: contractView.hasSpeech,
+    changesProduct: changes.product === true,
+    hasVoiceRef: characterAsset?.audioUrl != null,
+    ratio,
+    resolution,
+    loading: specsFactsLoading,
+    fetchError: specsFactsError,
+  })
   /* O175 v16：成片/原片绝对路径（模型交付时经 workflow_stage 回传，结果页播放器用）。 */
   const [deliverable, setDeliverable] = useState<string | null>(null)
   const [sourceVideo, setSourceVideo] = useState<string | null>(null)
@@ -778,6 +796,31 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     })()
     return () => { cancelled = true }
   }, [hydrated, sessionId, screen])
+  /* ⭐A4（1222）：进 specs 屏读预检事实（任务目录真实产物：清单证据链/帧/ASR/look_refs/产品）。 */
+  useEffect(() => {
+    if (!hydrated || sessionId === '' || screen !== 'specs') return
+    let cancelled = false
+    setSpecsFactsLoading(true)
+    setSpecsFactsError('')
+    void (async () => {
+      try {
+        const res = await fetch(`/hl/replication-preflight?session=${encodeURIComponent(sessionId)}`)
+        const j = (await res.json()) as { ok?: boolean; known?: boolean; facts?: SpecsPreflightFacts }
+        if (cancelled) return
+        if (j?.ok === true && j.known === true && j.facts !== undefined && j.facts !== null) {
+          setSpecsFacts(j.facts)
+        } else {
+          setSpecsFacts(null)
+          setSpecsFactsError(j?.known === false ? '尚未找到任务目录（未完成拆解）' : '预检数据不可用')
+        }
+      } catch {
+        if (!cancelled) { setSpecsFacts(null); setSpecsFactsError('预检请求失败') }
+      } finally {
+        if (!cancelled) setSpecsFactsLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [hydrated, sessionId, screen, specsFactsTick])
   /* ⭐O563：进选段屏时读原片时长与已保存的选段（/hl/trim）。默认全片；用户没动过就不覆盖。 */
   useEffect(() => {
     if (!hydrated || sessionId === '') return
@@ -4708,6 +4751,70 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     : ''
 
   if (screen === 'specs') {
+    const specsStatusText = (s: SpecsCheckStatus): string => (s === 'ok' ? '通过' : s === 'bad' ? '阻塞' : s === 'warn' ? '提示' : '跳过')
+    const specsDotClass = (s: SpecsCheckStatus): string => (s === 'ok' ? css.pfDotOk : s === 'bad' ? css.pfDotBad : s === 'warn' ? css.pfDotWarn : css.pfDotSkip) ?? ''
+    const specsBadgeText = specsFactsLoading ? '预检中…' : specsPreflight.blockers > 0 ? `阻塞 ${String(specsPreflight.blockers)} 项` : '全部通过'
+    const specsCard = (
+      <div className={css.pfCard}>
+        <div className={css.pfHead}>
+          <span className={css.pfTitle}>开始生成前 · 预检检查卡</span>
+          <span className={`${css.pfBadge} ${specsPreflight.blockers > 0 ? css.pfBadgeBad : css.pfBadgeOk}`}>{specsBadgeText}</span>
+        </div>
+        {specsPreflight.blockers > 0
+          ? (
+            <div className={css.pfBanner}>
+              {specsPreflight.items.filter(i => i.status === 'bad').map(i => (
+                <div key={i.id} className={css.pfBannerLine}>
+                  <b>{i.title}</b>：{i.summary}
+                  {i.hint !== undefined ? <div className={css.pfHint}>{i.hint}</div> : null}
+                </div>
+              ))}
+            </div>
+          )
+          : null}
+        {specsFactsError !== '' && !specsFactsLoading
+          ? <div className={css.pfWarn}>{specsFactsError}（可点「重新预检」重试；不阻塞开始生成）</div>
+          : null}
+        <div className={css.pfRows}>
+          {specsPreflight.items.map(item => {
+            const open = specsOpen[item.id] === true
+            return (
+              <div key={item.id} className={css.pfRow}>
+                <button
+                  type="button"
+                  className={css.pfRowHead}
+                  onClick={() => setSpecsOpen(prev => ({ ...prev, [item.id]: !(prev[item.id] === true) }))}
+                >
+                  <span className={`${css.pfDot} ${specsDotClass(item.status)}`} />
+                  <span className={css.pfRowTitle}>{item.title}</span>
+                  <span className={css.pfRowStatus}>{specsStatusText(item.status)}</span>
+                </button>
+                <div className={css.pfRowSummary}>{item.summary}</div>
+                {open
+                  ? (
+                    <div className={css.pfDetail}>
+                      {item.details.map((d, di) => <div key={di} className={css.pfDetailLine}>{d}</div>)}
+                      {item.hint !== undefined ? <div className={css.pfHint}>{item.hint}</div> : null}
+                    </div>
+                  )
+                  : null}
+              </div>
+            )
+          })}
+        </div>
+        <div className={css.pfFoot}>
+          <button
+            type="button"
+            className={`${css.wizBtn} ${css.wizBtnGhost}`}
+            disabled={specsFactsLoading}
+            onClick={() => setSpecsFactsTick(t => t + 1)}
+          >
+            {specsFactsLoading ? '预检中…' : '重新预检'}
+          </button>
+          <span className={css.pfNote}>预检不扣费；阻塞时不可开始生成</span>
+        </div>
+      </div>
+    )
     return shell(
       <>
         <div className={css.wizTitle}>画面与清晰度</div>
@@ -4716,6 +4823,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             正确做法是 duration=ceil(原片)=6s，留出余量。这段说明只是告知用户，
             真正的约束在派发铁律与工具里（code-hard，不靠文案）。 */}
         <div className={css.wizSub}>时长按原片自动向上取整（多留一点余量，保证台词完整不被压缩）；直接点「开始生成」即可。</div>
+        {specsCard}
         {rewriteSummary !== ''
           ? (
             <details style={{ marginTop: 4 }}>
@@ -4786,7 +4894,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           ))}
         </div>
         <div className={css.wizActions}>
-          {primaryBtn('开始生成', false, () => {
+          {primaryBtn('开始生成', specsPreflight.blockers > 0, () => {
           /* ⭐O175cm：二次生成也要刷新派发时刻 + 归零进度（否则首屏显示上一次的 100%）。 */
             dispatchTimeRef.current = Date.now() - 5000
             setProg({ pct: 0, text: '' })
