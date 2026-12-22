@@ -376,17 +376,23 @@ function VideoEmbed({ url, downloadUrl, workspace }: {
   }
   return (
     <div className={css.videoEmbed}>
-      <video
-        src={url}
-        controls
-        preload="metadata"
-        className={css.videoThumb}
-        onClick={(event) => {
+      <div
+        className={css.videoFrame}
+        onClickCapture={(event) => {
+          /* O662：原生 video controls 会吞点击；capture 层保证点视频必进右栏播放。 */
           event.preventDefault()
+          event.stopPropagation()
           pauseAllVideos()
           openInSidebarPreview(url, mediaDisplayName(downloadUrl), 'video')
         }}
-      />
+      >
+        <video
+          src={url}
+          controls
+          preload="metadata"
+          className={css.videoThumb}
+        />
+      </div>
       <div className={css.videoActions}>
         <button type="button" className={css.videoAction} title="在侧栏播放"
           onClick={() => { pauseAllVideos(); openInSidebarPreview(url, mediaDisplayName(downloadUrl), 'video') }}>

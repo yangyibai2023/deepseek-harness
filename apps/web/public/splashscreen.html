@@ -100,6 +100,11 @@
       // 启动面固定白色（默认浅色统一）；无蓝边；克莱因蓝仅用于线稿与脉冲环。
       var PATH = "M1308 1573 c-21 -6 -53 -18 -71 -26 -27 -13 -70 -33 -261 -121 -25 -12 -34 -11 -70 4 -203 90 -416 95 -459 10 -126 -246 599 -834 1025 -832 162 1 206 88 127 247 -16 33 -25 61 -20 63 5 2 26 16 45 31 262 208 132 625 -199 634 -43 1 -95 -3 -117 -10z m11 -90 c0 -5 -3 -9 -9 -11 -5 -2 -10 4 -10 13 0 16 16 14 19 -2z m-39 -16 c0 -12 -146 -87 -170 -87 -33 0 1 31 68 63 84 39 102 44 102 24z m-550 -26 c25 -7 71 -21 104 -33 l58 -21 -88 -42 c-49 -22 -122 -56 -161 -75 -81 -37 -80 -36 -55 -67 l17 -22 40 20 c35 18 174 79 179 79 1 0 0 -18 -2 -40 -8 -76 89 -319 150 -379 35 -34 162 -100 208 -107 35 -6 45 -2 289 113 l54 26 18 -24 c24 -32 49 -105 49 -144 0 -123 -262 -91 -551 66 -314 170 -604 492 -558 617 18 48 131 63 249 33z M424 1156 c-194 -131 -219 -382 -55 -545 80 -80 134 -103 245 -103 99 0 94 -2 421 151 l59 28 -31 17 c-43 22 -37 23 -155 -33 -212 -100 -242 -110 -308 -104 -227 20 -346 261 -224 454 25 40 108 109 130 109 18 0 18 10 -2 38 -20 28 -20 28 -80 -12z"
       var DUR = 4100
+      /* O658（1223）：真实启动进度（由壳 eval 注入 0..1）与单次播放。
+       * 原实现 `% DUR` 循环：宿主/登录慢于 4.1s 就会重播动画（用户看到两次/主题时三次）；
+       * 现改为单次播放，且扫描充能不超过真实进度（壳按阶段推进），播完保持品牌字不消失。 */
+      var realProgress = 0.05
+      try { window.__hlSplashSetProgress = function (p) { var v = Number(p); if (!isNaN(v)) realProgress = Math.max(realProgress, Math.min(1, v)) } } catch (e) {}
       var reduced = false
       try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch (e) {}
       var svg = document.getElementById('logoSvg')
@@ -187,7 +192,8 @@
         // 0.35–1.95 扫描线自下而上充能（无蓝边） / 0.6–2.55 柔光扫过
         // 1.95–2.85 定格脉冲环（细环+高光弧+柔光晕）
         // 2.6–3.65 粒子散开 + Logo 淡出 / 2.95–4.05 品牌字（页面居中下方）+ 柔光扫过
-        var scanP = easeInOutCubic(clamp((t - 0.35) / 1.6))
+        var timeScan = easeInOutCubic(clamp((t - 0.35) / 1.6))
+        var scanP = Math.min(timeScan, realProgress)
         var scanH = 2000 * scanP
         scanRect.setAttribute('y', '0')
         scanRect.setAttribute('height', String(scanH))
@@ -219,8 +225,9 @@
         svg.style.opacity = String(fadeOut)
         svg.style.transform = 'translate(-50%, -50%) scale(' + scale + ')'
 
-        var wordIn = clamp((t - 2.95) / 0.4)
-        var wordOut = clamp((t - 3.75) / 0.3)
+        var wordIn = realProgress >= 0.999 ? clamp((t - 2.95) / 0.4) : 0
+        /* O658：单次播放后保持品牌字（旧实现 3.75s 后淡出再循环 → 用户看到只剩余字/重播）。 */
+        var wordOut = 0
         brandWord.style.opacity = String(wordIn * (1 - wordOut))
         brandWord.style.transform = 'translateX(-50%) translateY(' + ((1 - easeOutCubic(wordIn)) * 12) + 'px)'
         var wp = easeInOutCubic(clamp((t - 3.0) / 0.85))
@@ -303,7 +310,14 @@
 
       var t0 = performance.now()
       function frame(now) {
-        render(((now - t0) % DUR) / 1000)
+        var t = (now - t0) / 1000
+        if (t >= DUR / 1000) {
+          render(DUR / 1000)
+          if (realProgress >= 0.999) return /* 单次播放：播完即定格品牌字，不再循环重播 */
+          requestAnimationFrame(frame) /* 启动慢：停在当前真实进度等壳推进到 1 */
+          return
+        }
+        render(t)
         requestAnimationFrame(frame)
       }
       if (reduced) {

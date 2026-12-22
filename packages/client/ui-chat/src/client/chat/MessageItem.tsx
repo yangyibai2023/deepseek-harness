@@ -316,16 +316,30 @@ function projectUserContent(text: string, sessionLabels: readonly string[] = [],
       : isAudio
         ? `/hl/audios/${scope}${encodeURIComponent(name)}`
         : `/hl/images/${scope}${encodeURIComponent(name)}`
+    const openMediaInSidebar = (): void => {
+      /* O662（1223 真机回归）：用户气泡内上传视频点击必须可靠打开右栏播放——
+       * 原生 controls 会吞掉 video 的 click；用外层容器 capture 兜住并暂停页内所有 video。 */
+      document.querySelectorAll('video').forEach((v) => { try { v.pause() } catch { /* 已停 */ } })
+      const abs = new URL(src, document.baseURI).href
+      window.dispatchEvent(new CustomEvent('hl:sidebar-open-url', {
+        detail: { url: abs, name: name !== '' ? name : '媒体', kind: isAudio ? 'audio' : 'video' },
+      }))
+    }
     parts.push(
       isVideo || isAudio
         ? (
-          <video
+          <div
             key={`media-${m.index}`}
-            src={src}
-            controls
-            preload="metadata"
-            className={css.uploadedMedia}
-          />
+            className={css.uploadedMediaBox}
+            onClickCapture={(event) => { event.preventDefault(); event.stopPropagation(); openMediaInSidebar() }}
+          >
+            <video
+              src={src}
+              controls
+              preload="metadata"
+              className={css.uploadedMedia}
+            />
+          </div>
         )
         : (
           <img

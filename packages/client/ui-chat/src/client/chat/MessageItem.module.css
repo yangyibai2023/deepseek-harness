@@ -366,6 +366,13 @@
 /* ==== HeightLab：上传媒体/GenUI 注入/未知块样式（0.1.5 迁移）==== */
 
 /* HeightLab uploaded-media markers rendered inline inside the user bubble. */
+.uploadedMediaBox {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  cursor: pointer;
+}
+
 .uploadedMedia {
   display: block;
   max-width: min(100%, 320px);
