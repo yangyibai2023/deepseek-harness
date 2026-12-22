@@ -1944,3 +1944,18 @@
 .pfHint { margin-top: 4px; color: #4338ca; }
 .pfFoot { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .pfNote { font-size: 11px; color: #a8aeb5; }
+
+/* O619 方案 A：结果页画面文字质检（只标红不自动重跑） */
+.tqCard { border: 1px solid var(--dsw-alias-state-danger-border, #fecaca); border-radius: 14px; padding: 12px; margin: 10px 0 12px; background: var(--dsw-alias-bg-primary, #fff); min-width: 0; }
+.tqHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.tqTitle { font-size: 13px; font-weight: 700; color: var(--dsw-alias-text-primary, #111); }
+.tqBadge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
+.tqBadgeRed { color: var(--dsw-alias-state-danger, #b91c1c); background: var(--dsw-alias-state-danger-bg, #fef2f2); border-color: var(--dsw-alias-state-danger-border, #fecaca); }
+.tqBadgeOk { color: var(--dsw-alias-state-success, #15803d); background: var(--dsw-alias-state-success-bg, #f0fdf4); border-color: var(--dsw-alias-state-success-border, #bbf7d0); }
+.tqItem { border-top: 1px solid var(--dsw-alias-border-default, #e5e7eb); padding-top: 8px; margin-top: 8px; }
+.tqItemTitle { font-size: 13px; font-weight: 600; color: var(--dsw-alias-state-danger, #b91c1c); margin-bottom: 4px; }
+.tqItemLine { font-size: 12px; color: #595959; line-height: 1.5; word-break: break-word; margin-bottom: 2px; }
+.tqBtnRow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.tqItemAccepted { font-size: 12px; color: #8a9097; padding-top: 6px; margin-top: 6px; border-top: 1px dashed var(--dsw-alias-border-default, #e5e7eb); }
+.tqNote { font-size: 11px; color: #8a9097; margin-top: 6px; }
+

@@ -627,6 +627,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [specsFactsError, setSpecsFactsError] = useState('')
   const [specsFactsTick, setSpecsFactsTick] = useState(0)
   const [specsOpen, setSpecsOpen] = useState<Record<string, boolean>>({})
+  /* ⭐O619 方案 A（1222 用户拍板）：结果页画面文字质检（/hl/segment-qc）；只标红不自动重跑，用户点「重生成这一段 / 接受」。 */
+  const [segQcList, setSegQcList] = useState<Array<{
+    seg: number
+    pass: boolean
+    textQc: { status: string; expectedCount: number; matched: number; missing: string[]; extra: string[]; message: string } | null
+  }>>([])
+  const [textQcAccepted, setTextQcAccepted] = useState<Record<number, boolean>>({})
+  const [textQcRedoBusy, setTextQcRedoBusy] = useState<Record<number, boolean>>({})
+  const [textQcRedoNote, setTextQcRedoNote] = useState('')
   /* ⭐O417：上传槽类型提示（图片槽收到视频/非图片时明确告知，不再静默吞掉）。 */
   const [uploadNote, setUploadNote] = useState('')
   /* O175aq：失败提示独立存放（只给失败屏用），不与会画在「拆解完成」/「完成了」屏的
@@ -821,6 +830,24 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     })()
     return () => { cancelled = true }
   }, [hydrated, sessionId, screen, specsFactsTick])
+  /* ⭐O619 方案 A：结果页读逐段文字质检（宿主 /hl/segment-qc 汇总 qc/seg_XX.json 的 textQc）。 */
+  useEffect(() => {
+    if (!hydrated || sessionId === '' || screen !== 'result') return
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch(`/hl/segment-qc?session=${encodeURIComponent(sessionId)}`)
+        const j = (await res.json()) as {
+          ok?: boolean; known?: boolean
+          segments?: Array<{ seg: number; pass: boolean; textQc: { status: string; expectedCount: number; matched: number; missing: string[]; extra: string[]; message: string } | null }>
+        }
+        if (cancelled) return
+        if (j?.ok === true && j.known === true && Array.isArray(j.segments)) setSegQcList(j.segments)
+        else setSegQcList([])
+      } catch { if (!cancelled) setSegQcList([]) }
+    })()
+    return () => { cancelled = true }
+  }, [hydrated, sessionId, screen, resultNote])
   /* ⭐O563：进选段屏时读原片时长与已保存的选段（/hl/trim）。默认全片；用户没动过就不覆盖。 */
   useEffect(() => {
     if (!hydrated || sessionId === '') return
@@ -4989,7 +5016,29 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     }
   }
 
-  if (screen === 'result') return shell(
+  /** ⭐O619 方案 A：用户点「重生成这一段」才重做该段 1 次（只标红不自动重跑；每段最多 1 次）。 */
+  const redoTextQcSegment = async (seg: number, missing: string[], extra: string[]): Promise<void> => {
+    setTextQcRedoBusy(prev => ({ ...prev, [seg]: true }))
+    setTextQcRedoNote('')
+    const missTxt = missing.length > 0 ? `缺失：${missing.map(x => `「${x}」`).join('、')}；` : ''
+    const extraTxt = extra.length > 0 ? `多余/不一致：${extra.map(x => `「${x}」`).join('、')}；` : ''
+    const text = [
+      `【视频复刻 · 用户明确要求重做第 ${String(seg)} 段（文字质检标红）】`,
+      `- 逐段文字质检标红（只标红不自动重跑）：${missTxt}${extraTxt}`,
+      `- 请只对第 ${String(seg)} 段调用 heightlab_video_generate：segment_index=${String(seg)}、allow_regenerate=true、user_requested_regenerate=true，保持同一份契约与提示词不变重做 1 次（每段最多重做 1 次）；其它段不要动。`,
+      '- 完成后重新调用 heightlab_video_assemble 合成成片（其它参数保持原样），把新成片作为 deliverable 回报。',
+    ].join('\n')
+    try {
+      await sendTask(text, `视频复刻 · 重做第 ${String(seg)} 段`)
+      setTextQcRedoNote(`已下发：重做第 ${String(seg)} 段（只重做该段一次；完成后会刷新成片）。`)
+    } finally {
+      setTextQcRedoBusy(prev => ({ ...prev, [seg]: false }))
+    }
+  }
+  if (screen === 'result') {
+    const textQcRedSegs = segQcList.filter(s => s.textQc !== null && s.textQc.status === 'red' && textQcAccepted[s.seg] !== true)
+    const textQcAcceptedSegs = segQcList.filter(s => s.textQc !== null && s.textQc.status === 'red' && textQcAccepted[s.seg] === true)
+    return shell(
     <>
       <div className={css.wizTitle}>完成了</div>
       <div className={css.wizSub}>{safeNote(resultNote) !== '' ? safeNote(resultNote) : '成片已生成，可直接在下方播放与下载。'}</div>
@@ -5046,6 +5095,52 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       {refineNote !== '' ? (
         <div className={css.wizSub} style={{ marginTop: 6 }}>{refineNote}</div>
       ) : null}
+      {textQcRedSegs.length > 0 || textQcAcceptedSegs.length > 0
+        ? (
+          <div className={css.tqCard}>
+            <div className={css.tqHead}>
+              <span className={css.tqTitle}>画面文字质检（只标红，不自动重跑）</span>
+              <span className={`${css.tqBadge} ${textQcRedSegs.length > 0 ? css.tqBadgeRed : css.tqBadgeOk}`}>
+                {textQcRedSegs.length > 0 ? `标红 ${String(textQcRedSegs.length)} 段` : '已接受'}
+              </span>
+            </div>
+            {textQcRedSegs.map(s => {
+              const t = s.textQc
+              if (t === null) return null
+              const busy = textQcRedoBusy[s.seg] === true
+              return (
+                <div key={s.seg} className={css.tqItem}>
+                  <div className={css.tqItemTitle}>第 {String(s.seg)} 段 · 文字可能没写清（缺失 {String(t.missing.length)} / 多余 {String(t.extra.length)}）</div>
+                  <div className={css.tqItemLine}>{t.message}</div>
+                  {t.missing.length > 0 ? <div className={css.tqItemLine}>缺失：{t.missing.map(x => `「${x}」`).join(' ')}</div> : null}
+                  {t.extra.length > 0 ? <div className={css.tqItemLine}>多余/不一致：{t.extra.map(x => `「${x}」`).join(' ')}</div> : null}
+                  <div className={css.tqBtnRow}>
+                    <button
+                      type="button"
+                      className={`${css.wizBtn} ${css.wizBtnPrimary}`}
+                      disabled={busy}
+                      onClick={() => { void redoTextQcSegment(s.seg, t.missing, t.extra) }}
+                    >
+                      {busy ? '下发中…' : '重生成这一段'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`${css.wizBtn} ${css.wizBtnGhost}`}
+                      onClick={() => setTextQcAccepted(prev => ({ ...prev, [s.seg]: true }))}
+                    >
+                      接受
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+            {textQcAcceptedSegs.map(s => (
+              <div key={`acc-${String(s.seg)}`} className={css.tqItemAccepted}>第 {String(s.seg)} 段 · 已接受（保留当前成片）</div>
+            ))}
+            {textQcRedoNote !== '' ? <div className={css.tqNote}>{textQcRedoNote}</div> : null}
+          </div>
+        )
+        : null}
       {/* ⭐O573（1219 用户令）：每行最多 2 个按钮（否则窄栏会溢出）——上排两个选项，下一步单独一行。 */}
       <div className={css.wizActions}>
         {(upgradedTier ?? resolution) !== '2K'
@@ -5057,7 +5152,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         {primaryBtn('下一步：做标题封面', false, () => goNext('cover'))}
       </div>
     </>,
-  )
+    )
+  }
 
   /* ⭐O175s：封面独立屏（1130 用户拍板「封面应该是下一步」）。
  *
