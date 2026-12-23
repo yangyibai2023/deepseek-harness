@@ -1919,22 +1919,22 @@
 .wizLangHint { margin-top: 6px; font-size: 12px; color: #8a9097; line-height: 1.5; }
 
 /* A4（1222 用户确认效果图）：specs 屏生成前预检（1223 起预检内部化，检查卡不再展示） */
-.pfCard { border: 1px solid var(--dsw-alias-border-default, rgba(127, 127, 127, 0.18)); border-radius: 14px; padding: 12px; margin: 10px 0 12px; background: var(--dsw-alias-bg-primary, #fff); min-width: 0; }
+.pfCard { border: 1px solid var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.18)); border-radius: 14px; padding: 12px; margin: 10px 0 12px; background: var(--dsw-alias-bg-layer-1, #fff); min-width: 0; }
 .pfHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .pfTitle { font-size: 14px; font-weight: 700; color: var(--dsw-alias-text-primary, #111); }
 .pfBadge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
-.pfBadgeOk { color: var(--dsw-alias-state-success, #15803d); background: var(--dsw-alias-state-success-bg, #f0fdf4); border-color: var(--dsw-alias-state-success-border, #bbf7d0); }
-.pfBadgeBad { color: var(--dsw-alias-state-danger, #b91c1c); background: var(--dsw-alias-state-danger-bg, #fef2f2); border-color: var(--dsw-alias-state-danger-border, #fecaca); }
-.pfBanner { margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--dsw-alias-state-danger-border, #fecaca); background: var(--dsw-alias-state-danger-bg, #fef2f2); color: var(--dsw-alias-state-danger, #b91c1c); font-size: 12px; line-height: 1.55; }
+.pfBadgeOk { color: var(--dsw-alias-label-success, #15803d); background: var(--dsw-alias-state-success-tertiary, #f0fdf4); border-color: var(--dsw-alias-state-success-secondary, #bbf7d0); }
+.pfBadgeBad { color: var(--dsw-alias-label-danger, #b91c1c); background: var(--dsw-alias-interactive-bg-hover-danger, #fef2f2); border-color: var(--dsw-alias-state-error-secondary, #fecaca); }
+.pfBanner { margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--dsw-alias-state-error-secondary, #fecaca); background: var(--dsw-alias-interactive-bg-hover-danger, #fef2f2); color: var(--dsw-alias-label-danger, #b91c1c); font-size: 12px; line-height: 1.55; }
 .pfBannerLine { margin-bottom: 4px; }
 .pfWarn { margin-bottom: 8px; padding: 7px 10px; border-radius: 10px; background: rgba(180, 83, 9, 0.08); color: #92400e; font-size: 12px; line-height: 1.5; }
 .pfRows { display: flex; flex-direction: column; gap: 4px; }
 .pfRow { border-radius: 10px; padding: 6px 8px; background: rgba(127, 127, 127, 0.04); min-width: 0; }
 .pfRowHead { display: flex; align-items: center; gap: 8px; width: 100%; border: none; background: none; padding: 0; cursor: pointer; text-align: left; }
 .pfDot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px; }
-.pfDotOk { background: var(--dsw-alias-state-success, #15803d); }
-.pfDotBad { background: var(--dsw-alias-state-danger, #b91c1c); }
-.pfDotWarn { background: var(--dsw-alias-state-warning, #b45309); }
+.pfDotOk { background: var(--dsw-alias-label-success, #15803d); }
+.pfDotBad { background: var(--dsw-alias-label-danger, #b91c1c); }
+.pfDotWarn { background: var(--dsw-alias-label-warning, #b45309); }
 .pfDotSkip { background: #a8aeb5; }
 .pfRowTitle { font-size: 13px; font-weight: 600; color: var(--dsw-alias-text-primary, #111); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pfRowStatus { font-size: 11px; color: #8a9097; flex: 0 0 auto; }
@@ -1946,16 +1946,16 @@
 .pfNote { font-size: 11px; color: #a8aeb5; }
 
 /* O619 方案 A：结果页画面文字质检（只标红不自动重跑） */
-.tqCard { border: 1px solid var(--dsw-alias-state-danger-border, #fecaca); border-radius: 14px; padding: 12px; margin: 10px 0 12px; background: var(--dsw-alias-bg-primary, #fff); min-width: 0; }
+.tqCard { border: 1px solid var(--dsw-alias-state-error-secondary, #fecaca); border-radius: 14px; padding: 12px; margin: 10px 0 12px; background: var(--dsw-alias-bg-layer-1, #fff); min-width: 0; }
 .tqHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .tqTitle { font-size: 13px; font-weight: 700; color: var(--dsw-alias-text-primary, #111); }
 .tqBadge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
-.tqBadgeRed { color: var(--dsw-alias-state-danger, #b91c1c); background: var(--dsw-alias-state-danger-bg, #fef2f2); border-color: var(--dsw-alias-state-danger-border, #fecaca); }
-.tqBadgeOk { color: var(--dsw-alias-state-success, #15803d); background: var(--dsw-alias-state-success-bg, #f0fdf4); border-color: var(--dsw-alias-state-success-border, #bbf7d0); }
-.tqItem { border-top: 1px solid var(--dsw-alias-border-default, #e5e7eb); padding-top: 8px; margin-top: 8px; }
-.tqItemTitle { font-size: 13px; font-weight: 600; color: var(--dsw-alias-state-danger, #b91c1c); margin-bottom: 4px; }
+.tqBadgeRed { color: var(--dsw-alias-label-danger, #b91c1c); background: var(--dsw-alias-interactive-bg-hover-danger, #fef2f2); border-color: var(--dsw-alias-state-error-secondary, #fecaca); }
+.tqBadgeOk { color: var(--dsw-alias-label-success, #15803d); background: var(--dsw-alias-state-success-tertiary, #f0fdf4); border-color: var(--dsw-alias-state-success-secondary, #bbf7d0); }
+.tqItem { border-top: 1px solid var(--dsw-alias-border-l3, #e5e7eb); padding-top: 8px; margin-top: 8px; }
+.tqItemTitle { font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-danger, #b91c1c); margin-bottom: 4px; }
 .tqItemLine { font-size: 12px; color: #595959; line-height: 1.5; word-break: break-word; margin-bottom: 2px; }
 .tqBtnRow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.tqItemAccepted { font-size: 12px; color: #8a9097; padding-top: 6px; margin-top: 6px; border-top: 1px dashed var(--dsw-alias-border-default, #e5e7eb); }
+.tqItemAccepted { font-size: 12px; color: #8a9097; padding-top: 6px; margin-top: 6px; border-top: 1px dashed var(--dsw-alias-border-l3, #e5e7eb); }
 .tqNote { font-size: 11px; color: #8a9097; margin-top: 6px; }
 
