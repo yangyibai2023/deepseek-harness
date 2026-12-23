@@ -290,6 +290,12 @@ export interface LlmModelDiscoveryRequest {
   api?: string
   /** Credential for this interrogation alone; the harness never stores it. */
   apiKey?: string
+  /**
+   * ⭐O646（1223）：显式「获取可用模型 / 连通测试」动作传 true——即使 provider
+   * 是内置目录里的路由，也必须真实请求其 models 端点（目录只补能力元数据），
+   * 而不是直接回静态安装目录（否则拿不到供应商最新模型、也测不了连通）。
+   */
+  fetchLive?: boolean
 }
 
 /** Provider-side discovery request with operation-local cancellation attached. */

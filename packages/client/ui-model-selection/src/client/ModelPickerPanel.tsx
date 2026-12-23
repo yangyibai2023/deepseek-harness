@@ -315,11 +315,15 @@ export function ModelPickerPanel({
       menuCloseTimerRef.current = null
     }
   }
-  const scheduleMenuClose = (onPreviewProvider?: (providerId: string | undefined) => void): void => {
+  const scheduleMenuClose = (onPreviewProvider?: (providerId: string | undefined) => void, delayMs = 150): void => {
+    /* O646（1223 用户实测「鼠标移向二级悬浮窗就消失、选不中」）：二级菜单
+     * 可能翻到面板**左侧**（右缘放不下时），从表头（面板右侧）移过去要走
+     * 100–300px；旧的 150ms 统一延迟在途中就到期把菜单关掉。表头离开改用
+     * 600ms 宽限（进入菜单 mouseenter 即 cancel），菜单自身离开仍 150ms。 */
     menuCloseTimerRef.current = window.setTimeout(() => {
       setPickingProvider(false)
       onPreviewProvider?.(undefined)
-    }, 150)
+    }, delayMs)
   }
   const showHoverCard = (model: ModelRowEntry, element: HTMLElement): void => {
     const meta = modelMeta(model.id)
@@ -548,7 +552,7 @@ export function ModelPickerPanel({
             setPickingProvider(true)
             cancelMenuClose()
           }}
-          onMouseLeave={() => { scheduleMenuClose(onPreviewProvider) }}
+          onMouseLeave={() => { scheduleMenuClose(onPreviewProvider, 600) }}
           onClick={() => { setPickingProvider(true) }}
         >
           {/* N3 v2（用户反馈）：悬浮预览时表头名字/logo 跟随预览供应商。 */}

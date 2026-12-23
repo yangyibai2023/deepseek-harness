@@ -25,7 +25,7 @@
 import { INVALID_CREDENTIAL_CODE, LlmError, normalizeApiKey } from '@deepseek-ai/dsh-llm'
 import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
 import { attributionHeaders } from '@deepseek-ai/dsh-llm'
-import { catalogModels } from './catalog.ts'
+import { catalogModels, catalogProvider } from './catalog.ts'
 
 /**
  * Protocols whose model listing this module can read. OpenAI protocols use
@@ -272,19 +272,28 @@ export async function discoverModels(
 ): Promise<readonly LlmDiscoveredModel[]> {
   // A catalog route already has its answer, and a better one: the installed
   // entries carry context windows and output caps no listing endpoint reports.
-  if (request.provider !== undefined) {
-    const installed = catalogModels(request.provider)
-    if (installed.size > 0) {
-      return [...installed.values()].map(model => ({
-        id: model.id,
-        name: model.name,
-        contextWindow: model.contextWindow,
-        maxTokens: model.maxTokens,
-        inputModalities: [...model.input],
-      }))
-    }
+  /* ⭐O646（1223 用户实测「配 Kimi 只拿到旧 K3，拿不到最新模型；获取可用模型是否真实获取」）：
+   * 旧行为：只要是内置目录里的 provider，**一律不发网络请求**直接回 pi-ai 安装
+   * 目录（静态旧型号）→ 既拿不到供应商最新模型，也测不出连通性。
+   * 现在：只有「没给 baseURL」的元数据查询（ModelListEditor 初始读取默认能力）
+   * 走静态目录；调用方给了 baseURL（设置页 fetch 每次都带）就真实请求
+   * {baseURL}/models，再用安装目录给已知型号补 contextWindow/maxTokens 能力。 */
+  const installed = request.provider !== undefined ? catalogModels(request.provider) : undefined
+  const live = request.fetchLive === true
+  if (installed !== undefined && installed.size > 0 && !live && (request.baseURL === undefined || request.baseURL.length === 0)) {
+    return [...installed.values()].map(model => ({
+      id: model.id,
+      name: model.name,
+      contextWindow: model.contextWindow,
+      maxTokens: model.maxTokens,
+      inputModalities: [...model.input],
+    }))
   }
-  if (request.baseURL === undefined || request.baseURL.length === 0) {
+  /* O646：显式 fetchLive 时即使目录路由没在草稿里写 baseURL，也用安装目录里该
+   * 路由的默认端点做真实请求（如 Moonshot/Kimi → api.moonshot.ai/v1/models）。 */
+  const catalogBase = request.provider !== undefined ? catalogProvider(request.provider)?.baseUrl : undefined
+  const baseURL = request.baseURL !== undefined && request.baseURL.length > 0 ? request.baseURL : catalogBase
+  if (baseURL === undefined || baseURL.length === 0) {
     throw new LlmError(
       `pi-ai ships no catalog for provider "${request.provider ?? ''}", so its models can only come from its`
       + " endpoint; set a baseURL, or enter this provider's models by hand",
@@ -297,14 +306,18 @@ export async function discoverModels(
   // the action from the case it exists for. The cost is a misdirected message
   // when the endpoint speaks something else (an Anthropic gateway answers 401,
   // which reads as a credential problem), and hand-entry remains the way out.
-  const api = request.api ?? 'openai-completions'
+  /* O646：目录路由的真实协议从安装目录取（如 anthropic 系）；无目录时沿用默认。 */
+  const catalogApi = installed !== undefined && installed.size > 0
+    ? [...installed.values()][0]?.api
+    : undefined
+  const api = request.api ?? catalogApi ?? 'openai-completions'
   if (!LISTABLE_PROTOCOLS.has(api)) {
     throw new LlmError(
       `pi-ai protocol "${api}" has no model listing this build can read; enter this provider's models by hand`,
       'DISCOVERY_UNSUPPORTED',
     )
   }
-  const url = listingUrl(request.baseURL, api)
+  const url = listingUrl(baseURL, api)
   // A key typed into the form wins: it may replace the stored key that is
   // failing. The stored profile is asked past the catalog and protocol checks,
   // and its credential resolver remains lazy so a typed key cannot fail over a
@@ -359,5 +372,16 @@ export async function discoverModels(
   } catch (error: unknown) {
     throw new LlmError(`${url} did not answer with JSON`, 'DISCOVERY_FAILED', { cause: error })
   }
-  return readListing(body)
+  const listed = readListing(body)
+  if (installed === undefined || installed.size === 0) return listed
+  return listed.map((model) => {
+    const known = installed.get(model.id)
+    if (known === undefined) return model
+    return {
+      ...model,
+      ...model.contextWindow === undefined ? { contextWindow: known.contextWindow } : {},
+      ...model.maxTokens === undefined ? { maxTokens: known.maxTokens } : {},
+      inputModalities: [...known.input],
+    }
+  })
 }

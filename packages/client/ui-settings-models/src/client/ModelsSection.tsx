@@ -309,6 +309,10 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     }).catch(() => { if (!cancelled) setEntitlements({ customProviders: false }) })
     return () => { cancelled = true }
   }, [])
+  /* O646：权益失效（非旗舰/降级）时立刻收起可能开着的添加卡片（纵深防御）。 */
+  useEffect(() => {
+    if (entitlements !== null && !entitlements.customProviders) setAddOpen(false)
+  }, [entitlements])
   const [addMode, setAddMode] = useState<AddMode>('catalog')
   /** The modes shown since the add card opened; each keeps its panel mounted. */
   const [visited, setVisited] = useState<ReadonlySet<AddMode>>(() => new Set())
@@ -327,6 +331,10 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     // Announced only once the refreshed directory is in the snapshot the
     // notice reads its name from: an apply can rename the route, and the
     // target captured when the card opened still carries the old name.
+    /* ⭐O646（1223）：保存自定义模型后广播目录变更——pi-ai 插件对 config 变更
+     * 是响应式的，但输入框选择器的目录缓存不会自动失效；选择器监听此事件
+     * 立即刷新（否则「添加成功但选择器里选不到」，用户实测）。 */
+    try { window.dispatchEvent(new CustomEvent('hl:model-catalog-changed')) } catch { /* 非浏览器环境 */ }
     void controller.load().then(() => { setSavedTarget(target) })
   }
 
@@ -419,7 +427,12 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   // One fact decides both first-run postures on this page and the onboarding
   // step: whether the user already has a provider to talk to.
   const anyUsable = state.rows.some(providerUsable)
-  const configured = state.rows.filter(row => row.configured)
+  /* ⭐O646（1223 用户令）：所有自定义/第三方模型 = 旗舰（或企业）专属。entitlements
+   * 未加载/不可用时按 false（安全默认）。下列两处门控覆盖「第三方内置目录」
+   * 与「自定义模型 API」两个入口——此前只挡了 custom tab，目录 tab 未挡。 */
+  const customAllowed = entitlements?.customProviders === true
+  const configured = state.rows.filter(row => row.configured
+    && (customAllowed || row.entry.provider === HEIGHTLAB_OFFICIAL_PROVIDER))
   const configurable = state.rows.filter(row => state.namespaces.has(row.entry.settingsNs))
   const addable: AddableRow[] = state.rows.flatMap((row) => {
     const namespace = state.namespaces.get(row.entry.settingsNs)
@@ -437,11 +450,11 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   // refresh that changes which modes are offered can never leave the card
   // without a panel.
   const catalogOffered = configurable.length > 0
-  const catalogEnabled = addable.length > 0
+  // ⭐O646（1223）：第三方模型提供商（内置目录）同样是旗舰/企业专属——非旗舰
+  // 连目录 tab 都不可用、添加卡片也不渲染（用户令：所有自定义模型含第三方）。
+  const catalogEnabled = addable.length > 0 && customAllowed
   const customOffered = piAi !== undefined
-  // 2026-11-03（0.5.3 批 S1，S-3）：自定义 provider **仅旗舰**可用。
-  // entitlements 未加载时按 false（安全默认）；非旗舰连 tab 都不出现。
-  const customEnabled = protocols.length > 0 && entitlements?.customProviders === true
+  const customEnabled = protocols.length > 0 && customAllowed
   const bothOffered = catalogOffered && customOffered
   const mode: AddMode = bothOffered ? addMode : customOffered ? 'custom' : 'catalog'
   const mounted = (candidate: AddMode): boolean => mode === candidate || visited.has(candidate)
@@ -620,7 +633,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
         })}
       </ul>
       <div className={styles['addBlock']}>
-        {addOpen
+        {addOpen && customAllowed
           ? (
             <div className={styles['addCard']}>
               <div className={styles['addModes']}>
@@ -730,7 +743,12 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                       readOnly={!state.writable}
                       onClose={(changed) => {
                         closeAdd()
-                        if (changed) void controller.load()
+                        if (changed) {
+                          /* O646（1223）：自定义 provider 保存成功 → 通知输入框
+                           * 选择器刷新目录（pi-ai 路由已热注册，只需失效客户端缓存）。 */
+                          try { window.dispatchEvent(new CustomEvent('hl:model-catalog-changed')) } catch { /* 非浏览器环境 */ }
+                          void controller.load()
+                        }
                       }}
                       onBusyChange={setCustomBusy}
                     />

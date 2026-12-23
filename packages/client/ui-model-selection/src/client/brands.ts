@@ -20,5 +20,7 @@ export const BRAND_SVG: Record<string, BrandMark> = {
 export const BRAND_LETTER: Record<string, { color: string; text: string } | undefined> = {
   zhipu: { color: '#4770FF', text: 'Z' },
   step: { color: '#6C5CE7', text: 'S' },
+  /* O646（1223 用户令）：自定义模型组用「自」徽章，不再显示「其他 / ?」。 */
+  custom: { color: '#6B7280', text: '自' },
   other: { color: '#9E9E9E', text: '?' },
 }

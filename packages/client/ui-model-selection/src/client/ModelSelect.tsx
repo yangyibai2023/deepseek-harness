@@ -293,6 +293,17 @@ export function ModelSelect(
     return () => { window.removeEventListener('hl:model-mapping-changed', onMappingChanged) }
   }, [refresh])
 
+  /* ⭐O646（1223）：设置页保存自定义模型（含新增/改名）后刷新目录缓存，
+   * 选择器立即可见（pi-ai 路由已由插件响应式注册，这里只补客户端缓存失效）。 */
+  useEffect(() => {
+    const onCatalogChanged = (): void => {
+      if (refresh !== undefined) refresh()
+      else reload()
+    }
+    window.addEventListener('hl:model-catalog-changed', onCatalogChanged)
+    return () => { window.removeEventListener('hl:model-catalog-changed', onCatalogChanged) }
+  }, [refresh])
+
   // HeightLab：把「是否自定义模型」广播给 Agent 选择器。
   useEffect(() => {
     try {
@@ -480,12 +491,17 @@ export function ModelSelect(
     modelSelectedIds, onModelSelect, onReasoningSelect, reasoningAria, show,
   ]
 
-  /* 根层供应商：只列文本类（图片/视频在设置里单独配）。 */
+  /* 根层供应商：只列文本类（图片/视频在设置里单独配）。
+   * ⭐O646（1223 用户令）：自定义/第三方 provider 的模型不按 id 前缀归「其他」
+   * 也不显示「?」徽章——统一归入「自定义模型」这一组（无问号图标）。 */
+  const CUSTOM_PROVIDER = { id: 'custom', label: '自定义模型' } as const
+  const providerOfChoice = (choice: typeof choices[number]): { id: string; label: string } =>
+    HEIGHTLAB_OFFICIAL_PROVIDERS.has(choice.group.id) ? providerFor(choice.model.id) : CUSTOM_PROVIDER
   const providers: ProviderEntry[] = (() => {
     const byId = new Map<string, { id: string; label: string; models: ModelRowEntry[] }>()
     for (const choice of choices) {
       if (modelCategory(choice.model.id) !== 'text') continue
-      const provider = providerFor(choice.model.id)
+      const provider = providerOfChoice(choice)
       const entry = byId.get(provider.id) ?? { id: provider.id, label: provider.label, models: [] }
       const selected = choice.selection.provider === state.current?.provider
         && choice.selection.model === state.current.model
@@ -505,7 +521,7 @@ export function ModelSelect(
   const [previewProviderId, setPreviewProviderId] = useState<string | undefined>(undefined)
   // 面板关闭时清预览，避免下次打开残留悬浮态。
   useEffect(() => { if (!modelOpen) setPreviewProviderId(undefined) }, [modelOpen])
-  const currentProviderId = currentChoice === undefined ? undefined : providerFor(currentChoice.model.id).id
+  const currentProviderId = currentChoice === undefined ? undefined : providerOfChoice(currentChoice).id
 
   return (
     <div ref={rootRef} className={css.root}>

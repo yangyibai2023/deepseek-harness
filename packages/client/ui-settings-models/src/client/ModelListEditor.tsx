@@ -240,6 +240,9 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         ...probe.baseURL === undefined || probe.baseURL.length === 0 ? {} : { baseURL: probe.baseURL },
         ...probe.api === undefined ? {} : { api: probe.api },
         ...probe.apiKey === undefined ? {} : { apiKey: probe.apiKey },
+        /* ⭐O646（1223）：「获取可用模型」= 真实请求（也是连通测试）——即使内置
+         * 目录路由也走网络，拿供应商最新模型，不再回静态目录。 */
+        fetchLive: true,
       })
       if (answer.kind === 'refused') {
         setFailure(answer.message)
