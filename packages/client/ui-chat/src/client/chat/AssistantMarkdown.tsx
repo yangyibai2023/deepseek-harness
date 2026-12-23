@@ -70,13 +70,16 @@ function heightlabMediaUrl(raw: string, cwd: string | undefined): string | undef
     const repaired = /[\\/]\.heightlab/u.test(value) || !value.includes('.heightlab')
       ? value
       : value.replace(/([^\\/])(\.heightlab)/u, '$1\\$2')
-    return `/hl/local-media?path=${encodeURIComponent(repaired.replace(/\\/gu, '/'))}`
+    const winAbs = repaired.replace(/\\/gu, '/')
+    /* O662-fix2（1223）：URL 末段带文件名——右栏按扩展名选渲染器，无扩展名会退化成「下载查看」。 */
+    return `/hl/local-media/${encodeURIComponent(winAbs.split('/').pop() ?? 'media')}?path=${encodeURIComponent(winAbs)}`
   }
   let abs: string
   if (value.startsWith('/')) abs = value
   else if (cwd !== undefined && cwd !== '') abs = joinWorkspacePath(cwd, value)
   else return undefined
-  return `/hl/local-media?path=${encodeURIComponent(abs)}`
+  /* O662-fix2（1223）：URL 末段带文件名（右栏按扩展名选渲染器）。 */
+  return `/hl/local-media/${encodeURIComponent(abs.split('/').pop() ?? 'media')}?path=${encodeURIComponent(abs)}`
 }
 
 /** 从已渲染媒体的 src（api/file?path= 或 /hl/local-media?path=）还原本地绝对路径。 */
