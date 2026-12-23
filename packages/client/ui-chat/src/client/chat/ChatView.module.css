@@ -73,7 +73,9 @@
   ~ :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))),
 .column:has(> .older) > :global([data-slot="conversation.chat.flow"])
   > :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))) {
-  margin-top: var(--dsh-chat-flow-gap, 6px);
+  /* O651（1223 用户实测）：思考过程与调用工具行间距太挤——默认 6px 提到 10px
+   * （response 12px / turn-process 16px 的特定覆盖不变）。 */
+  margin-top: var(--dsh-chat-flow-gap, 10px);
 }
 
 /* Process rows sit 6px apart; an Assistant response is separated from its
