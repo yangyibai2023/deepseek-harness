@@ -27,6 +27,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  FishLogo,
   IconCheckOutlineRegular, IconChevronRightOutlineRegular,
   MenuSurface, placeOverlay, useAnchoredPosition, useDismissOnOutsidePointer,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -111,6 +112,15 @@ function modelMeta(modelId: string): RatioModelMeta | undefined {
 
 /** N3：供应商品牌标（SVG 品牌标 or 品牌色字母徽章）。 */
 export function BrandMarkIcon({ providerId, size = 14 }: { providerId: string; size?: number }): ReactNode {
+  /* ⭐O646（1223 用户否决灰字「自」徽章）：自定义模型组用我们自己的黑色胶囊
+   * logo（FishLogo 矢量，heightlab-logo 官方描摹）。 */
+  if (providerId === 'custom') {
+    return (
+      <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', color: '#111111' }}>
+        <FishLogo size={size} />
+      </span>
+    )
+  }
   const mark = BRAND_SVG[providerId]
   if (mark !== undefined) {
     return (
@@ -250,7 +260,7 @@ export function ModelPickerPanel({
    *                   maxHeight = 锚点上方余量——面板向上生长，不越出屏幕
    * 两者都用首次判定时的方向，预览切换不再引起任何跳变。 */
   const panelSideRef = useRef<'top' | 'bottom' | null>(null)
-  const panelPinRef = useRef<{ anchorTop: number; side: 'top' | 'bottom'; maxHeight: number } | null>(null)
+  const panelPinRef = useRef<{ anchorTop: number; side: 'top' | 'bottom'; maxHeight: number; top?: number } | null>(null)
 
   // 每次关闭都收起二级浮层：下次打开看到的是当前厂商详情；钉住状态同步失效
   //（下次打开按当时锚点重新判定）。
@@ -441,19 +451,39 @@ export function ModelPickerPanel({
       const maxHeight = side === 'bottom'
         ? Math.max(240, window.innerHeight - MARGIN - (anchor.bottom + GAP))
         : Math.max(240, anchor.top - GAP - MARGIN)
+      const bounded = Math.min(panelMaxHeight, maxHeight)
+      /* ⭐O646 补（1223 用户实测「二级悬浮窗选供应商又跳动/消失」）：top 形态旧实现
+       * 每次按当前内容高度重算 top（anchor.top - GAP - contentH）——悬停供应商行
+       * 预览切换模型数 → 内容高变 → 面板上下移动 → 二级菜单跟着跳走/脱离鼠标。
+       * 现在打开时把 top 也钉死：内容变高改为面板内部滚动（maxHeight 收到
+       * 「钉住 top → 锚点」之间），面板位置全程不动。 */
+      let pinnedTop: number | undefined
+      if (side === 'top') {
+        const measured = panelRef.current?.offsetHeight ?? 0
+        const contentH = measured > 0 ? measured : Math.max(0, anchor.top - GAP - hookTop)
+        pinnedTop = Math.max(MARGIN, anchor.top - GAP - contentH)
+      }
       panelSideRef.current = side
-      panelPinRef.current = { anchorTop: anchor.top, side, maxHeight: Math.min(panelMaxHeight, maxHeight) }
+      panelPinRef.current = {
+        anchorTop: anchor.top, side, maxHeight: bounded,
+        ...pinnedTop === undefined ? {} : { top: pinnedTop },
+      }
       return side === 'bottom'
-        ? { left, top: anchor.bottom + GAP, maxHeight: Math.min(panelMaxHeight, maxHeight) }
-        : { left, top: hookTop, maxHeight: Math.min(panelMaxHeight, maxHeight) }
+        ? { left, top: anchor.bottom + GAP, maxHeight: bounded }
+        : { left, top: pinnedTop as number, maxHeight: Math.min(bounded, Math.max(140, anchor.top - GAP - (pinnedTop as number))) }
     }
     // 已钉住：方向与限高恒定，坐标按钉住的方向算。
     if (pin.side === 'bottom') {
       return { left, top: anchor.bottom + GAP, maxHeight: pin.maxHeight }
     }
-    const host = panelRef.current
-    const contentH = host?.offsetHeight ?? 0
-    return { left, top: Math.max(MARGIN, anchor.top - GAP - contentH), maxHeight: pin.maxHeight }
+    const pinnedTop = pin.top ?? Math.max(MARGIN, anchor.top - GAP - (panelRef.current?.offsetHeight ?? 0))
+    return {
+      left,
+      top: pinnedTop,
+      maxHeight: pin.top === undefined
+        ? pin.maxHeight
+        : Math.min(pin.maxHeight, Math.max(140, anchor.top - GAP - pinnedTop)),
+    }
   })()
 
   /* 二级厂商浮层的位置（2026-10-22 用户第三次校正；2026-11-08 O6 终修）。
@@ -486,7 +516,9 @@ export function ModelPickerPanel({
     if (!Number.isFinite(left) || !Number.isFinite(top)) return { visibility: 'hidden' }
     const width = host.offsetWidth
     const height = host.offsetHeight
-    const key = `${left},${top},${width}`
+    /* ⭐O646 补：键去掉 top——二级菜单在打开时定位一次并冻结，不再因预览切换
+     * 导致的一级面板高度变化重排（旧键含 top，top 一变菜单就跳走/关掉）。 */
+    const key = `${left},${width}`
     const cached = providerMenuStyleRef.current
     if (cached !== null && providerMenuKeyRef.current === key) return cached
     /* O6 第四幕（2026-11-08 用户二次实测「还在跳」+ 本次实测 332→302 跳 30px）：

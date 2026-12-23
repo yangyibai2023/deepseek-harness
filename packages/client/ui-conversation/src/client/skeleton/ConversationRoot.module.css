@@ -1836,6 +1836,13 @@
    * 模板在下方货架内滚，不再从输入卡身后穿过，停靠/缝隙体系失去对象。
    * flex-shrink:0 保持高度稳定。 */
   flex-shrink: 0;
+  /* ⭐O657 补（1223 晚，用户实测「我的工作区 / 项目内修改 点不动」）：
+   * 必须保留**层叠上下文**——InputBar 的 .footer 是 z-index:-1（设计：压在
+   * 卡片玻璃之下）。此前 sticky+z-index:2 提供了上下文；拆 sticky 后一并丢失
+   * → footer 掉到 InputBar 根背景后面，命中测试打到根节点，两个下拉全部点不动。
+   * position:relative + z-index:2 只恢复层叠上下文，不恢复停靠/不改布局几何。 */
+  position: relative;
+  z-index: 2;
   /* O153：折叠时输入卡整体上移（--hl-card-rise 由滚动进度驱动 0→29px），
    * 吃掉与横排条之间 41px 的多余间距，只留一条 12px 的缝。（原实现是
    * transform: translateY(-rise)，已并入上面的 sticky top——见 O173 注。） */

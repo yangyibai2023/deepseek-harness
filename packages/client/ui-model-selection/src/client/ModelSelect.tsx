@@ -338,10 +338,14 @@ export function ModelSelect(
   }
 
   const chooseText = (selection: ModelSelection): void => {
-    // HeightLab 反向校验：自定义模型只能配合「通用助手」使用。
+    // HeightLab 反向校验：自定义模型只配合通用类助手使用（专家模板仍拦截）。
+    // ⭐O646（1223 用户实测）：2026-08-16 旧规则只放行 general-assistant，
+    // 而默认会话是 Colin 全能助理（preset='standard'）→ 选自定义模型必弹
+    // 「自定义只支持通用 AI 助手」。放行 standard / minimal / general-assistant / 空。
     const targetCustom = !HEIGHTLAB_OFFICIAL_PROVIDERS.has(selection.provider)
     const preset = document.body.dataset.hlAgentPreset
-    if (targetCustom && preset !== undefined && preset !== '' && preset !== 'general-assistant') {
+    const genericPreset = preset === undefined || preset === '' || preset === 'general-assistant' || preset === 'standard' || preset === 'minimal'
+    if (targetCustom && !genericPreset) {
       toastSeq.current += 1
       setToast({ seq: toastSeq.current, text: '自定义只支持通用 AI 助手。' })
       return
