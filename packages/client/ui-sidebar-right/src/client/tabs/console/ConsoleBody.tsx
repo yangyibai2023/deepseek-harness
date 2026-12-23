@@ -1682,10 +1682,22 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
      *    被用户判定「都挤一块儿，又丑，而且就是不对」。已整族删除。
      * ⛔ 不许砍掉提示行（「也不能一句提示都没有，不然用户不知道填什么」）。 */
     const sections = templateSchema.sections
-    const dispatchTask = (): void => {
+    /* O627（1223 用户实测「模板任务全文直出用户气泡暴露 skill 名」）：通用模板工作台
+     * 改走专属向导同款「隐藏注入」通道——长任务文本 POST /hl/wizard-task 落文件，
+     * 由 dispatch 在 pre-step 注入模型上下文（不是用户可见消息）；用户气泡只留一句人话。
+     * 必须先 await 落盘再发消息：否则 pre-step 读不到任务文件 → 任务丢失。 */
+    const dispatchTask = async (): Promise<void> => {
+      const label = templateName || templateSchema.title
       /* O548：通用模板工作台派发 → 该会话是模板会话。 */
-      markTemplateSessionAndPersist(sessionId, templateName || templateSchema.title)
-      window.dispatchEvent(new CustomEvent('hl:send-template', { detail: { text: taskText } }))
+      markTemplateSessionAndPersist(sessionId, label)
+      try {
+        await fetch('/hl/wizard-task', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session: sessionId, label, prompt: taskText }),
+        })
+      } catch { /* 宿主不在线时仍发消息（模型看不到任务） */ }
+      window.dispatchEvent(new CustomEvent('hl:send-template', { detail: { text: `请按「${label}」继续（任务参数已由右侧创作控制台下发）。` } }))
     }
 
     /** 字段提示（规范 §7）：hint → placeholder → 类型默认，保证每屏都有提示。 */
@@ -1850,7 +1862,7 @@ export function ConsoleBody(props: ConsoleBodyProps): ReactNode {
             onClick={() => { gotoStep(current - 1) }}>
             上一步
           </button>
-          <button type="button" className={`${css.wizBtn} ${css.wizBtnPrimary}`} onClick={dispatchTask}>
+          <button type="button" className={`${css.wizBtn} ${css.wizBtnPrimary}`} onClick={() => { void dispatchTask() }}>
             {templateSchema.actionLabel}
           </button>
         </div>
