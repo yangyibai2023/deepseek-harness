@@ -105,8 +105,10 @@
        * 现改为单次播放，且扫描充能不超过真实进度（壳按阶段推进），播完保持品牌字不消失。 */
       var realProgress = 0.05
       try { window.__hlSplashSetProgress = function (p) { var v = Number(p); if (!isNaN(v)) realProgress = Math.max(realProgress, Math.min(1, v)) } } catch (e) {}
+      /* O633（1223 Windows 云机实测）：Windows（RDP/最佳性能）常报 prefers-reduced-motion: reduce，
+       * 旧逻辑直接 renderStatic → 只剩大胶囊+品牌字、无蓝图描边→扫描充能→脉冲环→粒子散开。
+       * 品牌动画是一次性非循环的启动仪式 → reduced 也照常播完整动画（不再静态兜底）。 */
       var reduced = false
-      try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch (e) {}
       var svg = document.getElementById('logoSvg')
       var pOutline = document.getElementById('pOutline')
       var pFill = document.getElementById('pFill')
