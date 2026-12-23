@@ -116,21 +116,20 @@ function modelCategory(modelId: string): ModelCategory {
 }
 
 /** HeightLab：文本模型按厂商分组（三级菜单的第二级）。 */
-/* O628-D（1222 防逆向）：模型选择器只显示中性分类名，不暴露模型供应商名（内部分组 id 仅供 match）。 */
 const TEXT_PROVIDERS: ReadonlyArray<{ id: string; label: string; match: (id: string) => boolean }> = [
-  { id: 'openai', label: '创作模型', match: id => id.startsWith('gpt-') },
-  { id: 'deepseek', label: '通用模型', match: id => id.startsWith('deepseek-') },
-  { id: 'anthropic', label: '均衡模型', match: id => id.startsWith('claude-') },
-  { id: 'google', label: '多模态模型', match: id => id.startsWith('gemini-') },
-  { id: 'moonshot', label: '长文本模型', match: id => id.startsWith('kimi-') },
-  { id: 'zhipu', label: '中文模型', match: id => id.startsWith('glm-') },
-  { id: 'qwen', label: '通用对话', match: id => id.startsWith('qwen') },
-  { id: 'xai', label: '推理模型', match: id => id.startsWith('grok-') },
-  { id: 'minimax', label: '视频模型', match: id => id.startsWith('minimax-') },
-  { id: 'doubao', label: '短视频模型', match: id => id.startsWith('doubao-') },
-  { id: 'step', label: '极速模型', match: id => id.startsWith('step-') },
-  { id: 'xiaomi', label: '轻量模型', match: id => id.startsWith('mimo-') },
-  { id: 'longcat', label: '长上下文', match: id => id.toLowerCase().startsWith('longcat-') },
+  { id: 'openai', label: 'OpenAI', match: id => id.startsWith('gpt-') },
+  { id: 'deepseek', label: 'DeepSeek', match: id => id.startsWith('deepseek-') },
+  { id: 'anthropic', label: 'Anthropic (Claude)', match: id => id.startsWith('claude-') },
+  { id: 'google', label: 'Google (Gemini)', match: id => id.startsWith('gemini-') },
+  { id: 'moonshot', label: 'Moonshot (Kimi)', match: id => id.startsWith('kimi-') },
+  { id: 'zhipu', label: '智谱 (GLM)', match: id => id.startsWith('glm-') },
+  { id: 'qwen', label: '通义 (Qwen)', match: id => id.startsWith('qwen') },
+  { id: 'xai', label: 'xAI (Grok)', match: id => id.startsWith('grok-') },
+  { id: 'minimax', label: 'MiniMax', match: id => id.startsWith('minimax-') },
+  { id: 'doubao', label: '字节跳动 (豆包)', match: id => id.startsWith('doubao-') },
+  { id: 'step', label: '阶跃星辰 (Step)', match: id => id.startsWith('step-') },
+  { id: 'xiaomi', label: '小米 (MiMo)', match: id => id.startsWith('mimo-') },
+  { id: 'longcat', label: '美团 (LongCat)', match: id => id.toLowerCase().startsWith('longcat-') },
   { id: 'other', label: '其他', match: () => true },
 ]
 
@@ -146,7 +145,7 @@ const IMAGE_MODEL_LABELS: Record<string, string> = {
 }
 
 const VIDEO_MODEL_LABELS: Record<string, string> = {
-  'MiniMax-H3': '视频生成 V3',
+  'MiniMax-H3': 'MiniMax H3',
 }
 
 const CATEGORY_DEFAULTS: Record<ModelCategory, string> = {
