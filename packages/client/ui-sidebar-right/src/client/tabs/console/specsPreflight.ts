@@ -1,5 +1,6 @@
 /**
- * ⭐A4（2026-12-22 用户确认效果图后落地）：specs 屏「开始生成前 · 预检检查卡」纯逻辑。
+ * ⭐A4（2026-12-22 用户确认效果图后落地）：specs 屏生成前预检纯逻辑。
+ * ⭐1223 用户令「预检是内部的」：检查卡撤出用户界面，本模块只在后台静默运行。
  *
  * 数据来源：宿主 /hl/replication-preflight?session= → 任务目录真实产物 facts（只读、不扣费）。
  * 本模块纯函数（零 fs/网络）：输入 facts + 客户端契约/参数 → 输出检查项（通过/提示/阻塞/跳过）、
@@ -118,7 +119,7 @@ export function buildSpecsPreflight(facts: SpecsPreflightFacts | null, input: Sp
       status: input.loading === true ? 'skip' : 'warn',
       summary: input.loading === true
         ? '正在读取任务目录产物…'
-        : (input.fetchError !== undefined && input.fetchError !== '' ? input.fetchError : '尚未取到任务目录产物（可点「重新预检」重试；不阻塞开始生成）'),
+        : (input.fetchError !== undefined && input.fetchError !== '' ? input.fetchError : '尚未取到任务目录产物（属暂态，稍候自动重试；不阻塞开始生成）'),
       details: ['预检不扣费；读取失败时保持可开始生成，不阻塞向导。'],
     })
   } else {
@@ -273,7 +274,7 @@ export function buildSpecsPreflight(facts: SpecsPreflightFacts | null, input: Sp
           '模型端口：resolution 768P/2K；wire 四档 480P/768P/1080P/2K；aspectRatio 六档；duration 整数 4–15 秒（生成时按段取整）',
           '参考图数量按已生成产物估算（造型图/人脸锚点/产品白底图）；提交时生成工具会按端口表再校验一次' + (durationOk ? '' : ''),
         ],
-        ...(badParts.length > 0 ? { hint: '【能力提示】H3 端口校验失败：调整画面比例/清晰度或减少参考素材后重新预检。' } : {}),
+        ...(badParts.length > 0 ? { hint: '【能力提示】H3 端口校验失败：调整画面比例/清晰度或减少参考素材后稍候重试。' } : {}),
       })
     }
   }

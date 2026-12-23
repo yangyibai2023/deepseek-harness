@@ -1918,7 +1918,7 @@
 }
 .wizLangHint { margin-top: 6px; font-size: 12px; color: #8a9097; line-height: 1.5; }
 
-/* A4（1222 用户确认效果图）：specs 屏「开始生成前 · 预检检查卡」 */
+/* A4（1222 用户确认效果图）：specs 屏生成前预检（1223 起预检内部化，检查卡不再展示） */
 .pfCard { border: 1px solid var(--dsw-alias-border-default, rgba(127, 127, 127, 0.18)); border-radius: 14px; padding: 12px; margin: 10px 0 12px; background: var(--dsw-alias-bg-primary, #fff); min-width: 0; }
 .pfHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .pfTitle { font-size: 14px; font-weight: 700; color: var(--dsw-alias-text-primary, #111); }

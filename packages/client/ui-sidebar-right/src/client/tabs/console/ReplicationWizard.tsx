@@ -31,7 +31,7 @@ import {
 } from './wizardFlow.ts'
 import { characterVoiceDirective, fetchCombinedVoices } from './voiceOptions.js'
 import { wrapTemplateTodos } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { buildSpecsPreflight, type SpecsCheckStatus, type SpecsPreflightFacts } from './specsPreflight.ts'
+import { buildSpecsPreflight, type SpecsPreflightFacts } from './specsPreflight.ts'
 
 /** ⭐O405/O409：剥离带方括号标记的「替换清单」备注块，防混入文案框并被当台词念出/烧字幕。
  * 只认 `[替换清单]` / `【替换清单】` 标记，避免误删台词里正常出现的这四个字。 */
@@ -625,8 +625,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [specsFacts, setSpecsFacts] = useState<SpecsPreflightFacts | null>(null)
   const [specsFactsLoading, setSpecsFactsLoading] = useState(false)
   const [specsFactsError, setSpecsFactsError] = useState('')
-  const [specsFactsTick, setSpecsFactsTick] = useState(0)
-  const [specsOpen, setSpecsOpen] = useState<Record<string, boolean>>({})
+  const [specsFactsTick] = useState(0)
   /* ⭐O619 方案 A（1222 用户拍板）：结果页画面文字质检（/hl/segment-qc）；只标红不自动重跑，用户点「重生成这一段 / 接受」。 */
   const [segQcList, setSegQcList] = useState<Array<{
     seg: number
@@ -4778,70 +4777,34 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     : ''
 
   if (screen === 'specs') {
-    const specsStatusText = (s: SpecsCheckStatus): string => (s === 'ok' ? '通过' : s === 'bad' ? '阻塞' : s === 'warn' ? '提示' : '跳过')
-    const specsDotClass = (s: SpecsCheckStatus): string => (s === 'ok' ? css.pfDotOk : s === 'bad' ? css.pfDotBad : s === 'warn' ? css.pfDotWarn : css.pfDotSkip) ?? ''
-    const specsBadgeText = specsFactsLoading ? '预检中…' : specsPreflight.blockers > 0 ? `阻塞 ${String(specsPreflight.blockers)} 项` : '全部通过'
-    const specsCard = (
-      <div className={css.pfCard}>
-        <div className={css.pfHead}>
-          <span className={css.pfTitle}>开始生成前 · 预检检查卡</span>
-          <span className={`${css.pfBadge} ${specsPreflight.blockers > 0 ? css.pfBadgeBad : css.pfBadgeOk}`}>{specsBadgeText}</span>
-        </div>
-        {specsPreflight.blockers > 0
-          ? (
-            <div className={css.pfBanner}>
-              {specsPreflight.items.filter(i => i.status === 'bad').map(i => (
-                <div key={i.id} className={css.pfBannerLine}>
-                  <b>{i.title}</b>：{i.summary}
-                  {i.hint !== undefined ? <div className={css.pfHint}>{i.hint}</div> : null}
-                </div>
-              ))}
-            </div>
-          )
-          : null}
-        {specsFactsError !== '' && !specsFactsLoading
-          ? <div className={css.pfWarn}>{specsFactsError}（可点「重新预检」重试；不阻塞开始生成）</div>
-          : null}
-        <div className={css.pfRows}>
-          {specsPreflight.items.map(item => {
-            const open = specsOpen[item.id] === true
-            return (
-              <div key={item.id} className={css.pfRow}>
-                <button
-                  type="button"
-                  className={css.pfRowHead}
-                  onClick={() => setSpecsOpen(prev => ({ ...prev, [item.id]: !(prev[item.id] === true) }))}
-                >
-                  <span className={`${css.pfDot} ${specsDotClass(item.status)}`} />
-                  <span className={css.pfRowTitle}>{item.title}</span>
-                  <span className={css.pfRowStatus}>{specsStatusText(item.status)}</span>
-                </button>
-                <div className={css.pfRowSummary}>{item.summary}</div>
-                {open
-                  ? (
-                    <div className={css.pfDetail}>
-                      {item.details.map((d, di) => <div key={di} className={css.pfDetailLine}>{d}</div>)}
-                      {item.hint !== undefined ? <div className={css.pfHint}>{item.hint}</div> : null}
-                    </div>
-                  )
-                  : null}
-              </div>
-            )
-          })}
-        </div>
-        <div className={css.pfFoot}>
-          <button
-            type="button"
-            className={`${css.wizBtn} ${css.wizBtnGhost}`}
-            disabled={specsFactsLoading}
-            onClick={() => setSpecsFactsTick(t => t + 1)}
-          >
-            {specsFactsLoading ? '预检中…' : '重新预检'}
-          </button>
-          <span className={css.pfNote}>预检不扣费；阻塞时不可开始生成</span>
-        </div>
-      </div>
-    )
+    /* ⭐1223（用户令「预检是内部的」）：检查卡整卡撤出用户界面。
+     * 预检仍在后台静默运行（宿主 /hl/replication-preflight，不扣费）：
+     *  - 全部通过 → 「开始生成」可用，用户无感；
+     *  - 有阻塞 → 「开始生成」保持禁用（不放行注定失败/乱扣费的任务），
+     *    只在按钮上方显示一句用户能懂的提示（不展示内部检查清单/字段名/工具名）；
+     *    明细始终写宿主日志，供内部排查。
+     * 自动消化：预检事实在进入本屏时采集，绝大多数「阻塞」是前序步骤数据
+     * 尚在落盘的暂态，稍候重进本屏即自动消化（fail-open 不扣费）。 */
+    const SPECS_USER_LINES: Record<string, string> = {
+      manifest: '分镜清单还没准备好，正在自动补齐',
+      contract: '改造方案还在生成中',
+      'look-refs': '造型参考图还没就绪，可在上一步补充',
+      product: '产品图还在处理中',
+      'asr-voice': '口播与声音参考还没准备好',
+      'prompt-budget': '提示词预算还在确认',
+      'h3-ports': '时长估算还没完成',
+    }
+    const specsBadItem = specsFactsLoading ? undefined : specsPreflight.items.find(i => i.status === 'bad')
+    const specsHint = specsFactsLoading
+      ? '正在做最后的准备…'
+      : specsBadItem !== undefined
+        ? `准备工作还没完成：${SPECS_USER_LINES[specsBadItem.id] ?? '正在自动处理，请稍候再试'}。`
+        : ''
+    const specsCard = specsHint === ''
+      ? null
+      : (
+        <div className={css.pfNote} style={{ margin: '2px 0 10px' }}>{specsHint}</div>
+      )
     return shell(
       <>
         <div className={css.wizTitle}>画面与清晰度</div>
