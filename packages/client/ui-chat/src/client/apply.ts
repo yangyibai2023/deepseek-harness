@@ -322,6 +322,22 @@ export function apply(ctx: Context): void {
           // to land.
           openFile: async (path, options) => {
             const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
+            /* O666-fix4（1223 用户实测「点视频还是下载查看」）：文本里的文件链接（如
+             * out/segA_v8.mp4、HANDOVER_.../成片/segA_v8.mp4）点开走的是文档预览标签——
+             * 文档预览不识视频只会给下载/无法预览。视频/音频扩展名改走媒体标签内联播放。 */
+            const mediaM = /\.(mp4|m4v|webm|mov|mp3|wav|m4a|aac|ogg|flac)(?:[?#].*)?$/i.exec(path)
+            if (mediaM !== null && options?.line === undefined) {
+              const ext = (mediaM[1] ?? '').toLowerCase()
+              const isAudio = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'].includes(ext)
+              const abs = path.startsWith('/') ? path : (cwd !== undefined && cwd !== '' ? `${cwd.replace(/\/+$/u, '')}/${path}` : '')
+              if (abs !== '') {
+                const base = abs.split('/').pop() ?? '媒体'
+                const src = `/hl/local-media/${encodeURIComponent(base)}?path=${encodeURIComponent(abs)}`
+                window.dispatchEvent(new CustomEvent('hl:sidebar-open-url', { detail: { url: src, name: base, kind: isAudio ? 'audio' : 'video' } }))
+                await Promise.resolve()
+                return
+              }
+            }
             const url = fileAddressFor(sessionId, cwd, path)
             if (options?.line === undefined) ctx.sidebarRight.openResource(url)
             else ctx.sidebarRight.openResource(url, { params: { line: options.line } })
