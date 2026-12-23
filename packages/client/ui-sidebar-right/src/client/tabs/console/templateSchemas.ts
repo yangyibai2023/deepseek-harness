@@ -104,7 +104,7 @@ export const TEMPLATE_SCHEMAS: Record<string, TemplateSchema> = {
       ] },
       { title: '复刻口径（确认后冻结）', fields: [
         { id: 'rep_mode', label: '复刻方式', type: 'select', options: ['分镜驱动（原版，默认）', '像素复刻（贴原片）'] },
-        { id: 'voice', label: '声音', type: 'select', options: ['原片声音（推荐）', '原片音色克隆', '智能识别', '我的资产声音', '静音'] },
+        { id: 'voice', label: '声音', type: 'select', options: ['原片声音（推荐）', '原片声音复刻', '智能识别', '我的资产声音', '静音'] },
         { id: 'subtitle', label: '字幕', type: 'select', options: ['智能识别（跟随原片）', '烧录字幕', '无字幕'] },
         { id: 'replace_product', label: '替换产品（名称/外观/卖点，不改可留空）', type: 'text', wide: true },
         { id: 'reference_confirm', label: '参考图确认', type: 'select', options: ['参考图须在写提示词前经我确认（推荐）', '跳过确认'] },

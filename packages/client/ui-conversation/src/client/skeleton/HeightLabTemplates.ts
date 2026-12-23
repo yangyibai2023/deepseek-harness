@@ -220,9 +220,9 @@ export const TEMPLATE_CARDS: Record<TemplateCategory, Recommendation[]> = {
   视频: [
     {
       title: '口播视频',
-      desc: '数字人 / 真人出镜',
+      desc: '真人口播 / AI 配音',
       color: '#FFE4D6',
-      prompt: '口播结构：3 秒钩子→逐段讲清因果→结尾行动指令；数字人形象+克隆声音，字幕样式简洁',
+      prompt: '口播结构：3 秒钩子→逐段讲清因果→结尾行动指令；人物形象 + 声音生成，字幕样式简洁',
     },
     {
       title: '产品演示',
@@ -236,7 +236,7 @@ export const TEMPLATE_CARDS: Record<TemplateCategory, Recommendation[]> = {
       color: '#DFF3E0',
       prompt: '混剪结构：开场高光→时间线叙事→结尾定格；卡点转场+品牌条',
     },
-    { title: '数字人播报', desc: '形象 + 声音 + 口型', color: '#F0E2FF' },
+    { title: '口播播报', desc: '形象 + 声音 + 口型', color: '#F0E2FF' },
     { title: '分镜脚本', desc: '镜头表 + 台词', color: '#FFF1C9' },
     {
       title: '片头动画',

@@ -320,7 +320,7 @@ const HEIGHTLAB_TOOL_LABELS: Readonly<Record<string, string>> = {
   'mcp__heightlab-tools__heightlab_video_generate': '视频生成',
   'mcp__heightlab-tools__video_edit': '视频剪辑',
   'mcp__heightlab-tools__video_storyboard': '分镜故事板',
-  'mcp__heightlab-tools__talking_head_production': '数字人口播',
+  'mcp__heightlab-tools__talking_head_production': '口播视频',
   'mcp__heightlab-tools__heightlab_video_analyze': '视频分析',
   'mcp__heightlab-tools__xiaohongshu_content': '小红书内容',
   'mcp__heightlab-tools__xiaohongshu_copy': '小红书文案',
