@@ -551,6 +551,32 @@
   align-items: center;
 }
 
+.modelReasoningEfforts {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.modelReasoningEfforts legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.modelEffortSelect {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.modelEffortChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  min-height: 32px;
+  align-items: center;
+}
+
 .modelFieldLabel {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
