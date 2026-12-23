@@ -329,6 +329,14 @@ function extractVideoUrl(text: string): { url: string; markdown?: string } | nul
   if (localPath !== null && localPath[1] !== undefined) {
     return { url: localPath[1] }
   }
+  // ③ 相对路径（1223 O666-fix3）：老对话/交接材料里视频常写作 `out/segA_v8.mp4`、
+  //    `HANDOVER_2026-12-22/08_成片/segA_v8.mp4`（带目录的相对路径，非绝对/非 URL）。
+  //    此前不识别 → 不进 VideoEmbed，点开走文件预览只显示「下载查看」。
+  //    渲染时由 heightlabMediaUrl 按会话 cwd 拼成绝对路径再走 /hl/local-media 播放。
+  const relPath = /(?:^|[\s(`"'<>])((?![a-z][a-z0-9+.-]*:)(?!\/)[^\s`"'<>()]+\/[^\s`"'<>()]*\.(?:mp4|webm|mov|m4v))(?=[\s)`"'<>]|[，。、；：）]|$)/i.exec(text)
+  if (relPath !== null && relPath[1] !== undefined) {
+    return { url: relPath[1] }
+  }
   // ② 无扩展名直链（已知视频服务域，path 足够长且带 query）
   const signedLink = /https?:\/\/(?:[a-z0-9.-]*metaso\.cn|files\.[a-z0-9.-]+)\/api\/[^\s"'`\])]{12,}/i.exec(text)
   if (signedLink !== null) {
