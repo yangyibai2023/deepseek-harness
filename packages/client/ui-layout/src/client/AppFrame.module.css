@@ -251,11 +251,16 @@
 }
 
 /* The Windows caption row remains outside every conversation and file panel. */
+/* O635（1223 Windows 实测）：Mac 三列都是圆角卡片浮在基底上；Windows 没有
+ * [data-platform='darwin'] 覆盖 → 旧规则用 sidebar-fill 铺满整个 frame，侧栏只是
+ * 透明裁圆角 → 左右同色看不出圆角（左栏直角 + 左下两层边界）。对齐 Mac：frame
+ * 透明让出基底（body 的 bg-base，与中列同色）；标题栏条 ::before 仍保留 sidebar-fill。 */
 :global([data-windows-titlebar]) .frame {
   --dsh-windows-content-radius: 16px;
   box-sizing: border-box;
-  padding-top: var(--dsh-windows-titlebar-height);
-  background: var(--dsw-specific-sidebar-fill);
+  /* O635：标题栏让位 + 与 Mac 一致的 8px 卡片上边距（不再贴着标题栏） */
+  padding-top: calc(var(--dsh-windows-titlebar-height) + var(--hl-frame-gap, 8px));
+  background: transparent;
 }
 
 :global([data-windows-titlebar]) .centerCol {
@@ -269,12 +274,19 @@
   position: absolute;
   inset: 0 0 auto;
   height: var(--dsh-windows-titlebar-height);
-  background: var(--dsw-specific-sidebar-fill);
+  /* O635：标题栏条不再铺侧栏灰（否则整条灰带 + 侧栏上圆角融进同色看不见）；
+   * 只保留拖拽盒子（-webkit-app-region 与几何不动），颜色交给基底。 */
+  background: transparent;
   -webkit-app-region: drag;
 }
 
+/* O635：侧栏自绘底色 + 四角 12px（overflow:hidden 一并裁掉内部两层边界）。
+ * 用 --dsw-specific-sidebar-fill（与侧栏内层 root 同源）：无壁纸时=侧栏灰不透明，
+ * 有壁纸时跟随「侧边栏透明度」变半透明，不会被不透明 token 把壁纸挡死。 */
 :global([data-windows-titlebar]) .sidebarCol {
   border-right: none;
+  background: var(--dsw-specific-sidebar-fill);
+  border-radius: var(--hl-frame-radius, 12px);
 }
 
 @media (prefers-reduced-motion: reduce) {
