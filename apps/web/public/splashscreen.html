@@ -50,7 +50,7 @@
       .logo-svg { top: calc(50% - 34px); width: min(280px, 40vw); height: auto; overflow: visible; }
       #fx { width: 100vw; height: 100vh; pointer-events: none; }
       .brand-word {
-        position: fixed; left: 50%; top: calc(50% + 128px); transform: translateX(-50%);
+        position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
         font-size: 28px; font-weight: 600; letter-spacing: 0.8px; color: var(--fg);
         background-image: linear-gradient(100deg, var(--fg) 0%, var(--fg) 42%, var(--sweep) 50%, var(--fg) 58%, var(--fg) 100%);
         background-size: 240% 100%; background-position: 0% 50%;
@@ -186,14 +186,14 @@
         return 'rgba(' + parseInt(full.slice(0, 2), 16) + ',' + parseInt(full.slice(2, 4), 16) + ',' + parseInt(full.slice(4, 6), 16) + ',' + a + ')'
       }
 
-      function render(t) {
+      function render(t, dispP, readyNow, breath) {
         // 时间线（秒）：
         // 0.00–0.30 蓝点 + 涟漪 / 0.15–0.55 蓝图描边淡入
         // 0.35–1.95 扫描线自下而上充能（无蓝边） / 0.6–2.55 柔光扫过
         // 1.95–2.85 定格脉冲环（细环+高光弧+柔光晕）
         // 2.6–3.65 粒子散开 + Logo 淡出 / 2.95–4.05 品牌字（页面居中下方）+ 柔光扫过
         var timeScan = easeInOutCubic(clamp((t - 0.35) / 1.6))
-        var scanP = Math.min(timeScan, realProgress)
+        var scanP = Math.min(timeScan, dispP)
         var scanH = 2000 * scanP
         scanRect.setAttribute('y', '0')
         scanRect.setAttribute('height', String(scanH))
@@ -207,7 +207,7 @@
         var fillFade = t > 2.65 ? clamp(1 - (t - 2.65) / 0.35) : 1
         pFill.setAttribute('opacity', String(fillFade))
 
-        if (t > 0.6 && t < 2.55) {
+        if (readyNow && t > 0.6 && t < 2.55) {
           var se = easeInOutCubic(clamp((t - 0.6) / 1.95))
           var bx = -600 + se * 2400
           sweepGrad.setAttribute('x1', String(bx))
@@ -229,7 +229,7 @@
         /* O658：单次播放后保持品牌字（旧实现 3.75s 后淡出再循环 → 用户看到只剩余字/重播）。 */
         var wordOut = 0
         brandWord.style.opacity = String(wordIn * (1 - wordOut))
-        brandWord.style.transform = 'translateX(-50%) translateY(' + ((1 - easeOutCubic(wordIn)) * 12) + 'px)'
+        brandWord.style.transform = 'translate(-50%, -50%) translateY(' + ((1 - easeOutCubic(wordIn)) * 12) + 'px)'
         var wp = easeInOutCubic(clamp((t - 3.0) / 0.85))
         brandWord.style.backgroundPosition = (-120 + wp * 240) + '% 50%'
 
@@ -291,6 +291,27 @@
             ctx.restore()
           }
         }
+        /* O658-fix2：等待宿主就绪期间不再死帧——满充能胶囊带轻微呼吸光。 */
+        if (!readyNow) {
+          var bg = ctx.createRadialGradient(cx, logoCenterY, 0, cx, logoCenterY, base * 0.34)
+          var ba = 0.05 + 0.07 * breath
+          bg.addColorStop(0, hexA(COLORS.hi, ba))
+          bg.addColorStop(1, hexA(COLORS.hi, 0))
+          ctx.fillStyle = bg; ctx.fillRect(0, 0, fx.width, fx.height)
+        }
+      }
+
+      /* O658-fix2：收尾定格 = 「HeightLab 高能实验室」整行、画面正中、实心纯色
+       * （1223 用户实测：爆炸后只剩 HeightLab 留在原胶囊下方很丑）。 */
+      function renderFinalHold() {
+        ctx.clearRect(0, 0, fx.width, fx.height)
+        svg.style.opacity = '0'
+        pSweep.setAttribute('opacity', '0')
+        brandWord.style.opacity = '1'
+        brandWord.style.backgroundImage = 'none'
+        brandWord.style.webkitTextFillColor = readVar('--fg', '#0b0b0e')
+        brandWord.style.color = readVar('--fg', '#0b0b0e')
+        brandWord.style.transform = 'translate(-50%, -50%)'
       }
 
       // 静态兜底（reduced-motion）：满充能实心 logo + 品牌字
@@ -308,22 +329,62 @@
         ctx.clearRect(0, 0, fx.width, fx.height)
       }
 
-      var t0 = performance.now()
+      /* O658-fix2（1223 用户实测「胶囊一出来就跳段/爆炸两遍三遍」）：
+       * ① 动画时钟等窗口可见才起表（壳是 splash 加载完才 show，页面在隐藏期加载，
+       *    按时钟起表第一帧就是中间态）；
+       * ② 收尾段（脉冲/扫光/粒子散开/品牌字）等真实进度到 1 才播——宿主没就绪
+       *    绝不提前破裂，定格期带呼吸光不死帧；
+       * ③ 进度显示 disp 平滑趋近 realProgress（只逼近不超越），壳的阶段跳变变成
+       *    平滑追赶；
+       * ④ 单次播放，播完定格「HeightLab 高能实验室」居中实心。 */
+      var started = false
+      var vStart = null
+      var vFrozen = 0
+      var readyAt = null
+      var disp = 0
       function frame(now) {
-        var t = (now - t0) / 1000
-        if (t >= DUR / 1000) {
-          render(DUR / 1000)
-          if (realProgress >= 0.999) return /* 单次播放：播完即定格品牌字，不再循环重播 */
-          requestAnimationFrame(frame) /* 启动慢：停在当前真实进度等壳推进到 1 */
-          return
+        if (vStart === null) vStart = now
+        var ready = realProgress >= 0.999
+        if (!ready) {
+          vFrozen = Math.min((now - vStart) / 1000, 1.95)
+        } else if (readyAt === null) {
+          readyAt = now
         }
-        render(t)
+        var tv = ready ? (vFrozen + (now - readyAt) / 1000) : vFrozen
+        disp += (realProgress - disp) * 0.10
+        if (disp > realProgress) disp = realProgress
+        var breath = 0.5 + 0.5 * Math.sin(now / 300)
+        if (tv >= DUR / 1000) {
+          renderFinalHold()
+          return /* 单次播放：播完即定格品牌字，不再循环重播 */
+        }
+        render(tv, disp, ready, breath)
+        requestAnimationFrame(frame)
+      }
+      /* O658-fix3：首帧就绪信号——脚本装载即发（页面已加载、底色已就绪、随时可画）。
+       * 壳据此显示窗口 + 放行 provision/宿主重活；动画时钟另行等可见才起表。 */
+      var paintedSent = false
+      function markPainted() {
+        if (paintedSent) return
+        paintedSent = true
+        try { window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.emit('hl:splash-painted') } catch (e) {}
+        try { document.title = 'splash-painted' } catch (e) {}
+      }
+      markPainted()
+      function startAnim() {
+        if (started || reduced) return
+        started = true
         requestAnimationFrame(frame)
       }
       if (reduced) {
         renderStatic()
+      } else if (document.visibilityState === 'visible') {
+        startAnim()
       } else {
-        requestAnimationFrame(frame)
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') startAnim()
+        })
+        setTimeout(startAnim, 10000) /* 兜底：可见性信号失灵也别永久停在隐藏态 */
       }
 
     </script>
