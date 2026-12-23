@@ -1687,30 +1687,18 @@
    *   一大片空白（正是 O146/O207 反复踩过的「白边」）。
    * 这是同一个公式的**两处表达**，改动必须成对。 */
   --hl-seat-reserve: 147px;
-  height: auto;
-  max-height: calc(100dvh - var(--hl-seat-reserve));
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: none;
+  /* ⭐⭐⭐O657（1223 用户拍板「取消品牌区遮盖补丁；模板只在输入框下方滚动」）：
+   * 栈改为**定高 flex 列**（填满视口剩余高度），自身不再滚动——模板货架
+   * [data-hl-template-grid] 以 flex:1 + 内滚接管全部滚动行程，卡片在结构上
+   * 到不了输入框上方；品牌层/输入卡回归普通流（见下方两条 O657 规则）。
+   * 历史（O138/O141/O142/O146/O207 两段式滚动·折叠·防抖体系）随整栈滚动
+   * 一并退役。--hl-seat-reserve 语义不变（视口里预留的 chrome 总量：
+   * 右栏关 147 = 123 上边距 + 24 底垫；右栏开 70），⛔ 改 seat margin-top
+   * 必须成对改这里（O217 教训）。 */
+  height: calc(100dvh - var(--hl-seat-reserve));
+  min-height: 0;
   justify-content: flex-start;
   padding-bottom: 0;
-  /* 关闭滚动锚定：品牌包装层收缩会让内容变矮，浏览器为保持视觉锚点
-     会同步回退 scrollTop（实测 130→71），collapse 永远到不了 1——
-     收缩驱动必须独占 scrollTop，锚定在此容器内禁用。 */
-  overflow-anchor: none;
-  /* O154/O156（1129 用户：「使劲往上一直滑还是抖动」二轮实测）：
-   * contain = 越界滚动不传给父级、不触发自身橡皮筋。**必须 !important**：文件
-   * 上方 1152-1155 行有全局 `[class*='tableWrap']{overscroll-behavior-y:auto
-   * !important}`（genui 修复）会覆盖（实测 computed=none 实锤）。
-   * ❌ 无效项（实测排除）：程序化滚动逐帧采样 40 帧**零回退**（6,12,…72,74.5
-   * 后恒定）→ 抖动不来自 JS scrollTop 逻辑；真机 WKWebView 才有，Chromium 无
-   * → 抖动源是 **WKWebView 原生惯性/橡皮筋**。 */
-  overscroll-behavior: contain !important;
-  /* O156（WKWebView 专项）：老式 iOS 弹性滚动开关。macOS WKWebView 上该属性
-   * 已废弃但保留无害；真正的关键是 overscroll-behavior（上面）。
-   * 若真机仍抖，下一步试 `scroll-snap-type: y proximity` 或把折叠从 transform
-   * 改为 top（减少合成层与惯性节拍错位）。 */
-  -webkit-overflow-scrolling: auto;
 }
 .composerHero::-webkit-scrollbar {
   display: none;
@@ -1741,30 +1729,11 @@
   /* O138 两段式滚动第一步（2026-11-29 用户拍板）：品牌层不再常驻 fixed
    * ——随整体一起向上滑出视口；输入卡紧跟其后升到栈顶。第二步才折叠输入。
    * （历史：2026-10-21 曾拍板「标题固定不动」，1129 新决策取代之。） */
-  /* O147（1129 用户：「logo 和高能实验室还是会被挡住一点点，把被挡住的
-   * 内容往上挪一下，不要挡住它滑动」）：品牌层改 **sticky top:0**——
-   * 滚动时它钉在栈顶不被裁切（logo 与标题完整可见），下方输入卡与模板正常
-   * 上滑。用户原话「不要挡住它滑动」= 标题不该被切，sticky 是最小改动。 */
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  /* O148：缝隙改由输入卡 sticky top 偏移提供（见 .composerHero :has 规则），
-   * 这里不再加 padding（实测 padding+负 margin 互相抵消、gap 仍 4px）。 */
-  /* 伪元素补缝的定位基准（relative 已建立包含块，显式声明便于阅读）。 */
-  /* ⭐⭐O301（2026-12-05 用户实测截图「这个视频有问题，它露出来了」）：
-   * 品牌层**必须不透明白底**。O141 当年写「不再需要」的前提是「O138 后它随
-   * 内容滚出视口」，但 O147 又把品牌层改回 sticky top:0 常驻栈顶——前提已失效。
-   * 实测：视频创意页 90 个模板使栈足够长，滚动时卡片从 sticky 标题与胶囊
-   * 背后穿过 → 透明底直接透出缩略图（用户截图顶部 4 张卡）。
-   * 回滚：改回 transparent 即复现该缺陷。 */
-  /* O603（1220 用户「算了，改回刚才那个」定稿）：品牌层与整列磨砂同材质
-   * （82% 不透明基色 + blur 26）并向下多铺 16px 盖住栈 gap ——
-   * 滚动时模板从品牌层背后滑过被完整柔化/遮住，不露出原图。 */
-  background: color-mix(in srgb, var(--dsh-opaque-base, var(--dsw-alias-bg-base, #f5f6f7)) 82%, transparent);
-  -webkit-backdrop-filter: blur(26px) saturate(1.12);
-  backdrop-filter: blur(26px) saturate(1.12);
-  padding-bottom: 16px;
-  margin-bottom: -16px;
+  /* ⭐⭐⭐O657（1223 用户拍板「取消品牌区遮盖补丁」）：品牌层回归**普通流**。
+   * 退役清单：sticky 常驻（O147（1129 用户：「logo 和高能实验室还是会被挡住一点点」）
+   * 时代的防裁切）、磨砂遮挡层（O301 白底 → O603 定稿 blur 26）、补缝
+   * padding/margin（O148）。模板只在输入框下方货架内滚，结构上到不了品牌区，
+   * 遮挡失去对象。⛔ 不得再加任何背景/模糊/投影类遮挡——那是本条撤除的补丁。 */
   /* 品牌层与输入卡之间有 14px 栈 gap，滚动时封面会从这条缝透出一条横线
      （用户截图可见）。用「padding 撑背景 + 负 margin 抵消布局」补上：
      · padding-bottom 14 → 背景向下多涂 14px，且 sticky 高度随之变 117，
@@ -1862,31 +1831,11 @@
    ——它的父级即栈（contents 透明），行程=整栈，可停靠；contents 包装层
    同样命中但无盒子、无副作用。停靠后模板卡片从它身后继续滚过。 */
 .composerHero :has(> [data-composer-card]) {
-  position: sticky;
-  /* 停在品牌层正下方（不盖住标题）。该值 = 品牌层实测高度 103 + 栈 gap 14
-     = 117，与静止态下卡片的实际位置完全一致，因此停靠瞬间**不跳位**。 */
-  /* O148（1129 用户：「输入框折叠后上边缘被全能创作那排挡住，需要有条缝」）：
-   * 品牌层现为 sticky top:0（O147）常驻栈顶，输入卡若也 top:0 就会顶进它的
-   * 位置（实测折叠后 gap 仅 4px）。改为停在品牌层下方 + 12px 缝：
-   * top = 品牌层实测高度 138 + 12。 */
-  /* O173（1130 抖动根治）：把 O153 的 rise **并入 sticky top**（skill 五.4
-   * 处方：sticky 上再叠 transform=两层合成打架=抖动源）。top 每帧随
-   * --hl-card-rise 变化，视觉位置与 transform 版逐像素一致，少一层合成。 */
-  /* ⭐⭐⭐O305（2026-12-05 用户令「输入框上方会被上方的横排按钮挡住边缘，
-   * 这是不可以的，不能接受」）——sticky top 改为**运行时实测品牌层高度**。
-   *
-   * ## 实测根因（浏览器 getBoundingClientRect）
-   * 品牌层实高 **160px**（logo 行 + 横排胶囊 43px + gap），但这里写死 `150px`
-   * （旧值，胶囊加高之前测的）。滚到底时卡片顶 271 < 品牌层底 280 →
-   * **卡片上边缘被品牌层压住 10px**（用户截图正是这条被切掉的边）。
-   *
-   * ## 修法
-   * 由 ConversationContent 的 ResizeObserver 实测品牌层高度写入
-   * `--hl-brand-h`，这里只消费；缺失时回落 150px（首帧/极端环境）。
-   * ⛔ 不要再写死像素值——品牌层内容（胶囊高度/留白）一变就会重新错位，
-   *    这正是本次 O302/O303 加间距后立刻复发的原因。 */
-  top: calc(var(--hl-brand-h, 150px) + 8px - var(--hl-card-rise, 0px));
-  z-index: 2;
+  /* ⭐⭐⭐O657（1223）：输入卡回归**普通流**——sticky 停靠（O148 定值 →
+   * O173 rise 并入 → O305 品牌层高度实测变量）随整栈滚动一并退役；
+   * 模板在下方货架内滚，不再从输入卡身后穿过，停靠/缝隙体系失去对象。
+   * flex-shrink:0 保持高度稳定。 */
+  flex-shrink: 0;
   /* O153：折叠时输入卡整体上移（--hl-card-rise 由滚动进度驱动 0→29px），
    * 吃掉与横排条之间 41px 的多余间距，只留一条 12px 的缝。（原实现是
    * transform: translateY(-rise)，已并入上面的 sticky top——见 O173 注。） */
@@ -1956,6 +1905,28 @@
   /* O603（1220 用户选定保留版本）：局部模糊层取消（整列磨砂已统一承担），
    * 仅保留占位规则（门禁 O301/O308/O311 以该选择器为锚）。 */
   content: none;
+}
+
+/* ⭐⭐⭐O657（1223 用户拍板）：模板货架 = 输入框下方**自己的滚动容器**。
+ * flex:1 吃满栈内剩余高度（min-height:0 允许收缩），卡片只在输入框下方
+ * 滚动，结构上永远到不了品牌区——品牌区的一切遮挡补丁因此撤除。
+ * contain 必须 !important：genui 全局 overscroll 规则会覆盖（O156 实锤）。 */
+.composerHero [data-hl-template-grid] {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* O657 补（1223 用户实测「行距被拉开，中间空余太大」）：货架被 flex 撑高后
+   * grid 默认 align-content:stretch 会把自动行平均拉开 → 行距变大。钉 start：
+   * 行按原 14px 行距自然排布，多余空间留到底部，视觉与改前一致。 */
+  align-content: start;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain !important;
+  overflow-anchor: none;
+  scrollbar-width: none;
+  padding-bottom: 24px;
+}
+.composerHero [data-hl-template-grid]::-webkit-scrollbar {
+  display: none;
 }
 .libraryLeft {
   width: 112px;

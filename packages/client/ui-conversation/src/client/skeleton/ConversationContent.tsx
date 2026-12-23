@@ -203,187 +203,18 @@ export function ConversationContent(props: ConversationContentProps) {
   // 的时候，高度缩短一半，只留一行字的空间。分类行跟着输入框一块儿上移，
   // 它和输入框的距离是固定不变的。」
   //
-  // 这里只做一件事：把 scrollTop 0→24px 映射为 --hl-squeeze 0→1。
+  // O657（1223）：整栈滚动与折叠映射已移除（见下方 O657 注释），栈为定高 flex 列。
   // 24px = 文字区从两行（52）压到一行（28）的差值；CSS 侧（InputBar /
   // HeightLabVideoGrid）用 calc 消费它。品牌层不再收缩淡出（V32 的
   // --hl-collapse 已移除）——标题全程固定不动。
   const stackRef = useRef<HTMLDivElement | null>(null)
 
-  /* O142（2026-11-29 用户拍板）：「可以不向上滑动，但要保留输入框折叠动效」——
-   * 滑动的前 24px 直接驱动输入框两行→一行折叠（--hl-squeeze 0→1），模板
-   * 随折叠一起上移，形成可见的动态反馈；继续滑（小窗口）时才轮到品牌层滚出。
-   * 24px = 文字区两行(52) → 一行(28) 的差值（对齐 2026-10-21 V44 原始设计）。
-   * CSS 侧保证栈恒有 ≥24px 可滑量（.composerHero padding-bottom 40px）。 */
-  /* O173 续（1130 用户二次反馈「还是抖动」）：**rAF 合帧**——滚动事件按输入
-   * 设备节奏触发（触控板高频且间隔不均），变量按事件节奏写入=不均匀跳变。
-   * 改为事件只记坐标、requestAnimationFrame 每帧写一次（帧率=渲染节拍），
-   * 与量化（整数像素）叠加后折叠过渡逐帧均匀。函数/间距不变。 */
-  /* O173 终修（1130 用户三次反馈「还是抖动」+ 真机采样实锤）：真机数据表明
-   * 快速滚动时 scrollTop 0→104.5 一帧跨过，折叠区间（0→24px）无中间态渲染
-   * =跳变。修法=**缓动**：current 向 target 逐帧渐近（×0.4），每帧都渲染
-   * 中间态；端点/间距/折叠功能不变。 */
-  const squeezeCurRef = useRef(0)
-  const squeezeRafRef = useRef(0)
-  const applySqueezeRef = useRef<(el: HTMLDivElement) => void>(() => {})
-  const onStackScroll = useCallback((event: React.UIEvent<HTMLDivElement>): void => {
-    const el = event.currentTarget
-    /* O151（2026-11-29 用户：「滑动会回弹、抖动，体验太差」）：**只读 scrollTop，
-     * 绝不回写**。上一版的 clamp（超限时 el.scrollTop = maxScroll）在 onScroll
-     * 里改滚动位置 = 触发新的 scroll 事件 → 反馈循环 → 浏览器回弹+抖动。
-     * 防重合改由 CSS 布局保证（压缩态模板区自带 max-height + 内滚，见
-     * HeroCategoryDock），因此这里无需 clamp。 */
-    if (squeezeRafRef.current !== 0) return
-    squeezeRafRef.current = requestAnimationFrame(() => {
-      squeezeRafRef.current = 0
-      applySqueezeRef.current(el)
-    })
-  }, [])
-  /* 缓动循环（挂载一次）：每帧 current += (target−current)×0.4，未收敛续帧；
-   * 量化保留（整数像素防亚像素噪声）。诊断采样（临时，定位后撤）随帧推送。 */
-  useEffect(() => {
-    applySqueezeRef.current = (el: HTMLDivElement): void => {
-      const target = Math.min(1, Math.max(0, Math.round(el.scrollTop) / 24))
-      /* ⭐⭐⭐O304（2026-12-05 用户令「输入框和横排按钮还是挤一块儿，要认真解决」）：
-       * rise 上限 29 → 10。
-       *
-       * ## 实测取证（浏览器 getBoundingClientRect，滚到底）
-       * rise=29 时：胶囊底 248 → 卡片顶 242 = **-6px（重叠）**，缝隙被完全吃掉；
-       * 静止态本有 40px（margin 32 + 栈 gap 8）。这条 rise 是 O153 为「吃掉与
-       * 横排条之间 41px 多余间距」设计的——当时缝隙冗余多，如今用户明确要求
-       * **保留缝隙**，这条吃掉缝隙的动画必须让步。
-       *
-       * ## 定值依据（实测两轮，不是推算）
-       * rise=29 → 滚到底净空 **-6px（重叠）**，用户截图「挤一块儿」。
-       * rise=10 → 滚到底净空 **13px**，仍不足 20px 目标（肉眼仍读作贴边）。
-       * rise=0  → 净空回到静止态的 40px，滚动全程不变。
-       *
-       * → 取 **0**：缝隙优先。折叠动效（输入框两行→一行）由 --hl-squeeze
-       *   独立驱动，不依赖卡片位移，所以视觉收缩仍在，只是不再上浮吃缝。
-       * ⛔ 不得回到 29/10：两者实测都让滚动时净空 < 20px。
-       * 回滚：改回 29 即复现用户截图「挤一块儿」。 */
-      const CARD_RISE_MAX = 0
-      const cur = squeezeCurRef.current
-      const next = Math.abs(target - cur) <= 0.02 ? target : cur + (target - cur) * 0.4
-      squeezeCurRef.current = next
-      el.style.setProperty('--hl-squeeze', next.toFixed(4))
-      el.style.setProperty('--hl-card-rise', `${Math.round(next * CARD_RISE_MAX)}px`)
-      if (next !== target && squeezeRafRef.current === 0) {
-        squeezeRafRef.current = requestAnimationFrame(() => {
-          squeezeRafRef.current = 0
-          applySqueezeRef.current(el)
-        })
-      }
-    }
-  }, [])
-
-  /* O144（2026-11-29 用户：「只有鼠标在输入框上才能滑动，整页都该能滑，
-   * 体验太差」）：**全页滚轮接管**。
-   * 根因：滚动容器是 composerStack；滚轮只有在它身上才滚（鼠标在标题/卡片/
-   * 空白处时事件走别的祖先，栈收不到）。修法：window 级 wheel——目标不在
-   * 栈内时把 deltaY 转成栈的 scrollTop；排除带修饰键、栈本身不可滚、以及
-   * 目标处在可独立滚动元素内（编辑器/下拉）的情况，保持原生。 */
-  useEffect(() => {
-    if (!hero || replicationMode) return
-    const onWheel = (event: WheelEvent): void => {
-      const el = stackRef.current
-      if (el === null || event.ctrlKey || event.metaKey || event.altKey) return
-      /* O173（2026-11-30 用户：「右侧不小心鼠标上滑，左侧输入框页面会跟着
-       * 抖动」）：**右栏子树永不接管**。接管把 deltaY 转成中间栈 scrollTop，
-       * 右栏（创作工作台/控制台/媒体等）里滚动会驱动开始页折叠=抖动。
-       * data-sidebar-right-session 是右栏整个面板的根标记（含 tab 条与
-       * 内容体，SidebarRight.tsx SidebarPanel）；右栏滚动容器原生自滚。 */
-      if (event.target instanceof Element && event.target.closest('[data-sidebar-right-session]') !== null) return
-      /* O175 v19（1130 用户实测「打开右侧面板后，鼠标停在左侧边栏滚，只有中间在动、
-       * 左侧会话记录完全不动」）：**接管的前提是目标真的落在「无处可滚」的空白处**。
-       * 旧实现只在「目标在中间栈内」时才做滚动祖先检查；目标在栈外（左栏）就直接
-       * 把 deltaY 抢给中间栈——左栏自己的滚动容器永远收不到滚轮。
-       *
-       * 修法两层：
-       * ①**通用**：目标处在任何可滚动祖先内 → 一律不接管（与栈内同一判据），
-       *   左栏/右栏/任意面板都原生自滚；
-       * ②**显式**：左栏整列（data-hl-sidebar-left，AppFrame 标记）永不接管——
-       *   即使那一段恰好不可滚，也绝不该驱动中间栈折叠。
-       * 「接管」只保留给真正的空白背景，语义回到 O144 的初衷。 */
-      if (event.target instanceof Element && event.target.closest('[data-hl-sidebar-left]') !== null) return
-      /* ── O213 第二层（用户原话「全页面滑动都生效」）：
-       * 覆盖层页面（运营面板/资产空间/共享协作…）里有**冻结行**：
-       * chips 分类行 + 工具栏行是滚动区的**兄弟**节点（不是祖先），
-       * 鼠标停在这两行上时往上找不到可滚祖先 → 会被下面逻辑当空白背景劫持
-       * （实测 preventDefault=true、页面 scrollTop 恒 0）。
-       * 正解：目标处在覆盖层页面内时，让**该页自己的滚动容器**接管，
-       * 把 deltaY 交过去后立即 return（永不碰中间栈）。
-       * 这样「整页任意位置滑动」都生效，用户不需要对准缝隙。
-       * ⚠️ 只做一次（在祖先遍历之前），不要放进循环里。 */
-      if (event.target instanceof Element) {
-        const pageRoot = event.target.closest('[data-hl-hub="1"], [class*="hubOverlay"], [data-hl-spaces-page]')
-        if (pageRoot !== null) {
-          for (const cand of pageRoot.querySelectorAll('*')) {
-            if (!(cand instanceof HTMLElement)) continue
-            const ccs = getComputedStyle(cand)
-            if ((ccs.overflowY !== 'auto' && ccs.overflowY !== 'scroll') || cand.scrollHeight <= cand.clientHeight) continue
-            /* 跳过「点进去就是想滚它自己」的独立小滚动区（下拉/代码块/输入框）：
-             * 目标本身在该候选内部时保持原生。 */
-            if (cand.contains(event.target)) return
-            const atTop = cand.scrollTop <= 0
-            const atBottom = cand.scrollTop + cand.clientHeight >= cand.scrollHeight - 1
-            if ((event.deltaY < 0 && atTop) || (event.deltaY > 0 && atBottom)) return
-            cand.scrollTop += event.deltaY
-            event.preventDefault()
-            return
-          }
-        }
-      }
-      if (event.target instanceof Node) {
-        let node: HTMLElement | null = event.target instanceof HTMLElement
-          ? event.target
-          : event.target.parentElement
-        while (node !== null && node !== document.body) {
-          const cs = getComputedStyle(node)
-          if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return
-          /* ── O213（2026-12-03 用户实测「资产空间滑动只能从素材缝隙，应该全页面
-           * 都能滑」的另一半根因）：
-           * 上面的判据只认「可滚祖先」，于是**内容溢出但 overflow:hidden 的祖先
-           * 被当成「无处可滚」** → 落到本函数最后的 `el.scrollTop += deltaY`，
-           * 把滚轮抢去驱动中间栈，而不是让页面自己的滚动容器滚。
-           *
-           * 实测：资产空间工具栏按钮上滚 → `preventDefault=true` 且
-           * libraryScroll.scrollTop 保持 0（滚轮被抢走）。
-           *
-           * 修法：祖先 overflowY 为 hidden/clip **且内容确实溢出**时，视为
-           * 「这里的滚轮应该交给下游自己去处理」→ 不接管（直接 return）。
-           * 注意必须带 `scrollHeight > clientHeight` 条件：内容不溢出的 hidden
-           * 祖先（大量纯布局容器）仍然允许接管，否则空白区就滑不动了。 */
-          if (
-            (cs.overflowY === 'hidden' || cs.overflowY === 'clip')
-            && node.scrollHeight > node.clientHeight
-          ) return
-          if (node === el) break
-          node = node.parentElement
-        }
-      }
-      // O146：栈不可滚时**不接管**——否则滚轮会落到外层把 hero 滚成会话态
-      // （实测：模板卡全消失、页面变聊天页）。
-      if (el.scrollHeight <= el.clientHeight) return
-      const target = event.target
-      if (target instanceof Node && el.contains(target)) return
-      /* O154（1129 用户：「滑到最上面之后再滑就不要有任何反应，一有反应就抖动」）：
-       * **边界判断**——已经到顶还向下滚（deltaY<0）/ 到底还向上滚（deltaY>0）时
-       * 直接吞掉事件、不写 scrollTop。此前无条件 `scrollTop += deltaY` 会在越界
-       * 位置反复赋值，浏览器橡皮筋/回弹 → 抖动（用户实测）。
-       * 同时在容器上设了 overscroll-behavior: contain（见 CSS），双保险。 */
-      const atTop = el.scrollTop <= 0
-      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
-      if ((event.deltaY < 0 && atTop) || (event.deltaY > 0 && atBottom)) {
-        event.preventDefault()
-        return
-      }
-      el.scrollTop += event.deltaY
-      event.preventDefault()
-    }
-    window.addEventListener('wheel', onWheel, { passive: false })
-    return () => { window.removeEventListener('wheel', onWheel) }
-  }, [hero, replicationMode])
-
+  /* O657（1223 用户拍板「取消品牌区遮盖补丁；模板只在输入框下方滚动」）：
+   * 整栈滚动体系退役——滚动折叠映射（O142 滚动→折叠变量、O151 只读不回写、
+   * O173 rAF 缓动）与本文件的 wheel 接管（O144-O154）一并移除：栈不再滚动，
+   * 模板货架 [data-hl-template-grid] 以自身内滚接管全部滚动（原生滚轮即可，
+   * 无需接管/边界判断），输入框折叠动效随之退役（无滚动驱动）。
+   * 总账：docs/70-PLANS/2026-11-29-创作台滑动交互体系与全部教训.md。 */
   // Publishes the two live measurements floating View chrome reads off the
   // scroll body: the seat's height as --dsh-composer-height, so controls clear
   // the composer as it grows, and the scrollport's own height as
@@ -421,39 +252,8 @@ export function ConversationContent(props: ConversationContentProps) {
     seatObserver.current.observe(scroller)
   }, [])
 
-  /* ⭐⭐⭐O305（2026-12-05 用户令「输入框上方会被上方的横排按钮挡住边缘，
-   * 这是不可以的，不能接受」）——**实测品牌层高度**并写入 --hl-brand-h，
-   * 供 .composerHero :has(> [data-composer-card]) 的 sticky top 消费。
-   *
-   * ## 为什么必须实测，不能写死
-   * 品牌层 = logo 行 + 横排胶囊（含其上下 margin）。胶囊高度/留白任何一次
-   * 调整都会改变品牌层总高：O302/O303 加间距后品牌层从 150 变成 160，而
-   * sticky top 还写死 150 → 输入卡上边缘被压住 10px（用户截图）。
-   * 这类「布局参数变了、别处的魔法数字没跟着变」的事故已发生多次
-   * （见 heightlab-composer-scroll skill 的「上移 vs 折叠」节）。
-   *
-   * ## 实现要点
-   * · 与 seatObserver 同款模式：回调 ref + ResizeObserver，取整防亚像素抖动
-   * · 只在值变化时写 DOM（ResizeObserver 高频回调，避免无谓重排）
-   * · 观察 brandWrap 本身；品牌层不存在（复刻/模块态）时清掉变量回落默认 */
-  const brandObserver = useRef<ResizeObserver | null>(null)
-  const brandResizeRef = useCallback((brand: HTMLDivElement | null): void => {
-    brandObserver.current?.disconnect()
-    brandObserver.current = null
-    const scroller = brand?.closest<HTMLElement>('[class*="composerHero"], [class*="composerStack"]') ?? null
-    if (brand === null || scroller === null) return
-    brandObserver.current = new ResizeObserver(() => {
-      const brandH = Math.round(brand.offsetHeight)
-      if (brandH <= 0) return
-      if (scroller.style.getPropertyValue('--hl-brand-h') === `${brandH}px`) return
-      scroller.style.setProperty('--hl-brand-h', `${brandH}px`)
-    })
-    brandObserver.current.observe(brand)
-    /* 首帧立即量一次（ResizeObserver 首次回调也在下一帧，先同步写更稳）。 */
-    const initial = Math.round(brand.offsetHeight)
-    if (initial > 0) scroller.style.setProperty('--hl-brand-h', `${initial}px`)
-  }, [])
-
+  /* O657：品牌层高度实测（O305 引入的停靠高度变量/brandResize 观察者）
+     * 随输入卡 sticky 停靠一并移除——输入卡回归普通流，不再需要停靠高度。 */
   const sessionWorkspace = sessionId === undefined
     ? undefined
     : workspaces.items.find(workspace => workspace.sessionIds.includes(sessionId))
@@ -572,7 +372,6 @@ export function ConversationContent(props: ConversationContentProps) {
        * 上移 65px（实测压缩态内容超出窗口 65px）——用内联 style 而非 :has
        * （后者匹配不到子组件类名，实测 seat margin 未生效）。 */
       style={hero && moduleMode && !replicationMode ? { marginTop: -65 } : undefined}
-      onScroll={hero && !replicationMode ? onStackScroll : undefined}
     >
       {/* O140（2026-11-29 用户实测「第一排模板和标题被白色东西挡住，能不能去掉」）：
         * 全宽不透明 sticky 遮挡带（composerShield）**移除**——它诞生于 2026-10-21
@@ -588,7 +387,7 @@ export function ConversationContent(props: ConversationContentProps) {
       ) : (
         // V32：品牌收缩包装层——收缩淡出只作用于普通 hero；复刻态布局
         // （贴顶引导）不参与，保持原结构。
-        <div className={css.heroBrandWrap} ref={brandResizeRef}>
+        <div className={css.heroBrandWrap}>
           <HeroShell t={t} renderSlot={renderSlot} />
           {/* O131（2026-11-27 用户二次修正）：按钮条在**标题与工作区行中间**。
               O134（2026-11-28）：工作区行挪到输入框下方（见 inputBar 之后）。 */}
@@ -653,11 +452,7 @@ export function ConversationContent(props: ConversationContentProps) {
     if (el === null) return
     el.scrollTop = 0
     el.style.removeProperty('--hl-collapse')
-    /* O144：--hl-squeeze 一并归零——否则 scrollTop 被重置后折叠态残留
-     * （实测 st=0 但 squeeze=1.000、卡片停在 84px 折叠高）。 */
-    el.style.removeProperty('--hl-squeeze')
-    // O147：品牌层不再由 JS 位移（见 onStackScroll 注释）。
-    el.style.removeProperty('--hl-card-rise')
+    /* O657：折叠/上浮变量的写入端已随整栈滚动移除，无需再清理。 */
   }, [phase])
 
   const composer = renderSlotChain(
