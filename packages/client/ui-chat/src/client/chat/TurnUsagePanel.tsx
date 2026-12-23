@@ -1,14 +1,12 @@
-/** Completed-Turn token usage action and its accounting details dialog. */
+/** Completed-Turn token usage action.
 
+ * O655（1223 用户反馈）：每轮用量去掉「≈」直接显示积分；本轮 token 详情弹窗隐藏（不展示、点击不展开）。
+ */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { IconDatabaseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TurnTokenUsage } from '../contract/chat-nodes.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
-import { formatCacheHitPercent, formatExactTokens, formatTokens } from './token-format.ts'
-import { MEASURE_STYLE, useStatDialog } from './stat-dialog.ts'
 import css from './TurnUsagePanel.module.css'
-import dialogCss from './stat-dialog.module.css'
 
 export interface TurnUsagePanelProps {
   usage: TurnTokenUsage
@@ -22,14 +20,6 @@ export interface TurnUsagePanelProps {
   t: ChatViewSlotProps['t']
 }
 
-function formatCompactCount(value: number, t: ChatViewSlotProps['t']): string {
-  return t('message.turnUsage.count', { count: formatTokens(value, t) })
-}
-
-function formatExactCount(value: number, t: ChatViewSlotProps['t']): string {
-  return t('message.turnUsage.count', { count: formatExactTokens(value, t) })
-}
-
 function formatCredits(value: number): string {
   return Number.isInteger(value)
     ? value.toLocaleString('zh-CN')
@@ -37,13 +27,11 @@ function formatCredits(value: number): string {
 }
 
 /**
- * Turn-usage IconActions pill with a click-open Turn-usage details dialog.
- * @param props - Turn usage buckets and locale seat.
- * @returns The trigger and, while open, its portaled dialog anchored above the trigger.
+ * Turn-usage pill（只读展示，不再展开 token 明细弹窗——O655 用户令）。
+ * @param props - Turn usage buckets.
+ * @returns The read-only usage pill.
  */
-export function TurnUsagePanel({ usage, sinceSeconds, t }: TurnUsagePanelProps) {
-  const { open, setOpen, rootRef, panelRef, pos } = useStatDialog()
-
+export function TurnUsagePanel({ usage, sinceSeconds }: TurnUsagePanelProps) {
   /* O513-D2：真实扣费 = New API usage 窗口合计（since=本轮开始）。
    * fetched 与值分开存——0 是合法真实值（缓存全免），不能与「未拉到」混淆。 */
   const [realCredits, setRealCredits] = useState<{ fetched: boolean; credits: number }>({ fetched: false, credits: 0 })
@@ -80,92 +68,18 @@ export function TurnUsagePanel({ usage, sinceSeconds, t }: TurnUsagePanelProps) 
     return () => { window.clearTimeout(timer) }
   }, [fetchRealCredits, sinceSeconds])
 
-  // 打开详情面板时再拉一次：轮结束时未落账的记录此时已 settled。
-  useEffect(() => {
-    if (!open) return
-    fetchRealCredits()
-  }, [fetchRealCredits, open])
-
-  const cacheHit = usage.cacheReadTokens === undefined
-    ? null
-    : formatCacheHitPercent(usage.cacheReadTokens, usage.totalTokens - usage.outputTokens, 1)
   // HeightLab：token → 积分近似换算（基准 1.00× = 1 积分/1,300 tokens）。
-  // O513-D2：拉到 New API 真实扣费后以真实值展示（同窗口并行活动可能计入，
-  // 故真实口径仍保留「本轮用量」语义；标签区分「本轮用量」与近似）。
-  void formatCompactCount
+  // O513-D2：拉到 New API 真实扣费后以真实值展示。
+  // O655：去掉「≈」直接显示积分。
   const approximateCredits = Math.max(1, Math.round(usage.totalTokens / 1300))
-  const routes = usage.routes?.map(route => `${route.provider}/${route.model}`).join(', ') ?? ''
+  const credits = realCredits.fetched ? realCredits.credits : approximateCredits
 
   return (
-    <span ref={rootRef} className={css.root}>
-      <button
-        type="button"
-        className={css.trigger}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => { setOpen(!open) }}
-      >
+    <span className={css.root}>
+      <span className={css.trigger} data-readonly="true">
         <IconDatabaseOutlineRegular />
-        <span className={css.label}>{realCredits.fetched
-          ? `本轮用量 ${formatCredits(realCredits.credits)} 积分`
-          : `用量 ≈${approximateCredits.toLocaleString('zh-CN')} 积分`}</span>
-      </button>
-      {open && createPortal(
-        <div
-          ref={panelRef}
-          className={dialogCss.panel}
-          role="dialog"
-          aria-label={t('message.turnUsage.title')}
-          style={pos ?? MEASURE_STYLE}
-        >
-          <div className={dialogCss.title}>
-            <span className={dialogCss.titleLabel}>
-              <IconDatabaseOutlineRegular />
-              {t('message.turnUsage.title')}
-            </span>
-            <span className={dialogCss.titleValue}>{formatExactCount(usage.totalTokens, t)}</span>
-          </div>
-          <div className={dialogCss.titleRule} aria-hidden />
-          <dl className={dialogCss.details} data-turn-usage-details>
-            {routes !== '' && (
-              <>
-                <dt>{t('message.turnUsage.model')}</dt>
-                <dd className={dialogCss.route}>{routes}</dd>
-              </>
-            )}
-            {cacheHit !== null && (
-              <>
-                <dt>{t('message.turnUsage.cacheHit')}</dt>
-                <dd>{`${cacheHit}%`}</dd>
-              </>
-            )}
-            <dt>{t('message.turnUsage.input')}</dt>
-            <dd>{formatExactCount(usage.uncachedInputTokens, t)}</dd>
-            {usage.cacheReadTokens !== undefined && (
-              <>
-                <dt>{t('message.turnUsage.cacheRead')}</dt>
-                <dd>{formatExactCount(usage.cacheReadTokens, t)}</dd>
-              </>
-            )}
-            {usage.cacheWriteTokens !== undefined && (
-              <>
-                <dt>{t('message.turnUsage.cacheWrite')}</dt>
-                <dd>{formatExactCount(usage.cacheWriteTokens, t)}</dd>
-              </>
-            )}
-            <dt>{t('message.turnUsage.output')}</dt>
-            <dd>
-              {formatExactCount(usage.outputTokens, t)}
-              {usage.reasoningTokens !== undefined && (
-                <span className={dialogCss.reasoning}>
-                  {t('message.turnUsage.reasoning', { tokens: formatExactCount(usage.reasoningTokens, t) })}
-                </span>
-              )}
-            </dd>
-          </dl>
-        </div>,
-        document.body,
-      )}
+        <span className={css.label}>{`本轮用量 ${formatCredits(credits)} 积分`}</span>
+      </span>
     </span>
   )
 }
