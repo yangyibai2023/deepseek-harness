@@ -219,7 +219,7 @@ async function completeFallbackOAuth(code: string): Promise<{ ok: boolean; messa
     const data = (await res.json().catch(() => null)) as { ok?: unknown; message?: unknown } | null
     try { localStorage.removeItem(FALLBACK_PKCE_KEY) } catch { /* ignore */ }
     if (!res.ok || data?.ok !== true) {
-      const msg = typeof data?.message === 'string' && data.message ? data.message : `登录授权换取失败，请重新点击登录（HTTP ${String(res.status)}）。`
+      const msg = typeof data?.message === 'string' && data.message ? data.message : '登录授权未完成，请重新点击登录。'
       return { ok: false, message: msg }
     }
     return { ok: true }
@@ -261,7 +261,7 @@ async function startHostOAuth(mode: InteractionMode): Promise<{ ok: true; url: s
     const url = authorizeUrlFromStartResponse(res.ok, data)
     if (url === null) {
       console.warn('[hl/auth] oauth start failed', formatLoginDiag(classifyLoginError({ stage: 'auth', ok: false, status: res.status })))
-      return { ok: false, status: res.status, message: res.status >= 500 ? AUTH_MSG_UNREACHABLE : `登录服务暂时不可用，请稍后重试（HTTP ${String(res.status)}）` }
+      return { ok: false, status: res.status, message: res.status >= 500 ? AUTH_MSG_UNREACHABLE : '登录服务暂时不可用，请稍后重试。' }
     }
     return { ok: true, url }
   } catch (error) {
