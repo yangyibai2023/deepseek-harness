@@ -468,6 +468,53 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
     }
   }
 
+  /* ⭐O670b（1224 用户指出「登录不上怎么自动更新」实锤）：自动更新定时器挂在主界面设置模块，
+   * 登录前不运行 → 卡在登录页的人收不到自动更新。登录页提供免登录「检查更新」入口：
+   * 直接调壳已有 hl_check_update / hl_install_update（下载验签安装成功后由 Rust 自动重启）。 */
+  const [updText, setUpdText] = useState<string | null>(null)
+  const [updBusy, setUpdBusy] = useState(false)
+  const [updAvailable, setUpdAvailable] = useState(false)
+
+  const runUpdateCheckOrInstall = async (): Promise<void> => {
+    const w = window as unknown as {
+      __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: unknown) => Promise<unknown> }
+      __TAURI__?: { core?: { invoke?: (cmd: string, args?: unknown) => Promise<unknown> }; event?: { listen?: (e: string, cb: (ev: { payload?: unknown }) => void) => Promise<unknown> } }
+    }
+    const invoke = w.__TAURI_INTERNALS__?.invoke ?? w.__TAURI__?.core?.invoke
+    if (!invoke) { setUpdText('请在桌面应用内使用在线更新'); return }
+    if (updBusy) return
+    setUpdBusy(true)
+    try {
+      if (!updAvailable) {
+        setUpdText('正在检查更新…')
+        const info = (await invoke('hl_check_update')) as { version?: string } | null
+        if (!info || !info.version) { setUpdText('当前已是最新版本'); return }
+        setUpdAvailable(true)
+        setUpdText(`发现新版本，点击立即更新`)
+        return
+      }
+      setUpdText('正在下载更新，完成后自动重启…')
+      const listen = w.__TAURI__?.event?.listen
+      if (listen) {
+        let downloaded = 0
+        let total: number | null = null
+        await listen('hl://update-progress', (ev: { payload?: unknown }) => {
+          const p = ev?.payload as { chunkLength?: number; contentLength?: number | null; done?: boolean } | undefined
+          if (p && p.done === true) { setUpdText('下载完成，正在安装并重启…'); return }
+          if (p && typeof p.chunkLength === 'number') downloaded += p.chunkLength
+          if (p && p.contentLength != null) total = p.contentLength
+          if (total && total > 0) setUpdText('正在下载更新 ' + String(Math.min(99, Math.round((downloaded / total) * 100))) + '%…')
+        })
+      }
+      await invoke('hl_install_update')
+      setUpdText('更新已下载，正在安装并重启…')
+    } catch {
+      setUpdText('更新暂时无法完成，请稍后重试')
+    } finally {
+      setUpdBusy(false)
+    }
+  }
+
   const handleLogoError = (): void => {
     if (logoRetried) { setLogoBroken(true); return }
     setLogoRetried(true)
@@ -578,6 +625,18 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
           </>
         )}
 
+
+        {/* O670b：登录前可自助检查/安装更新（卡在登录页时用户能自救升级） */}
+        <div style={{ marginTop: 10, fontSize: 12, textAlign: 'center', color: 'var(--dsw-alias-label-tertiary, #888)' }}>
+          <button
+            type="button"
+            onClick={() => { void runUpdateCheckOrInstall() }}
+            disabled={updBusy}
+            style={{ background: 'none', border: 'none', padding: '6px 10px', fontSize: 12, cursor: updBusy ? 'default' : 'pointer', color: updAvailable ? 'var(--dsw-alias-label-primary, #111)' : 'var(--dsw-alias-label-tertiary, #888)', textDecoration: updAvailable ? 'underline' : 'none', fontWeight: updAvailable ? 600 : 400 }}
+          >
+            {updText ?? '检查更新'}
+          </button>
+        </div>
 
         {devMode && (
           <button
