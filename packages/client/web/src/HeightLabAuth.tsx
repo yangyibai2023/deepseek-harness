@@ -201,7 +201,7 @@ async function startDirectOAuthFallback(mode: InteractionMode): Promise<boolean>
 }
 
 /** 前端兜底回调：把 code + 临时 verifier 交给同源宿主 /hl/auth/exchange 服务端换码并建会话
- * （避开 Logto /oidc/token 无 CORS 头的浏览器限制；token 不经前端，换码后删临时 verifier）。 */
+ * （避开 Logto 换码端点无 CORS 头的浏览器限制；token 不经前端，换码后删临时 verifier）。 */
 async function completeFallbackOAuth(code: string): Promise<{ ok: boolean; message?: string }> {
   try {
     const verifier = localStorage.getItem(FALLBACK_PKCE_KEY) ?? ''
