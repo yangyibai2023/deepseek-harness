@@ -152,6 +152,82 @@ function readLegacyCredential(): { token: string; refreshToken: string; accountT
 }
 
 /** 宿主是登录态唯一权威：/hl/me 不带任何 token（宿主用自己的会话）。 */
+/* ⭐O670（1224 Windows 新用户点登录报「登录服务暂时不可用」实锤）：登录双保险兜底。
+ * 0.6.0 及更早版本点登录由前端直接 PKCE 跳 Logto；O629 改为先请求宿主 /hl/auth/start。
+ * 一旦该接口在特定机器上返回 4xx/HTML/405，用户会永久卡在登录页（重置登录也无效）。
+ * 修法：主接口重试仍失败时，回退到 0.5.x 已验证的纯前端 PKCE 直跳 Logto（跳转本身零接口依赖）；
+ * 回调后用 localStorage 里的临时 verifier 换码，并立即把凭据推给宿主 /hl/auth 建会话、删除本地副本
+ * （不落持久化 token，保持与 O629 相同的凭据归属）。 */
+const LOGTO_PUBLIC_ENDPOINT = 'https://auth.heightlabai.com'
+const LOGTO_PUBLIC_APP_ID = 'u3icuh7r31p3jkhrfhjfx'
+const FALLBACK_PKCE_KEY = 'hl-fallback-pkce-verifier'
+
+function fallbackRedirectUri(): string {
+  try {
+    if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(window.location.origin)) return `${window.location.origin}/callback`
+  } catch { /* ignore */ }
+  return 'http://127.0.0.1:3080/callback'
+}
+
+function localBase64Url(bytes: Uint8Array): string {
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+async function startDirectOAuthFallback(mode: InteractionMode): Promise<boolean> {
+  try {
+    const verifier = localBase64Url(crypto.getRandomValues(new Uint8Array(32)))
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+    const challenge = localBase64Url(new Uint8Array(digest))
+    localStorage.setItem(FALLBACK_PKCE_KEY, verifier)
+    const state = localBase64Url(crypto.getRandomValues(new Uint8Array(16)))
+    const params = new URLSearchParams({
+      client_id: LOGTO_PUBLIC_APP_ID,
+      redirect_uri: fallbackRedirectUri(),
+      response_type: 'code',
+      scope: 'openid profile email offline_access',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state,
+      interaction_mode: mode,
+      prompt: 'login',
+    })
+    window.location.href = `${LOGTO_PUBLIC_ENDPOINT}/oidc/auth?${params.toString()}`
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 前端兜底回调：把 code + 临时 verifier 交给同源宿主 /hl/auth/exchange 服务端换码并建会话
+ * （避开 Logto /oidc/token 无 CORS 头的浏览器限制；token 不经前端，换码后删临时 verifier）。 */
+async function completeFallbackOAuth(code: string): Promise<{ ok: boolean; message?: string }> {
+  try {
+    const verifier = localStorage.getItem(FALLBACK_PKCE_KEY) ?? ''
+    if (!verifier) return { ok: false }
+    const res = await Promise.race([
+      fetch('/hl/auth/exchange', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code, codeVerifier: verifier, redirectUri: fallbackRedirectUri() }),
+      }),
+      new Promise<Response>((_resolve, reject) => {
+        window.setTimeout(() => reject(new Error('fallback exchange timeout')), 16_000)
+      }),
+    ])
+    const data = (await res.json().catch(() => null)) as { ok?: unknown; message?: unknown } | null
+    try { localStorage.removeItem(FALLBACK_PKCE_KEY) } catch { /* ignore */ }
+    if (!res.ok || data?.ok !== true) {
+      const msg = typeof data?.message === 'string' && data.message ? data.message : `登录授权换取失败，请重新点击登录（HTTP ${String(res.status)}）。`
+      return { ok: false, message: msg }
+    }
+    return { ok: true }
+  } catch {
+    return { ok: false, message: '登录网络异常，请稍后重试。' }
+  }
+}
+
 async function hostSessionVerdict(): Promise<HostTokenVerdict> {
   try {
     const res = await Promise.race([
@@ -171,24 +247,39 @@ async function hostSessionVerdict(): Promise<HostTokenVerdict> {
 }
 
 /** 让宿主生成 state + PKCE 并返回 Logto 授权 URL（renderer 不持有 verifier）。 */
-async function startHostOAuth(mode: InteractionMode): Promise<{ ok: true; url: string } | { ok: false; message: string }> {
+async function startHostOAuth(mode: InteractionMode): Promise<{ ok: true; url: string } | { ok: false; message: string; status: number }> {
   try {
-    const res = await fetch('/hl/auth/start', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ mode, redirectUri: REDIRECT_URI }),
-    })
+    const res = await Promise.race([
+      fetch('/hl/auth/start', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ mode, redirectUri: REDIRECT_URI }),
+      }),
+      new Promise<Response>((_resolve, reject) => { window.setTimeout(() => reject(new Error('start timeout')), 8_000) }),
+    ])
     const data = (await res.json().catch(() => null)) as { ok?: unknown; url?: unknown } | null
     const url = authorizeUrlFromStartResponse(res.ok, data)
     if (url === null) {
       console.warn('[hl/auth] oauth start failed', formatLoginDiag(classifyLoginError({ stage: 'auth', ok: false, status: res.status })))
-      return { ok: false, message: res.status >= 500 ? AUTH_MSG_UNREACHABLE : '登录服务暂时不可用，请稍后重试。' }
+      return { ok: false, status: res.status, message: res.status >= 500 ? AUTH_MSG_UNREACHABLE : `登录服务暂时不可用，请稍后重试（HTTP ${String(res.status)}）` }
     }
     return { ok: true, url }
   } catch (error) {
     console.warn('[hl/auth] oauth start network error', formatLoginDiag(classifyLoginError({ stage: 'auth', ok: false, status: 0 })), 'error=' + safeErrorName(error))
-    return { ok: false, message: '网络异常，请稍后重试' }
+    return { ok: false, status: 0, message: '网络异常，请稍后重试' }
   }
+}
+
+/** 主通道重试 1 次仍失败 → 自动回退纯前端 PKCE 直跳（不再让用户卡死在这句红字）。 */
+async function startLoginWithFallback(mode: InteractionMode): Promise<{ ok: boolean; message?: string }> {
+  const first = await startHostOAuth(mode)
+  if (first.ok) { window.location.href = first.url; return { ok: true } }
+  await new Promise<void>((resolve) => { window.setTimeout(resolve, 800) })
+  const second = await startHostOAuth(mode)
+  if (second.ok) { window.location.href = second.url; return { ok: true } }
+  const fallbackOk = await startDirectOAuthFallback(mode)
+  if (fallbackOk) return { ok: true }
+  return { ok: false, message: first.message }
 }
 
 /** 回调换码由宿主完成：renderer 只提交 code/state，拿回会话状态（不含 token）。 */
@@ -353,15 +444,13 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
     setError(null)
     try {
       if (!(await waitForHostReady())) {
+        // 宿主暂未就绪也允许前端 PKCE 兜底跳转（跳转本身不依赖宿主接口）
+        if (await startDirectOAuthFallback('signUp')) return
         setError('服务正在初始化，请稍候几秒后重试')
         return
       }
-      const started = await startHostOAuth('signUp')
-      if (!started.ok) {
-        setError(started.message)
-        return
-      }
-      window.location.href = started.url
+      const started = await startLoginWithFallback('signUp')
+      if (!started.ok) setError(started.message ?? '登录服务暂时不可用，请稍后重试')
     } finally {
       setBusy(false)
     }
@@ -372,12 +461,8 @@ export function HeightLabLoginPage({ initialError }: { initialError?: string | n
     setError(null)
     setBusy(true)
     try {
-      const started = await startHostOAuth('signIn')
-      if (!started.ok) {
-        setError(started.message)
-        return
-      }
-      window.location.href = started.url
+      const started = await startLoginWithFallback('signIn')
+      if (!started.ok) setError(started.message ?? '登录服务暂时不可用，请稍后重试')
     } finally {
       setBusy(false)
     }
@@ -566,9 +651,29 @@ export function HeightLabAuthGate({
     void (async () => {
       try {
         if (code) {
+          /* O670：前端兜底跳转回来的回调（本地有临时 verifier）→ 走前端换码 + /hl/auth 推送建会话。 */
+          let hasFallbackVerifier = false
+          try { hasFallbackVerifier = Boolean(localStorage.getItem(FALLBACK_PKCE_KEY)) } catch { /* ignore */ }
+          if (hasFallbackVerifier) {
+            const fb = await completeFallbackOAuth(code)
+            stripCallbackUrl()
+            if (fb.ok) { clearLegacyStoredCredentials(); finish('signed-in'); return }
+            finish('signed-out', fb.message)
+            return
+          }
           /* O629 二期：回调只交 code/state 给宿主，由宿主换码并建立会话（renderer 无 token）。 */
           console.log('[hl/auth] host oauth callback start')
-          const result = await completeHostOAuth(code, state ?? '')
+          let result = await completeHostOAuth(code, state ?? '')
+          if (!result.ok && (result.error === 'OAUTH_STATE_LOST' || result.status === 409)) {
+            // 宿主重启/代次丢失导致 pending 不存在时，若本地有临时 verifier 也允许回退
+            const fb = await completeFallbackOAuth(code)
+            if (fb.ok) {
+              stripCallbackUrl()
+              clearLegacyStoredCredentials()
+              finish('signed-in')
+              return
+            }
+          }
           stripCallbackUrl()
           const outcome = outcomeForHostOAuth(result)
           console.log('[hl/auth] host oauth callback result', formatLoginDiag(classifyLoginError({ stage: 'exchange', ok: result.ok, status: result.status })))
