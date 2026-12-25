@@ -1402,6 +1402,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       generating,
       savedAt: new Date().toISOString(),
     }
+    /* ⭐O686（1226）：宿主 /hl/console-draft 是 merge 语义（值为 null 才删除旧 key），
+     * 非失败屏仅省略字段会让旧失败留下的 failedStage 残留在 draft.hlWizard（实测 screen=result 仍带 failedStage=analyze）。 */
+    if (screen !== 'analyzeFailed') {
+      ;(snap as unknown as Record<string, unknown>).failedStage = null
+      ;(snap as unknown as Record<string, unknown>).failedAt = null
+    }
     const body = JSON.stringify(snap)
     if (body === lastSavedRef.current) return
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
@@ -1418,7 +1424,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     characterImgs, characterMode, wardrobeDesc, wardrobeImgs, characterAsset, characterCustom,
     extraDesc, extraImgs, audioTrack, textMode, effectMode, sceneImgs, copyMode, voiceMode, voiceAsset,
     ratio, resolution, voiceLanguage, semanticDesc, semanticPlan, copyDraft,
-    deliverable, sourceVideo, posterSets, resultNote, failureNote, source, visited, prog, generating])
+    deliverable, sourceVideo, posterSets, resultNote, failureNote, source, visited, prog, generating, failedStage, failedAt])
 
   /* ⭐O464：读任务目录的 physics_verdicts.json，把「要改哪些动作」列给用户看。
    * 读不到（还没判 / 没换产品）→ 清单为空，UI 整块不渲染（不占版面）。 */
@@ -1663,10 +1669,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     if (changes.product && productImgs.length > 0) {
       req.push(
         '- ⭐换产品前置步骤（硬性，不做则生成工具会拦）：先调 `heightlab_product_normalize`',
-        `  （product_name="${productName.trim() || '新品'}"，images=上面列出的全部产品图路径），`,
-        '  得到白底主图 + 三视图。**后续所有分段生成的参考图必须用这套白底图**，',
-        '  ⛔不要把用户上传的详情图/头图/买家秀/拼图直接当参考图送生成——',
-        '  那些图含促销文字与过度精修，会让成片里的产品与实物不一致（用户已明确否决）。',
+        `  （product_name="${productName.trim() || '新品'}"，images=上面列出的全部产品图路径，默认像素级抠图+无损裁剪，不传 mode=redraw），`,
+        '  返回里的「原图无损裁剪 cleanCropPath」是外观主参考（100% 原图像素、细环与颜色零重绘），抠图白底放辅助后位，image_paths 里产品参考永远在前。',
+        '  若用户原图本身是干净实拍（无促销价格/水印/箭头/截图按钮）也可直接一起传；⛔带促销文字或 UI 的原图请用无损裁剪替代，不要裸传。',
+        '  只按原图真实拍到的视角出参考、不编造未拍到的假视角；用户无法补拍时按已拍视角配色与材质延续并在交付说明，不反复逼用户补拍。',
         '- ⭐换产品第二前置（硬性）：白底图就绪后调 `heightlab_product_exposure`',
         '  （product="' + (productName.trim() || '新产品') + '" 的关键外观一句话），产出产品特征清点清单，',
         '  供编译器区分原片特征哪些换/哪些禁/哪些保留（重复调用自动复用不重复扣费）。',
@@ -1970,8 +1976,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       repMode === 'pixel'
         ? [
           '- 复刻方式：像素复刻（1:1 主体替换）——**rea-video 的 V2V 编辑方法论**：',
-          '  · 原片按分镜切点分段（ffmpeg，落盘工作区），逐段调 heightlab_video_generate 时**必须**传 video_paths=[该段原片分段]',
-          '  · 接力参考：下一段 image_paths 首图用**上一段生成视频的末帧**（已复刻画面）；换人物时⛔ 不许用原片分段的末帧（带原脸）',
+          '  · 分段与参考视频：一镜到底（无真硬切）且总时长 ≤15s 优先整段一次生成（video_paths 直接传完整原片，duration 取覆盖原片时长的整数档如 8s，不拆两段不接末帧）；有真硬切需拆段时按 seg_plan 方案并用工具切段保留音轨（禁手写 ffmpeg -an），video_paths 传对应原片段',
+          '  · 参考顺序与接力约束：image_paths 里产品参考（无损裁剪优先）永远排第一，⛔ 禁止把上一段末帧放在 image_paths 第 1 位；只有连续同一镜头且上一段产品已换对时才衔接末帧（跨硬切或上段产品未换对时绝不传上段末帧防串色）；换人物时⛔ 不许用原片分段的末帧（带原脸）',
           '  · ⭐**只替换用户勾选的图层**（人物/产品/场景，见下方 markers），其余全部保留：',
           '    - 保留：动作、表情、口型、手势',
           '    - 保留：镜头运动（推/拉/摇/移）、景别、机位、构图',
@@ -1989,10 +1995,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '    ① `pixel_replicate: true`（声明这是像素复刻，服务端会硬校验）',
           '    ② `video_paths=[该段原片分段]`（本地路径）或 `video_urls=[该段原片URL]`',
           '    ③ ⛔⛔ `attach_pref_assets: false`（**只管克隆视频**：禁止把资产人物的整段视频拼进参考）',
-          voiceLayer === 'keep_original'
-            ? '    ④ ✅ `attach_pref_frames: true` + ⛔ `attach_pref_voice: false`（本次保留原片音轨：脸参考要开、**人物声音不许附加**）'
-            : '    ④ ✅✅ `attach_pref_voice: true` + `attach_pref_frames: true`',
-          '       （**换人物必须开**——声音来自克隆音色、脸来自关键帧；关掉就是「换了脸声音还是别人的」）',
+          !changes.character
+            ? '    ④ ✅ `attach_pref_assets: false` + ⛔ `attach_pref_frames: false` + ⛔ `attach_pref_voice: false`（本次不换人物：不附加全局人物关键帧/克隆视频/克隆音色，手部与原片动作完全由原片参考视频保留）'
+            : voiceLayer === 'keep_original'
+              ? '    ④ ✅ `attach_pref_frames: true` + ⛔ `attach_pref_voice: false`（本次换人物且保留原片音轨：脸参考要开、**人物声音不许附加**）'
+              : '    ④ ✅✅ `attach_pref_voice: true` + `attach_pref_frames: true`',
+          '       （④ 的参考开关只在「换人物」时开启——声音来自克隆音色、脸来自关键帧；不换人物任务必须全关，防无关人物资产串入产品画面）',
           '  · ⛔ 缺 `pixel_replicate=true` 或 缺视频参考 → 服务端直接拒绝（错误码 PIXEL_NEEDS_VIDEO_REF）；',
           '  · ⛔ 不传 `attach_pref_assets=false` → 工具会把人物**克隆视频**塞进参考，',
           '    参考秒数翻倍计费，且把「复刻」偷换成「用资产人物重新生成」',
@@ -2098,6 +2106,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '  · ⛔ 禁止：把一段拆成多段提交（同一内容提交多次 = 重复扣费）；',
       '  · ⛔ 目录硬约定：原片切段一律落盘到 `<任务目录>/src_segs/seg_01.mp4、seg_02.mp4…`（先 mkdir -p src_segs）；'
         + '`<任务目录>/seg/` 只存生成产物（由工具自动登记），⛔ 禁止把原片切段放进 seg/——会被生成预算误判为「该段已生成」而拒发；',
+      '  · 切原片参考段走工具：需要拆段时调 heightlab_seg_plan(action="cut_src", task_dir="<任务目录>")（缺省按当前分段方案切齐并保留音轨，也可传 ranges 或 segment_indices），⛔ 禁止手写 bash ffmpeg -an 切无声参考段；',
       '  · ⭐成本硬闸：**总提交段数不得超出 `seg_plan` 方案段数**。若你发现自己要提交的段数'
         + '超过方案，**立即停下**并回报「分段方案与实际分段不一致」，不要继续提交。',
       '- ⭐⭐⭐**克制原则（最重要，违反即返工）**：',
@@ -2134,6 +2143,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '  （代价：产品做不到的动作可能出现穿模/失真，这是用户明确选择的。）',
           '',
         ]),
+      '  · ⭐合成与对齐一次到位（O682/O684）：复刻合成调 heightlab_video_assemble 时必传 pixel_replicate: true、task_dir=<任务目录>、auto_align: true 与 ratio=<原片画幅如 9:16>（启用内置互相关对齐、单次编码与严格比例无黑边裁剪）；segments 传工具采用文件路径或 {path, trimStart, trimEnd} 窗口（也可传 align_segments），显式窗口不会被二次截尾；⛔ 不要手写 ffmpeg 拼接/放大冒充更高档；🔴 红灯段只有用户明确选择照用后才传 user_accepted_issues: true，黄灯/绿灯直接合成交付。',
       '- ⭐⭐**每段 prompt 必须包含该段台词的逐字原文**（复刻的灵魂，不许省略）：',
       '  · 台词必须在拆解阶段逐字落进 `scene_manifest.json` 的 `subtitle` / `subtitle_timeline`；',
       '  · 生成时由编译器从 manifest **逐字搬进 prompt** 的【字幕】【台词】两段——你不用再手写；',
@@ -2157,14 +2167,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '  · 为什么：景别/机位/运镜/节奏/字幕样式/动效位置由**代码从 scene_manifest 逐字搬运**，',
       '    你手写一整段 prompt 会把机位和运镜一起改写 → 1:1 复刻被破坏（1214 实测：模型自认「第 3、5 段和原片不是一一对应的」）；',
       '  · ⭐优先传结构化槽位（不要再手写自由文本）：character_swap_ref{mode,asset_name}/scene_swap_ref{target}/product_swap_ref{product_name,features}/wardrobe_swap_ref{description}/text_override/effect_override —— 文本由代码确定性装配；旧 *_swap 自由文本仅作兼容。',
-      '  · ⭐生成前先用 `dry_run: true` 对每段做一次预检（只编译+自检，不提交不扣费）；预检失败按一次列全的原因改到通过再正式提交；每段只正式提交 1 次。',
+      '  · ⭐编译与参数自检已内置于正式提交前（失败在扣费前拒绝、零扣费）：每段直接调 heightlab_video_generate 正式提交一次即可，不要先单独 dry_run 跑一轮想完再正式提交；每段只正式提交 1 次，只有用户明确要求重做才传 user_requested_regenerate: true。',
       '  · ⛔ product_swap / character_swap / wardrobe_swap 里**不许写**：动作、机位、运镜、字幕、台词；',
       '  · ⛔ character_swap 里**不许写换衣服/换服装**（换服装走 wardrobe_swap；只有换整个人例外）；',
       '  · ⛔ product_swap 里**不许写**原片做不到的动作（如「徒手挤汁」「徒手撕皮」）——',
       '    动作替换由物理判定表决定，工具会拒绝夹带原动作的描述。',
       '',
       '- ⭐⭐**「这段画面里有没有人 / 露不露脸」是两个不同维度，都以 seg_plan 的清单为准**：',
-      '  · `hasPerson`：有人 → 必须带人物参考；无人 → 照原片视觉；',
+      '  · `hasPerson`：有人手/手臂/肢体出镜（非换人任务仅表示保留原片手部动作，参考原片视频即可，⛔ 不强制带人物参考图或 look_refs）；无人 → 照原片视觉；',
       '  · `faceVisible`：**false 表示原片画面里只有手/躯干、没有人头**——',
       '    这时编译器会自动禁止「五官/神情/对着镜头说/口型对齐」，你**不要**再往 product_swap 里写这些词；',
       '    （1214 事故：一条全程只露手的片子，因为写了「五官/神情/对着镜头说」，末帧长出了正脸）',
