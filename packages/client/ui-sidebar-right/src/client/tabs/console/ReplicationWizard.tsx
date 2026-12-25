@@ -701,6 +701,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     contract: contractView,
     hasSpeech: contractView.hasSpeech,
     changesProduct: changes.product === true,
+    uploadedProductCount: productImgs.filter(f => !f.uploading && typeof f.path === 'string' && f.path !== '').length,
     hasVoiceRef: characterAsset?.audioUrl != null,
     ratio,
     resolution,
@@ -804,19 +805,23 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     })()
     return () => { cancelled = true }
   }, [hydrated, sessionId, screen])
-  /* ⭐A4（1222）：进 specs 屏读预检事实（任务目录真实产物：清单证据链/帧/ASR/look_refs/产品）。 */
+  /* ⭐A4（1222）：进 specs 屏读预检事实（任务目录真实产物：清单证据链/帧/ASR/look_refs/产品）。
+   * O673（1226）：增加每 5 秒静默轮询（首次置 loading，后续后台刷新不闪 loading，离开本屏 clearInterval）——
+   * 生成前若后台产物正在落盘，界面自动同步状态，不再必须来回切屏才刷新。只读磁盘零扣费。 */
   useEffect(() => {
     if (!hydrated || sessionId === '' || screen !== 'specs') return
     let cancelled = false
+    let firstPull = true
     setSpecsFactsLoading(true)
     setSpecsFactsError('')
-    void (async () => {
+    const pull = async (): Promise<void> => {
       try {
         const res = await fetch(`/hl/replication-preflight?session=${encodeURIComponent(sessionId)}`)
         const j = (await res.json()) as { ok?: boolean; known?: boolean; facts?: SpecsPreflightFacts }
         if (cancelled) return
         if (j?.ok === true && j.known === true && j.facts !== undefined && j.facts !== null) {
           setSpecsFacts(j.facts)
+          setSpecsFactsError('')
         } else {
           setSpecsFacts(null)
           setSpecsFactsError(j?.known === false ? '尚未找到任务目录（未完成拆解）' : '预检数据不可用')
@@ -824,10 +829,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       } catch {
         if (!cancelled) { setSpecsFacts(null); setSpecsFactsError('预检请求失败') }
       } finally {
-        if (!cancelled) setSpecsFactsLoading(false)
+        if (!cancelled && firstPull) { setSpecsFactsLoading(false); firstPull = false }
       }
-    })()
-    return () => { cancelled = true }
+    }
+    void pull()
+    const preflightTimer = setInterval(() => { void pull() }, 5000)
+    return () => { cancelled = true; clearInterval(preflightTimer) }
   }, [hydrated, sessionId, screen, specsFactsTick])
   /* ⭐O619 方案 A：结果页读逐段文字质检（宿主 /hl/segment-qc 汇总 qc/seg_XX.json 的 textQc）。 */
   useEffect(() => {
@@ -1647,6 +1654,13 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     if (changes.product && productName.trim() !== '') req.push(`- 替换产品：${productName.trim()}`)
     /* ⭐O175v：换产品时先归一化再生成（用户 1130 拍板）。写成**硬令+说明原因**，
      * 让模型理解为什么不能直接用原图；不理解的令会被绕过。 */
+    /* O673（1226）：预检放行后，把生成工具三道扣费前硬闸（清单签名/产品白底图/暴露清点/多造型 look_refs）
+     * 在派发指令里一次性写清开工顺序，模型按序执行一次到位，不靠撞报错补救。 */
+    req.push(
+      '- ⭐开工先核对分镜清单与台词签名：先读任务目录 `scene_manifest.json`；若它不存在、非 schema 2 或未带工具签名/证据链不齐，',
+      '  立即重新调用 `heightlab_scene_manifest`（提交逐镜完整内容）生成带签名的新清单（旧分段方案会自动保留，⛔禁止手写改清单文件）；',
+      '  若口播台词时间轴缺失且需要台词对齐，先调 `video_srt_extract` 补齐签名 ASR。',
+    )
     if (changes.product && productImgs.length > 0) {
       req.push(
         '- ⭐换产品前置步骤（硬性，不做则生成工具会拦）：先调 `heightlab_product_normalize`',
@@ -1654,6 +1668,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         '  得到白底主图 + 三视图。**后续所有分段生成的参考图必须用这套白底图**，',
         '  ⛔不要把用户上传的详情图/头图/买家秀/拼图直接当参考图送生成——',
         '  那些图含促销文字与过度精修，会让成片里的产品与实物不一致（用户已明确否决）。',
+        '- ⭐换产品第二前置（硬性）：白底图就绪后调 `heightlab_product_exposure`',
+        '  （product="' + (productName.trim() || '新产品') + '" 的关键外观一句话），产出产品特征清点清单，',
+        '  供编译器区分原片特征哪些换/哪些禁/哪些保留（重复调用自动复用不重复扣费）。',
+      )
+    }
+    if (contractView.character === 'replace' && characterMode === 'full_person') {
+      req.push(
+        '- ⭐换整个人前置检查：先查看 `scene_manifest.json` 是否为「换装多造型片」（原片含多套不同服装造型）；',
+        '  若是，先调 `heightlab_look_refs`（传 task_dir=当前任务目录）生成各套造型的参考图，再开始逐段生成',
+        '  （单套造型或非换装片无需调用此工具）。',
       )
     }
     /* ⭐O175z/y：换产品时**禁止**说「保留原片文案」——那句话会让模型逐字照抄
@@ -4777,28 +4801,22 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     : ''
 
   if (screen === 'specs') {
-    /* ⭐1223（用户令「预检是内部的」）：检查卡整卡撤出用户界面。
-     * 预检仍在后台静默运行（宿主 /hl/replication-preflight，不扣费）：
-     *  - 全部通过 → 「开始生成」可用，用户无感；
-     *  - 有阻塞 → 「开始生成」保持禁用（不放行注定失败/乱扣费的任务），
-     *    只在按钮上方显示一句用户能懂的提示（不展示内部检查清单/字段名/工具名）；
-     *    明细始终写宿主日志，供内部排查。
-     * 自动消化：预检事实在进入本屏时采集，绝大多数「阻塞」是前序步骤数据
-     * 尚在落盘的暂态，稍候重进本屏即自动消化（fail-open 不扣费）。 */
+    /* O673（1226 重构）：预检保持静默（不展示内部工具名/检查卡明细），只拦「用户输入缺失」——
+     *  - 已传齐用户素材 → 「开始生成」立即可点；生成期工具产物（白底图/造型图/清单重签）由模型开工先调工具
+     *    产出，并由生成端扣费前硬闸兜底核验（不扣费拦截重试）；
+     *  - 仅当用户输入缺失（未传产品图/人物缺原声/端口参数非法）才禁用按钮，并给出可执行的解决指引；
+     *  - 预检每 5 秒静默轮询一次本地事实，离开本屏停止；界面不展示任何无真实后台任务支撑的加载中措辞。 */
     const SPECS_USER_LINES: Record<string, string> = {
-      manifest: '分镜清单还没准备好，正在自动补齐',
-      contract: '改造方案还在生成中',
-      'look-refs': '造型参考图还没就绪，可在上一步补充',
-      product: '产品图还在处理中',
-      'asr-voice': '口播与声音参考还没准备好',
-      'prompt-budget': '提示词预算还在确认',
-      'h3-ports': '时长估算还没完成',
+      manifest: '分镜数据缺失，请点上方「上一步」回到分析结果页重新完成原片分析',
+      product: '还没有产品图片，请点「上一步」回到「换上你的产品」页上传产品图片',
+      'asr-voice': '所选人物资产没有可用原声，请换用带声音的人物资产或改选配音',
+      'h3-ports': '当前画幅或清晰度暂不支持，请在上方调整后再试',
     }
     const specsBadItem = specsFactsLoading ? undefined : specsPreflight.items.find(i => i.status === 'bad')
     const specsHint = specsFactsLoading
-      ? '正在做最后的准备…'
+      ? '正在读取素材状态…'
       : specsBadItem !== undefined
-        ? `准备工作还没完成：${SPECS_USER_LINES[specsBadItem.id] ?? '正在自动处理，请稍候再试'}。`
+        ? `${SPECS_USER_LINES[specsBadItem.id] ?? '上一步的素材尚未填完整，请返回上一步检查后再试'}。`
         : ''
     const specsCard = specsHint === ''
       ? null

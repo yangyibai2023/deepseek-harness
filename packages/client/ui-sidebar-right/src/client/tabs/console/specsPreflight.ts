@@ -48,6 +48,12 @@ export interface SpecsPreflightInput {
   resolution: string
   loading?: boolean
   fetchError?: string
+  /**
+   * O673（1226）：向导已上传完成且本地路径存在的产品图张数。
+   * 预检只拦「用户必须提供却缺失」的输入；白底图/造型图/清单签名升级属生成期工具产物，
+   * 由生成端扣费前硬闸（productGateBlocked / 语义闸 / look_refs 闸）指引模型自动补齐，不在按钮前死等。
+   */
+  uploadedProductCount?: number
 }
 
 export type SpecsCheckStatus = 'ok' | 'warn' | 'bad' | 'skip'
@@ -130,14 +136,16 @@ export function buildSpecsPreflight(facts: SpecsPreflightFacts | null, input: Sp
       let status: SpecsCheckStatus = 'ok'
       let summary = ''
       let hint: string | undefined
-      if (!m.exists) {
-        status = 'bad'; summary = 'scene_manifest.json 不存在'; hint = HINT_SCENE_MANIFEST
+      /* O673（1226）：拆解根本未完成（无清单）才拦；已拆解但签名/schema/证据链需升级 → warn 不锁按钮，
+       * 生成端语义硬闸会指引模型重调 heightlab_scene_manifest 升级（工具保留旧分段方案），不扣费自愈。 */
+      if (!m.exists || m.scenes === 0) {
+        status = 'bad'; summary = '分镜清单尚未生成（需先完成原片分析）'; hint = HINT_SCENE_MANIFEST
       } else if (!m.signed) {
-        status = 'bad'; summary = '缺少机器签名（非工具落盘）'; hint = HINT_SCENE_MANIFEST
+        status = 'warn'; summary = '清单待补工具签名（生成时将自动升级）'; hint = HINT_SCENE_MANIFEST
       } else if (!m.schemaOk) {
-        status = 'bad'; summary = 'schema ' + String(m.schema) + ' 过旧（需 schema 2 证据链）'; hint = HINT_SCENE_MANIFEST
+        status = 'warn'; summary = '旧版清单 schema ' + String(m.schema) + '（生成时将自动升级）'; hint = HINT_SCENE_MANIFEST
       } else if (!m.evidenceOk) {
-        status = 'bad'; summary = '证据链不完整（问题 ' + String(m.evidenceProblems) + ' 处）'; hint = HINT_SCENE_MANIFEST
+        status = 'warn'; summary = '证据链待补全（生成时将自动升级）'; hint = HINT_SCENE_MANIFEST
       } else {
         summary = String(m.scenes) + ' 镜 · ' + String(m.frames) + ' 帧 · 证据 ' + String(m.evidenceScenes) + ' 镜/' + String(m.evidenceElements) + ' 元素 sha256 已回填'
         if (m.frames === 0) { status = 'warn'; summary += ' · 抽帧目录为空（生成前建议保留抽帧证据）' }
@@ -158,15 +166,16 @@ export function buildSpecsPreflight(facts: SpecsPreflightFacts | null, input: Sp
     if (needLook) {
       const lr = facts.lookRefs
       const ok = lr.exists && lr.complete && lr.missingFiles === 0 && lr.looks >= m.looksExpected
+      /* O673（1226）：造型参考图由模型在生成期先调 heightlab_look_refs 产出，未就绪 warn 不阻塞按钮。 */
       items.push({
         id: 'look-refs',
         title: '造型参考图 look_refs.json（look-refs）',
-        status: ok ? 'ok' : 'bad',
+        status: ok ? 'ok' : 'warn',
         summary: ok
           ? String(lr.looks) + ' 张造型图 · 已 complete（需 ' + String(m.looksExpected) + ' 套）'
-          : '缺失/未完成：look_refs.json ' + (!lr.exists ? '不存在' : !lr.complete ? '未完成' : lr.missingFiles > 0 ? '缺 ' + String(lr.missingFiles) + ' 张文件' : '造型数不足 ' + String(lr.looks) + '/' + String(m.looksExpected)),
+          : '造型参考图未就绪（开始生成后将先自动准备再生成）',
         details: [
-          '换装多造型片 + 换人物（full_person）必须先生成每套造型的定妆参考图（目标人物脸 + 原片该套造型）',
+          '换装多造型片 + 换人物（full_person）须先生成每套造型的定妆参考图（生成流程已硬令先调 heightlab_look_refs，生成端亦有扣费前硬闸兜底）',
           '已有：look_refs.json=' + String(lr.exists) + ' · complete=' + String(lr.complete) + ' · looks=' + String(lr.looks) + ' · 缺文件=' + String(lr.missingFiles),
         ],
         ...(ok ? {} : { hint: HINT_LOOK_REFS }),
@@ -181,16 +190,22 @@ export function buildSpecsPreflight(facts: SpecsPreflightFacts | null, input: Sp
       })
     }
 
-    /* ④ 产品清点 / 产品白底图 */
+    /* ④ 产品图（用户输入检查：有没有传产品图；白底归一化产物在生成期由 heightlab_product_normalize 产出） */
     if (input.changesProduct || c.product === 'replace') {
       const p = facts.product
+      const uploadedCount = input.uploadedProductCount ?? 0
+      const hasUserInput = uploadedCount > 0
       items.push({
         id: 'product',
-        title: '产品清点 / 白底归一化（product-normalize）',
-        status: p.refsExists ? 'ok' : 'bad',
-        summary: p.refsExists ? 'product_refs.json 就位 · 白底图 ' + String(p.images) + ' 张' : '缺少 product/product_refs.json（换产品必须先归一化）',
-        details: ['换产品任务必须先调 heightlab_product_normalize 产出白底图与 product_refs.json，生成闸门会核验。'],
-        ...(p.refsExists ? {} : { hint: HINT_PRODUCT }),
+        title: '产品图（换产品必需）',
+        status: hasUserInput ? 'ok' : 'bad',
+        summary: hasUserInput
+          ? '已上传 ' + String(uploadedCount) + ' 张产品图' + (p.refsExists ? ' · 白底图已就绪' : '（生成时自动做白底处理）')
+          : '尚未上传产品图片',
+        details: hasUserInput
+          ? ['白底归一化（heightlab_product_normalize）在生成开工时先执行；生成端产品图硬闸（机器签名+白底文件）在扣费前兜底核验。']
+          : ['换产品必须先由用户上传产品图片（模型无法代替用户选择目标产品）；请回上一步「换上你的产品」上传后再开始生成。'],
+        ...(hasUserInput ? {} : { hint: HINT_PRODUCT }),
       })
     } else {
       items.push({
@@ -221,9 +236,10 @@ export function buildSpecsPreflight(facts: SpecsPreflightFacts | null, input: Sp
         summary = '无签名 ASR，使用清单 dialogue_timeline ' + String(m.dialogueTimeline) + ' 条兜底'
         details.push('建议补跑 video_srt_extract 生成带签名 asr_dialogue.json（更稳），但不阻塞当前生成。')
       } else {
-        status = 'bad'
-        summary = '有口播但没有任何台词时间轴（缺 asr_dialogue 与 dialogue_timeline）'
-        details.push('先跑 video_srt_extract 落盘签名 ASR，或在分镜清单补 dialogue_timeline。')
+        /* O673（1226）：生成端对无 ASR 按保留原声/补转写处理（videoTextToVideo 无此硬拦），不在按钮前死锁。 */
+        status = 'warn'
+        summary = '台词转写未就绪（生成时将自动补齐或按原片音轨处理）'
+        details.push('需要逐字台词对齐时生成流程会先补跑 video_srt_extract；保留原片音轨复刻不依赖此文件，不阻塞开始生成。')
         hint = HINT_SRT
       }
       if (c.voice === 'character_voice' && !input.hasVoiceRef) {
