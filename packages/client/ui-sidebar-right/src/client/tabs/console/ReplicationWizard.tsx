@@ -1391,8 +1391,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       failureNote,
       /* ⭐O175ac/af：失败阶段与失败时刻必须持久化——否则重开会话后
        * 失败屏又会退回默认的「拆解失败」文案（旧实现就是这样丢信息的）。 */
-      failedStage,
-      ...(failedAt !== null ? { failedAt } : {}),
+      ...(screen === 'analyzeFailed' ? { failedStage, ...(failedAt !== null ? { failedAt } : {}) } : {}),
       source,
       visited,
       /* ⭐O175j（1130 用户实测「剪辑百分百完毕了吗？」）：原来是**硬编码 100**，
@@ -1673,11 +1672,13 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         '  供编译器区分原片特征哪些换/哪些禁/哪些保留（重复调用自动复用不重复扣费）。',
       )
     }
-    if (contractView.character === 'replace' && characterMode === 'full_person') {
+    if (contractView.character === 'replace' && characterMode === 'full_person' && contractView.wardrobe !== 'replace') {
       req.push(
-        '- ⭐换整个人前置检查：先查看 `scene_manifest.json` 是否为「换装多造型片」（原片含多套不同服装造型）；',
+        '- ⭐换整个人前置检查：先查看 `scene_manifest.json` 是否为「换装多造型片」（原片含多套不同服装造型且未显式改服装）；',
         '  若是，先调 `heightlab_look_refs`（传 task_dir=当前任务目录）生成各套造型的参考图，再开始逐段生成',
-        '  （单套造型或非换装片无需调用此工具）。',
+        '  （单造型、非换装片或已显式选换装时无需调用此工具）。',
+        '  ⛔成本保护（历史正面大脸主角素材身份锚定强易不换脸）：多造型 lookMode 路径请**先只生成第 1 段作为小样**，',
+        '  确认人物脸已成功替换后，再批量生成剩余段；小样脸未换成功时停止批量提交并向用户说明备选方案，不要整批重做烧积分。',
       )
     }
     /* ⭐O175z/y：换产品时**禁止**说「保留原片文案」——那句话会让模型逐字照抄

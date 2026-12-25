@@ -116,7 +116,7 @@ function contractSummary(c: WizardContractView): { summary: string; details: str
 export function buildSpecsPreflight(facts: SpecsPreflightFacts | null, input: SpecsPreflightInput): SpecsPreflightResult {
   const items: SpecsCheckItem[] = []
   const c = input.contract
-  const needLook = c.character === 'replace' && c.characterMode === 'full_person' && facts !== null && facts.manifest.multiLook
+  const needLook = c.character === 'replace' && c.characterMode === 'full_person' && c.wardrobe !== 'replace' && facts !== null && facts.manifest.multiLook
 
   if (facts === null) {
     items.push({

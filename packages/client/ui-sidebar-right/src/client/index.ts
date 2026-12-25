@@ -21,6 +21,7 @@
  * from another package does — `ui-sidebar-documentpreview` is the live proof.
  */
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
+import { shouldApplyProbeResult } from './probeGuard.ts'
 import { observeSidebarFocus } from './focus.ts'
 import { registerSidebarShortcuts } from './shortcuts.ts'
 /* ⭐O190（2026-12-02）：模板归属单一权威源。
@@ -411,6 +412,8 @@ export function apply(ctx: ClientContext): void {
     // 会话自己的服务端状态一致才采信；否则一律以 `/hl/console-state` 为准。
     // 服务端状态是 per-session 文件，不会串会话。
     const ensureReplicationConsole = (sid: string, source: string): void => {
+      let intentRawAtStart: string | null = null
+      try { intentRawAtStart = localStorage.getItem('hl-user-session-intent') } catch { /* ignore */ }
       let cached = false
       try {
         const rep = JSON.parse(localStorage.getItem('hl-replication-sessions') ?? '[]') as unknown[]
@@ -482,6 +485,13 @@ export function apply(ctx: ClientContext): void {
           })()
           if (onHubPage) {
             diag('probe-hit-skip-hub', { sid, source })
+            return
+          }
+          /* O673 工程稳定性：探针在途期间用户已切到更新的会话意图 → 丢弃旧探针结果，防迟到探针抢占当前工作台 */
+          let intentRawNow: string | null = null
+          try { intentRawNow = localStorage.getItem('hl-user-session-intent') } catch { /* ignore */ }
+          if (!shouldApplyProbeResult(source, sid, intentRawAtStart, intentRawNow)) {
+            diag('probe-stale-skip', { sid, source })
             return
           }
           /* ⭐O190（2026-12-02）：开台前把「本会话属于哪个模板」写成待打开标记，
