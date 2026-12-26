@@ -502,7 +502,11 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * ⛔不要图省事全用 setScreen：那会让回看覆盖真实进度（本次 bug 的根源）。 */
   const [progressScreen, setProgressScreen] = useState<Screen>('upload')
   /** 真前进：同时推进进度位置。 */
+  /* ⭐O705 二次修正：一次性「用户真前进到文案预览」授权 ref——只有 goNext('copyPreview') 才置 true；
+   * 快照 hydrate（setProgressScreen 直改 state 不经 goNext）与 goLook 回看都不会置它，彻底区分真前进与恢复挂载。 */
+  const autoCopyArmedRef = useRef(false)
   const goNext = (next: Screen): void => {
+    if (next === 'copyPreview') autoCopyArmedRef.current = true
     setScreen(next)
     setProgressScreen(next)
   }
@@ -1514,6 +1518,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '【视频复刻 · 向导第一步：拆解原片】',
       '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具（右侧向导盯的是本会话）',
       `[用户上传了一个视频，本地路径：${source.path}]`,
+      /* ⭐O706/O707/O709（1226 dev k3.2-flash 真机拆解 12 分钟手搓 OCR 事故根修）：纯插入硬作业顺序，覆盖下方旧句歧义。 */
+      '- ⭐⭐【拆解标准作业顺序 · 最高优先级（覆盖本消息旧句与工作区旧 AGENTS.md 冲突条目）】',
+      '- A. 章程与技能：如需读 skill，只读 heightlab-studio-video-replication-v2；⛔ 禁止加载旧版 heightlab-video-replication（15 秒分段/分段静音/后期加配乐/每步停等确认已作废）；⛔ 忽略工作区 AGENTS.md 里「字数÷4.9 报 5/10/15 档、分段静音、分段禁 BGM」等通用口播规则（时长按实测原片，声音按媒体档案）。',
+      '- B. 固定四步工具链（严禁跳步手搓）：① heightlab_video_frame_grid（本地出网格图+字幕证据带+本地帧）→ ② video_srt_extract（本地 ASR，同音错字用字幕证据带核对纠正）→ ③ heightlab_video_decompose（只取云端切点与镜头划分做参考——它在服务器执行，产物不在本地！）→ ④ 写 scene_manifest 成功落盘后再调 heightlab_replication_media_profile init（不要没写 manifest 就先 init 出 0 镜）。',
+      '- C. ⛔ 三条铁禁：禁止用 bash/Python/Swift 自写帧差计算或编译 OCR 脚本；禁止用 find/bash 满盘搜 shot_xxx、shot_xxx_first.jpg 或其他目录的 subtitle-evidence（产物就在本任务目录 frames-grid/ 下）；禁止调 workflow 工具发 return null 空脚本占位（直接调工具本身）。',
+      '- D. 看图与字段：优先用客户端自带 read_image 一次读「storyboard_grid.jpg 网格图 + 字幕证据带 band_*.jpg」直接看画面（不要先拿 image_analyze 逐张单帧问十几遍文字描述导致品类猜错）；写 scene_manifest 时字幕同时传每镜 subtitle 与顶层 subtitle_timeline（[{start,end,text}]）。',
       /* ⭐⭐O309（2026-12-06）：拆解也在全新会话执行——禁止把旧任务目录当本片产物 */
       '- ⛔ 本会话是全新任务：videos/replication/ 下任何**旧**任务目录（旧原片/旧 scene_manifest）都与本片无关，禁止直接拿来当本次拆解结果——必须对上面的路径实际跑 heightlab_video_decompose，产物以本次输出为准',
       /* ⭐⭐⭐O309 SUB-M2（2026-12-06 用户实测抓到「背景动效没复刻出来」）：
@@ -2282,10 +2292,22 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             + '改了哪些品牌/卖点，在对话回复里用一句话告诉用户即可。',
           '5. 若原片里确实看不出品牌名，直接省略品牌词，不要保留原品牌。',
         ]
-        : [
-          '',
-          '【本片不换产品】原片就是同款产品 → 可逐句还原原片文案（无需替换品牌/卖点）。',
-        ]
+        : copyMode === 'full'
+          ? [
+            '',
+            '【本片文案模式：全部重写（用户已明确选择）】只保留叙事骨架（钩子→痛点→卖点→收尾的节拍、句数与每句时长），表达与切入角度全部换新，⛔ 禁止逐句照抄原片台词；未换产品时原品牌名可保留但不照抄原句。',
+            '⛔ copy_draft 只能写逐行口播台词，禁止附加备注或解释。',
+          ]
+          : rewrite
+            ? [
+              '',
+              '【本片文案模式：按原片结构重写】钩子与节奏结构保留，措辞与句式重新组织，⛔ 不要逐字照抄原片台词。',
+              '⛔ copy_draft 只能写逐行口播台词，禁止附加备注或解释。',
+            ]
+            : [
+              '',
+              '【本片不换产品】原片就是同款产品 → 可逐句还原原片文案（无需替换品牌/卖点）。',
+            ]
       void sendTask([
         '【视频复刻 · 向导文案预览（只出文案，禁止生成任何画面）】',
         '⭐一切工作必须在当前会话执行——禁止调用 heightlab_new_chat 或任何新建/切换会话的工具',
@@ -2416,14 +2438,19 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     if ((changes.product || copyMode === 'rewrite') && voiceMode === 'keep') setVoiceMode('ai')
   }, [hasSpeech, changes.product, copyMode, voiceMode])
 
+  /* ⭐O705（二次真机修正）：第一版 prevProgressScreenRef 初值为默认 'upload'，hydrate 异步改成 'copyPreview' 时 prev 也是 'upload'，
+   * 切会话重挂载仍被误判真前进（实测切回发了第 2 条）。现在只消费 goNext('copyPreview') 设置的一次性 autoCopyArmedRef 授权。 */
   const draftRequestedRef = useRef(false)
   useEffect(() => {
     if (progressScreen !== 'copyPreview') return
+    if (!autoCopyArmedRef.current) return
+    autoCopyArmedRef.current = false
     if (draftRequestedRef.current) return
+    if (!hasSpeech || contractView.copy === 'none') return
     if (copyDraft.trim() !== '') return   /* 已有草案（快照恢复/上次取回）→ 不重复索取 */
     draftRequestedRef.current = true
-    void requestCopyDraft(copyMode === 'rewrite')
-  }, [progressScreen, copyMode, copyDraft])
+    void requestCopyDraft(copyMode === 'rewrite' || copyMode === 'full')
+  }, [progressScreen, copyMode, copyDraft, hasSpeech, contractView.copy])
 
   const dispatchPoster = async (userRegenerate = false): Promise<void> => {
     if (posterLoading) return
@@ -4502,7 +4529,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       ? [
         { id: 'keep', title: '保持原片', desc: '保留原字幕/花字（默认）' },
         { id: 'rewrite', title: '改写文字', desc: '在下方填写新的文字/样式要求' },
-        { id: 'remove', title: '去掉', desc: '不成片保留原片字幕/花字' },
+        { id: 'remove', title: '去掉', desc: '成片不保留原片字幕/花字' },
       ]
       : [
         { id: 'keep', title: '保持原片', desc: '保留原片动效与转场（默认）' },
