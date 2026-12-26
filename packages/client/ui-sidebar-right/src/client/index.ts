@@ -22,6 +22,7 @@
  */
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import { shouldApplyProbeResult } from './probeGuard.ts'
+import { shouldAdoptReplicationStore, shouldOpenOnStoreCreate } from './replicationAdoptionGuard.ts'
 import { observeSidebarFocus } from './focus.ts'
 import { registerSidebarShortcuts } from './shortcuts.ts'
 /* ⭐O190（2026-12-02）：模板归属单一权威源。
@@ -874,31 +875,69 @@ export function apply(ctx: ClientContext): void {
           // store-create 天然是「新建会话」——用户刚点「新建任务」进来的，
           // 属于明确意图，无需再探测；但**启动恢复时也会 store-create**
           // （上次会话的 surface 首次挂载），那种情况不应弹。
-          const storeIntent = readUserSessionIntent(String(scopeKey))
-
-          /* ⭐O204 补漏（2026-12-03 日志实证）：上面这段原本是**无条件**的
-           * `openConsoleRetrying(false)` —— 只看「hl-console-mode 是 replication
-           * 且新鲜」就开台，完全不看意图。启动恢复时若 hl-console-mode 残留
-           * （用户上次创作后异常退出/切会话没清），它照样把右栏展开 → 与本次
-           * 「重启后默认打开」同一症状的另一条路径。改为与下方同一判据。 */
-          if (isStudioConsoleMode(localStorage.getItem('hl-console-mode'))
-            && replicationModeFresh()
-            && (storeIntent || !inBootWindowFallback('store-create'))) {
-            openConsoleRetrying(false)
-          }
-
-          if (storeIntent) {
-            diag('store-create-user-intent', { sid: String(scopeKey) })
-            ensureReplicationConsole(String(scopeKey), 'store-create')
-          } else if (!inBootWindowFallback('store-create')) {
-            diag('store-create-legacy-window', { sid: String(scopeKey) })
-            ensureReplicationConsole(String(scopeKey), 'store-create')
-          } else {
-            diag('store-create-passive-skip', { sid: String(scopeKey) })
-          }
+          // ⭐O686：storeIntent 等用户意图判据保留在下方分支内，但整段开台/探针先过活跃会话守卫。
           const sessionId = scopeKey as SessionId
-          adoptions.get(sessionId)?.()
-          adoptions.set(sessionId, adopt(sessionId, instance))
+          const storeSessionKey = String(scopeKey)
+          const currentKey = ctx.uiSession.adapter.current.getSnapshot().key
+          const activeSid = currentKey === undefined ? undefined : String(currentKey)
+
+          if (shouldOpenOnStoreCreate(activeSid, storeSessionKey)) {
+            const storeIntent = readUserSessionIntent(String(scopeKey))
+
+            /* ⭐O204 补漏（2026-12-03 日志实证）：上面这段原本是**无条件**的
+             * `openConsoleRetrying(false)` —— 只看「hl-console-mode 是 replication
+             * 且新鲜」就开台，完全不看意图。启动恢复时若 hl-console-mode 残留
+             * （用户上次创作后异常退出/切会话没清），它照样把右栏展开 → 与本次
+             * 「重启后默认打开」同一症状的另一条路径。改为与下方同一判据。 */
+            if (isStudioConsoleMode(localStorage.getItem('hl-console-mode'))
+              && replicationModeFresh()
+              && (storeIntent || !inBootWindowFallback('store-create'))) {
+              openConsoleRetrying(false)
+            }
+
+            if (storeIntent) {
+              diag('store-create-user-intent', { sid: String(scopeKey) })
+              ensureReplicationConsole(String(scopeKey), 'store-create')
+            } else if (!inBootWindowFallback('store-create')) {
+              diag('store-create-legacy-window', { sid: String(scopeKey) })
+              ensureReplicationConsole(String(scopeKey), 'store-create')
+            } else {
+              diag('store-create-passive-skip', { sid: String(scopeKey) })
+            }
+          } else {
+            /* O686：非当前激活会话的预热 store 只注册实例——不开台、不发探针。 */
+            diag('store-create-inactive-skip', { sid: storeSessionKey, activeSid })
+          }
+
+          if (shouldAdoptReplicationStore(activeSid, storeSessionKey)) {
+            adoptions.get(sessionId)?.()
+            adoptions.set(sessionId, adopt(sessionId, instance))
+          } else {
+            /* O686：已知非活跃预热 store 暂不做即时 adoption（不触发 tabDomain/inventory 同步）；
+             * 订阅选中态，等它真正成为当前激活会话时再补 adoption（用户之后切入该会话 tab 正常）。
+             * 取消函数挂进 adoptions，由同会话换代或插件卸载的既有清理统一释放，不泄漏。 */
+            adoptions.get(sessionId)?.()
+            let pending = true
+            let stopWatching: () => void = () => {}
+            stopWatching = ctx.uiSession.adapter.current.subscribe(() => {
+              if (!pending) return
+              const nextKey = ctx.uiSession.adapter.current.getSnapshot().key
+              const nextActive = nextKey === undefined ? undefined : String(nextKey)
+              if (!shouldAdoptReplicationStore(nextActive, storeSessionKey)) return
+              pending = false
+              stopWatching()
+              adoptions.get(sessionId)?.()
+              adoptions.set(sessionId, adopt(sessionId, instance))
+            })
+            if (pending) {
+              adoptions.set(sessionId, () => {
+                pending = false
+                stopWatching()
+              })
+            } else {
+              stopWatching()
+            }
+          }
         }
         return { ...instance, clearPersisted() {
           instance.clearPersisted()
