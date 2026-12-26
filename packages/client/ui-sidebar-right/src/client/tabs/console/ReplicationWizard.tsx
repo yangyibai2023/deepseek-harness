@@ -757,8 +757,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const hydratedRef = useRef(false)
   useEffect(() => { hydratedRef.current = hydrated }, [hydrated])
   useEffect(() => {
+    /* ⭐O718（1226 小样实证）：原实现只在 analyzeResult/trim/select 三屏拉 media-profile，快照直接恢复到 specs/copyPreview 时
+     * sourceFacts 停在 DEFAULT（按有口播处理）→ 纯 BGM 片步序从 10 变 12、契约误成 声音=tts/文案=rewrite，与签名档案 bgm_only 冲突。
+     * 改为每次挂载/切会话都拉取真实原片事实（本地只读 JSON 开销极小），恢复到任何屏步序与契约都正确。 */
     if (!hydrated || sessionId === '') return
-    if (screen !== 'analyzeResult' && screen !== 'trim' && screen !== 'select') return
     let cancelled = false
     void (async () => {
       try {
@@ -785,7 +787,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       } catch { /* 宿主不在线：保持保守默认 */ }
     })()
     return () => { cancelled = true }
-  }, [hydrated, sessionId, screen])
+  }, [hydrated, sessionId])
   /* ⭐O511：拆解完成屏加载**拆解全量摘要**（逐镜动作/机位/物件/物理/动效/钩子/风格/声音）。
    * 只在 analyzeResult 屏拉一次；失败/无 manifest → sceneSummary=null（退回旧摘要文案）。 */
   useEffect(() => {
