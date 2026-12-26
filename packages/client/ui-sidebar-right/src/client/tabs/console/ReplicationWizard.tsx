@@ -2157,7 +2157,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           '  （代价：产品做不到的动作可能出现穿模/失真，这是用户明确选择的。）',
           '',
         ]),
-      '  · ⭐合成与取片一次到位（O722 安全修正）：复刻合成调 heightlab_video_assemble 时传 pixel_replicate: true、task_dir=<任务目录> 与 ratio=<原片画幅如 9:16>（单次编码与严格比例无黑边裁剪；⛔ 不要传 auto_align——保留生成片自然原速与自然语速，禁止局部变速把动作和口型拉快拉慢）；segments 传工具采用文件路径或 {path, trimStart, trimEnd} 窗口（仅用于裁掉片头纯黑/空白引子，不做变速），显式窗口不会被二次截尾；⛔ 不要手写 ffmpeg 拼接/放大冒充更高档；🔴 红灯段只有用户明确选择照用后才传 user_accepted_issues: true，黄灯/绿灯直接合成交付。',
+      '  · ⭐合成与取片一次到位（O724 原速剪齐）：复刻合成调 heightlab_video_assemble 时传 pixel_replicate: true、task_dir=<任务目录> 与 ratio=<原片画幅如 9:16>；⛔ 不要传 auto_align——合成器会自动从每段第 0 秒起按原片分段窗口以 1 倍自然原速精确剪齐（playbackRate=1，不裁片头、不做局部变速，与整段原声 1:1 对齐）并用 medium crf17 高画质编码；segments 直接按段号顺序传采用文件路径即可（不要自行裁剪或改写窗口），需要 1080P 交付可在本地合成后用 lanczos 高码率放大；分段方案按原片完整句子与镜头自然边界用 seg_plan 确定（避免 <2s 微碎段），不要手工乱改 scene_manifest.json；⛔ 不要手写 ffmpeg 拼接冒充工具合成；🔴 红灯段只有用户明确选择照用后才传 user_accepted_issues: true，黄灯/绿灯直接合成交付。',
       '- ⭐⭐**每段 prompt 必须包含该段台词的逐字原文**（复刻的灵魂，不许省略）：',
       '  · ⛔ 语音口播台词必须落进 `scene_manifest.json` 的 `dialogue_timeline`（来自带签名的语音识别 asr_dialogue.json 口播时间轴）；`subtitle` / `subtitle_timeline` 只是屏幕画面上的硬字幕/花字（打字机动画会把同一句话拆成递增片段），⛔ 严禁把屏幕字幕或打字机碎片写进口播台词轴；',
       '  · 生成时由编译器从 manifest **逐字搬进 prompt** 的【字幕】【台词】两段——你不用再手写；',
