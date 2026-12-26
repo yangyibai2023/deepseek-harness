@@ -1688,7 +1688,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         '  若用户原图本身是干净实拍（无促销价格/水印/箭头/截图按钮）也可直接一起传；⛔带促销文字或 UI 的原图请用无损裁剪替代，不要裸传。',
         '  只按原图真实拍到的视角出参考、不编造未拍到的假视角；用户无法补拍时按已拍视角配色与材质延续并在交付说明，不反复逼用户补拍。',
         '- ⭐换产品第二前置（硬性）：白底图就绪后调 `heightlab_product_exposure`',
-        '  （product="' + (productName.trim() || '新产品') + '" 的关键外观一句话），产出产品特征清点清单，',
+        '  （product="' + (productName.trim() || '新产品') + '" 的关键外观一句话；并显式传 replacement_scope：换手机壳/保护套/钢化膜/表带等配件本身传 "accessory"（⛔ 不要把「换整个手机壳」传成 whole_product），只有换整台手机/整瓶饮料等宿主整机本身才传 "whole_product"），产出产品特征清点清单，',
         '  供编译器区分原片特征哪些换/哪些禁/哪些保留（重复调用自动复用不重复扣费）。',
       )
     }
