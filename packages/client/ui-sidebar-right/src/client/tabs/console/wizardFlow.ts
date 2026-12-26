@@ -718,3 +718,51 @@ export function needsSemanticBackfill(changes: WizardChanges, copyMode: string, 
   const copyDiff = copy.copyMode === 'rewrite' && copyMode !== 'rewrite'
   return layerDiff || modeDiff || copyDiff
 }
+
+/* O729 / 1227 J3 真机根修：像素复刻派发块纯函数组装（消除 spread(string) 逐字换行 + 字幕 rewrite 与逐字照抄互搏）。 */
+export function buildPixelDispatchBlocks(
+  subLines: string[],
+  layoutLines: string[],
+  opts: { textMode: 'keep' | 'rewrite' | 'remove'; effectMode?: 'keep' | 'rewrite' | 'remove' },
+): [string[], string[]] {
+  const textMode = opts.textMode
+  const subConflict = (l: string): boolean => {
+    const t = l.trim()
+    if (t.startsWith('- ⭐⭐⭐字幕（像素复刻专用 · 直出复刻硬令）')) return true
+    if (t.startsWith('卡片小字、水印——必须与参考视频逐字一致')) return true
+    if (t.startsWith('不得增删改写；prompt 里')) return true
+    if (t.startsWith('· ⭐⭐字幕兜底烧录（仅当')) return true
+    const subFallbackA = [/^- 先核对：逐段抽帧看字幕带/, /^- 文本源：拆解产物字幕表/, /^⛔ 每行先 strip/]
+    const subFallbackB = [/^- 时间轴：用该段成片 ASR/, /^- 样式：\*\*必须先从原片帧采样/, /^- ⛔ 原片无硬字幕或用户字幕设置/]
+    if ([...subFallbackA, ...subFallbackB].some(re => re.test(t))) return true
+    if (t.includes('② 字幕带逐段核对（原片有→成片有且逐字')) return true
+    return false
+  }
+  let subBlock: string[]
+  if (textMode === 'keep') {
+    subBlock = [...subLines]
+  } else if (textMode === 'rewrite') {
+    subBlock = [
+      '- ⭐⭐字幕（像素复刻 · 本次字幕改写模式 textMode=rewrite）：字幕文字按「字幕/花字」指定的新内容改写（调 heightlab_video_text_to_video 时传 text_change="rewrite:新文字" 或 text_override={mode:"rewrite",desc:"新字幕文案文字本身"}，只传文字本身不写样式），编译器会把新文字写进原字幕时间轴并撤掉原片旧字；⛔ 严禁再把原片旧字幕文字当必现字幕塞进 prompt，非字幕类版式位置保持原片。',
+      ...subLines.filter(l => !subConflict(l)),
+    ]
+  } else {
+    subBlock = [
+      '- ⭐⭐字幕（像素复刻 · 本次去字幕模式 textMode=remove）：成片不保留原片硬字幕/花字（调 heightlab_video_text_to_video 传 text_change="remove"，由编译器去字幕），⛔ 不要手写 ffmpeg 涂抹或擦除；非字幕的物理印刷标识保持原样。',
+      ...subLines.filter(l => !subConflict(l)),
+    ]
+  }
+  const layoutFiltered = layoutLines.filter((l) => {
+    const t = l.trim()
+    if (t.includes('ffmpeg -i <成片> -vf "scale=')) return false
+    if (t === '```') return false
+    if (t.startsWith('（宽高取拆解结果里的 width/height；')) return false
+    if (t.includes('自检：交付前') && t.includes('ffprobe') && t.includes('必须等于原片')) return false
+    if (textMode !== 'keep' && t.startsWith('- 上面这些**每一个元素都必须在成片对应时间窗里出现')) return false
+    if (t.startsWith('调 heightlab_video_generate 时**必须同时传四个参数**')) return false
+    return true
+  })
+  const entryLine = '  · ⭐生成入口统一走 heightlab_video_text_to_video（工具内置编译六段 Ref2VA 提示词并自动传原片参考，⛔ 不要手写散文 prompt 传给生成工具；分辨率与原速对齐由工具参数和 heightlab_video_assemble 的 natural-window-trim 处理，⛔ 禁止手写 ffmpeg 改尺寸或拼接）'
+  const layoutBlock = [...layoutFiltered.slice(0, 1), entryLine, ...layoutFiltered.slice(1)]
+  return [subBlock, layoutBlock]
+}

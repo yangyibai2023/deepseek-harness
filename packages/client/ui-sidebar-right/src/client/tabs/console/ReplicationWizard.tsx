@@ -22,6 +22,7 @@ import type { ReactNode } from 'react'
 import css from './console.module.css'
 import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell, QualityUpgradePanel, VoiceLanguagePicker, voiceLanguageLabel, VoiceRecorderPanel, VIDEO_MORE_RATIOS, isVideoRatio, nearestVideoRatio } from './wizardKit.tsx'
 import {
+  buildPixelDispatchBlocks,
   buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable,
   deriveWizardContract, resolveVoiceChoice, DEFAULT_SOURCE_FACTS,
   normalizeCharacterMode,
@@ -777,17 +778,24 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         const kind = j.audioKind === 'speech' || j.audioKind === 'bgm_only' || j.audioKind === 'silent' || j.audioKind === 'mixed' || j.audioKind === 'unknown'
           ? j.audioKind
           : 'unknown'
-        setSourceFacts({
-          audioKind: kind,
-          hasSubtitle: j.hasSubtitle === true,
-          hasFace: typeof j.hasFace === 'boolean' ? j.hasFace : null,
-          durationSec: typeof j.durationSec === 'number' && Number.isFinite(j.durationSec) ? j.durationSec : 0,
-          known: true,
-        })
+        const hasSub = j.hasSubtitle === true
+        const dur = typeof j.durationSec === 'number' && Number.isFinite(j.durationSec) ? j.durationSec : 0
+        /* O718 补充（1227 真机根修）：同会话拆解完成后 media_profile 才落盘/更新，仅按 [hydrated, sessionId] 拉取会停在默认有口播
+         * 导致纯 BGM 换产品也弹出文案起草并禁掉保留原片原声；现切屏重拉并做值相等幂等 setState。 */
+        console.info('[hl/wizard] sourceFacts refreshed from media-profile audioKind=' + kind)
+        setSourceFacts(prev => (prev.known === true && prev.audioKind === kind && prev.hasSubtitle === hasSub && prev.durationSec === dur
+          ? prev
+          : {
+            audioKind: kind,
+            hasSubtitle: hasSub,
+            hasFace: typeof j.hasFace === 'boolean' ? j.hasFace : null,
+            durationSec: dur,
+            known: true,
+          }))
       } catch { /* 宿主不在线：保持保守默认 */ }
     })()
     return () => { cancelled = true }
-  }, [hydrated, sessionId])
+  }, [hydrated, sessionId, screen])
   /* ⭐O511：拆解完成屏加载**拆解全量摘要**（逐镜动作/机位/物件/物理/动效/钩子/风格/声音）。
    * 只在 analyzeResult 屏拉一次；失败/无 manifest → sceneSummary=null（退回旧摘要文案）。 */
   useEffect(() => {
@@ -852,8 +860,20 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       try {
         const res = await fetch(`/hl/segment-qc?session=${encodeURIComponent(sessionId)}`)
         const j = (await res.json()) as {
-          ok?: boolean; known?: boolean
-          segments?: Array<{ seg: number; pass: boolean; textQc: { status: string; expectedCount: number; matched: number; missing: string[]; extra: string[]; message: string } | null }>
+          ok?: boolean
+          known?: boolean
+          segments?: Array<{
+            seg: number
+            pass: boolean
+            textQc: {
+              status: string
+              expectedCount: number
+              matched: number
+              missing: string[]
+              extra: string[]
+              message: string
+            } | null
+          }>
         }
         if (cancelled) return
         if (j?.ok === true && j.known === true && Array.isArray(j.segments)) setSegQcList(j.segments)
@@ -1849,7 +1869,156 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
               : `- 语音：**用人物自带的声音**——把台词的逐字原文写进每段 prompt，并传人物声音参考（audio_urls）；合成时 heightlab_video_assemble 传 voice=segment。${voiceHardRule}`
         : (voiceMode === 'asset' && voiceAsset !== null
           ? `- 语音：**用我的资产声音**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成，voice_reference=${voiceAsset.id}（音色「${voiceAsset.name}」）；合成后与画面拼接对齐原片时长。${voiceHardRule}`
-          : `- 语音：**AI 生成人声**——调用 voice_studio（action=synthesize）按「文案定稿」逐句合成新配音（不指定 voice_reference，走默认音色），再与画面拼接对齐原片时长。${voiceHardRule}`)
+          : `- 语音：**AI 生成人声（默认合成音）**——调用 voice_studio（action=synthesize，text=文案定稿逐字内容，use_default_voice=true）合成默认音色新配音。工具成功时会落盘并在返回里给出「本地音频路径（audio_path）」和 ✅ 成功标志（⛔ 不要因为没有 voice_reference 就停手或去确认克隆音色）。拿到本地音频路径后用于合成：调 heightlab_video_assemble 传 voice="file"、audio_path=该本地路径（若分了多段视频，先用 ffmpeg concat 将各段配音按序拼成整条 mp3 再传 audio_path），⛔ 不要盖回原片别人的原声。${voiceHardRule}`)
+    const PIXEL_SUBTITLE_DIRECT_LINES: string[] = [
+
+      /* ⭐⭐⭐O309 SUB-M2（2026-12-06 用户实拍裁决「H3 直出复刻字幕比烧录好」）：
+           * 像素复刻模式下，参考视频帧里**本来就带着**原片字幕（画面的一部分）——
+           * H3 是照帧复刻不是凭空渲染，所以直出字幕保真度远高于后期烧录
+           * （真机实锤：段2 H3 原生字幕连「白字+粉色关键词」双色样式都和原片一致；
+           * 而烧录版单色细描边还带「.」前缀，明显更差）。
+           * 新口径：**字幕=版式层的一部分，逐字复刻，H3 直出；烧录只做兜底。**
+           * 「学它的打法」模式不受影响（画面全新，本就要烧新字幕）。 */
+      '- ⭐⭐⭐字幕（像素复刻专用 · 直出复刻硬令）：**画面内所有文字——含底部硬字幕、大字标题、',
+      '  卡片小字、水印——必须与参考视频逐字一致**（含样式/颜色/位置），有就原样复刻，',
+      '  不得增删改写；prompt 里**不要写「画面无字幕」**（那是旧口径，会让 H3 抹掉原片字幕）；',
+      '  · 卡片/计时器上的**小字数字也逐字保持**（播放量、用时计时器等数字禁止改写）；',
+      '  · ⭐**动效逐项点名（带几何锚定）**：manifest `effects[]` 里落在本段时间窗内的动效，',
+      '    逐条写进 prompt 要求复现，且**必须带上该条的 pos/size/style 锚**（位置区域/大小占比/样式要点',
+      '    与原片一致，不是「有就行」）——瞬态动效是再生成最容易丢和漂的部分，点名+几何锚是保真手段；',
+      '  · ⭐**台词读音规则（拉丁/数字逐字母）**：台词中的拉丁字母缩写（AE/AI/OC/UGC 等）在 prompt 里',
+      '    用连字符逐字母标注（「AE」写「A-E」），并明确要求 H3 逐字母读出，⛔ 禁止连读成别的词',
+      '    （真机实锤：「没开 AE」被读成「没开 AI」）；数字串同理（「0.4s」读「零点四秒」）；',
+      '    交付 ASR 验收必须**专项核对缩写读音**与原片一致——不符如实记录，⛔ 不自动重跑；',
+      '  · ⭐⭐**时长必须留余量，不许压缩台词**（2026-12-06 用户实报：成片 5.175s vs 原片 5.441s，',
+      '    台词被压 4.9% → 关键词丢字；字幕也因压缩跑在语音前面）：',
+      '    - 调 `heightlab_video_generate` 时 **`duration` 传 `ceil(本段秒数)`**，',
+      '      ⛔ 不要传更小档——预算不足必然吞字；工具支持 4-15 任意整数。',
+      '    - 成片时长应 ≥ 本段时长；若短了 → 说明被压缩，**必须按上述重传**，不许交付。',
+      /* ⭐⭐⭐O309 SUB-M2 烧录降级为兜底（2026-12-06 用户裁决）：
+           * 仅当某段成片**没有复刻出**原片字幕时才对该段补烧；H3 已带字幕的段⛔禁止二次烧录。 */
+      '  · ⭐⭐字幕兜底烧录（仅当某段成片字幕带**确实没有**复刻出原片字幕时，对该段单独执行）：',
+      '    - 先核对：逐段抽帧看字幕带——原片有字幕而该段没有 → 才允许补烧该段；',
+      '      H3 已复刻出字幕的段 ⛔ **禁止二次烧录**（真机实锤：烧录版劣于 H3 原生版）；',
+      '    - 文本源：拆解产物字幕表/subtitle.srt **逐字**，⛔ 禁止改写润色；',
+      '      ⛔ 每行先 strip 行首标点（. 。 、）——上次烧录带出「.」前缀被用户点名；',
+      '    - 时间轴：用该段成片 ASR 验收的逐句起止区间（实际语音锚点），⛔ 不按原片时间等比缩放；',
+      '    - 样式：**必须先从原片帧采样**字幕样式（位置比例/字号比例/颜色/描边/加粗/底框），',
+      '      映射为 assemble 的 subtitle_style（outline=描边px÷字号px）；样式拿不准就截原片字幕帧对照；',
+      '    - ⛔ 原片无硬字幕或用户字幕设置=关闭 → 保持干净交付，不得画蛇添足。',
+      /* ⭐⭐⭐O471（2026-12-14 用户令：把「多候选择优」整条删除）：
+           * 用户原话：「应该在生成之前就要定好，然后才能生成，而不是生成之后再去重新生成修改。
+           *   如果生成前所有东西都定好了，生成之后还是有问题，重新生成是允许的，
+           *   但这只能作为兜底方案。」
+           *
+           * ## 为什么删（1214 实测代价）
+           * 那条规则要求「每段 2 个候选 + 允许补跑 1 次」，实测一次 18.8 秒的片
+           * 提交了 **19 次**（真正成功提交 11 次），是必需量的 2.75 倍。
+           * 更关键的是它把「重跑」从**兜底**变成了**常规流程**——
+           * 那就等于承认"生成前没定死，靠多试几次赌出来"，方向完全反了。
+           *
+           * ## 现在的原则
+           * · 每段**先一次做对**（所有设置都在生成前定死：文案/时间轴/动作/字幕策略/产品特征处置）
+           * · `heightlab_video_compare` 仍然调，但**只用于验收**，不再是"挑一个"的裁判
+           * · 只有验收不通过才重跑**那一段**（兜底），且重跑必须说明具体哪项不过
+           * ⛔ 不许再引入"多候选""每段 N 次"这类规则。 */
+      '  · ⭐⭐⭐**一次成片，一次 OK（O508 用户铁律）**：每段只提交 1 次，⛔ 绝不自动重跑。',
+      '    · ⭐O538（用户批准）：若该段生成失败或逐段质检未通过，**工具层会自动用同一份契约原样重提 1 次**（不改提示词/不换参数）——你直接看工具返回即可；工具重提仍不达标时，把结果如实交给用户，等用户说「重做这一段」才带标记重做（每段最多 1 次）。',
+      '    · 生成前必须已定死：文案定稿 / 逐句时间轴 / 动作 / 字幕策略 / 产品特征处置——缺一项不许生成；',
+      '    · 生成后调 `heightlab_video_compare` 是**验收打分**（不是挑最好的一个）；',
+      '    · ⛔ **即使验收不通过（对齐分 < 80 或有明确缺陷）也直接交付结果**，在回报里写清哪一项不过，把决定权交回用户；',
+      '    · ⛔ 绝不许自作主张重跑 / 换提示词再提交一次（生成守卫按段记账：同段第 2 次必须用户明确说「重做这一段」后由用户确认触发并传 user_requested_regenerate:true，每段最多重做 1 次）；',
+      '    · ⛔ 禁止"为了保险多生成几个挑一个"——那是拿额度赌，不是做流程。',
+      '  · ⭐⭐交付自检（逐段，缺一不可）：① **先调 `heightlab_video_compare` 出分**（不许只靠人工帧检），',
+      '    再按 manifest `effects[]` 逐项核对——每项在其时间窗内抽帧验证**在位 + 位置/大小/样式与锚一致**，',
+      '    缺失或漂移 → 如实记录并告诉用户（⛔ 不自动重跑；用户明确要求重做时才传 user_requested_regenerate:true 重做该段 1 次）；',
+      '    ② 字幕带逐段核对（原片有→成片有且逐字；样式对照原片帧）；',
+      '    ③ 版式小字逐字（卡片数字/计时器/水印）；④ **缩写读音核对**（台词中拉丁缩写与原片读音一致）；',
+      '    ⑤ 基线六项（人脸/台词/版式/圆窗/字幕行为/时长画幅）。',
+    ]
+    const PIXEL_LAYOUT_CONTRACT_LINES: string[] = [
+
+      '- 复刻方式：像素复刻（1:1 主体替换）——**rea-video 的 V2V 编辑方法论**：',
+      '  · 分段与参考视频：一镜到底（无真硬切）且总时长 ≤15s 优先整段一次生成（video_paths 直接传完整原片，duration 取覆盖原片时长的整数档如 8s，不拆两段不接末帧）；有真硬切需拆段时按 seg_plan 方案并用工具切段保留音轨（禁手写 ffmpeg -an），video_paths 传对应原片段',
+      '  · 参考顺序与接力约束：image_paths 里产品参考（无损裁剪优先）永远排第一，⛔ 禁止把上一段末帧放在 image_paths 第 1 位；只有连续同一镜头且上一段产品已换对时才衔接末帧（跨硬切或上段产品未换对时绝不传上段末帧防串色）；换人物时⛔ 不许用原片分段的末帧（带原脸）',
+      '  · ⭐**只替换用户勾选的图层**（人物/产品/场景，见下方 markers），其余全部保留：',
+      '    - 保留：动作、表情、口型、手势',
+      '    - 保留：镜头运动（推/拉/摇/移）、景别、机位、构图',
+      '    - 保留：背景（除非用户勾了「换场景」）、光线、色调',
+      '    - 保留：节奏、时长、切点位置、字幕位置',
+      '    - 保留：BGM 与音效（用 stems 分轨里的 music/effects，不要重新生成）',
+      '  · ⛔禁止：重新生成背景、改变动作幅度、改变镜头运动、改变节奏、改变时长',
+      '  · ⛔禁止：把「保持原片构图」理解成「重新画一个类似构图」——是**在原片画面上替换**，不是重建',
+      '',
+      '  ## ⛔⛔ 三条铁律（2026-12-06 用户逐帧对比实测后补充，违反即返工）',
+      '  ### （铁律③含「版式层逐字重建」「缩窗逐段核对」「画幅=原片」三组硬要求）',
+      '',
+      '  ### 铁律①：原片段必须真的传进去（1:1 的唯一前提）',
+      '  · 逐段调 heightlab_video_generate 时**必须同时传四个参数**：',
+      '    ① `pixel_replicate: true`（声明这是像素复刻，服务端会硬校验）',
+      '    ② `video_paths=[该段原片分段]`（本地路径）或 `video_urls=[该段原片URL]`',
+      '    ③ ⛔⛔ `attach_pref_assets: false`（**只管克隆视频**：禁止把资产人物的整段视频拼进参考）',
+      !changes.character
+        ? '    ④ ✅ `attach_pref_assets: false` + ⛔ `attach_pref_frames: false` + ⛔ `attach_pref_voice: false`（本次不换人物：不附加全局人物关键帧/克隆视频/克隆音色，手部与原片动作完全由原片参考视频保留）'
+        : voiceLayer === 'keep_original'
+          ? '    ④ ✅ `attach_pref_frames: true` + ⛔ `attach_pref_voice: false`（本次换人物且保留原片音轨：脸参考要开、**人物声音不许附加**）'
+          : '    ④ ✅✅ `attach_pref_voice: true` + `attach_pref_frames: true`',
+      '       （④ 的参考开关只在「换人物」时开启——声音来自克隆音色、脸来自关键帧；不换人物任务必须全关，防无关人物资产串入产品画面）',
+      '  · ⛔ 缺 `pixel_replicate=true` 或 缺视频参考 → 服务端直接拒绝（错误码 PIXEL_NEEDS_VIDEO_REF）；',
+      '  · ⛔ 不传 `attach_pref_assets=false` → 工具会把人物**克隆视频**塞进参考，',
+      '    参考秒数翻倍计费，且把「复刻」偷换成「用资产人物重新生成」',
+      '    （2026-09-18 复刻劫持事故；2026-12-06 实测 ref=20.009s＝5s 原片被算成 20s）；',
+      '  · ⚠️ 三个开关**各管一路**（2026-12-06 拆开，之前是一个开关连带关掉全部）',
+      '    —— assets 管视频、voice 管声音、frames 管关键帧。**别把 voice/frames 也关掉**。',
+      '  · ⛔ 不许只靠 prompt 描述背景——那是让模型按文字**重画**，实拍质感必然丢。',
+      '    （实测事故：原片是实拍书房，成片背景元素都在但材质/光影全变。）',
+      '',
+      '  ### 铁律②：prompt 只写「换什么」，⛔ 禁止描述实拍场景/背景/光线',
+      '  · ✅ 正确：「把视频里的人物换成参考人物，其余保持不变。」——这句是主干；',
+      '  · ⛔ 错误：「暖光室内书房：人物身后右侧是暖黄色落地灯与花艺、左侧后景是深色显示器……」',
+      '    ——一旦这样写，模型就会按文字重画背景；',
+      '  · 实拍背景/光线/家具/道具一律不写进 prompt——由原片 video 底稿提供。',
+      '  · ⚠️ 例外（见铁律③）：**版式层的文字与卡片不是背景**，必须写、必须逐字还原。',
+      '',
+      '  ### 铁律③：画幅、构图、**版式层文字全部照抄原片**（缺一即返工）',
+      '  · 输出分辨率 = **原片分辨率**（实测事故两次：原片 1200×672 → 成片 1280×720 / 1344×768，被放大变糊）；',
+      '    调 heightlab_video_generate 时 `ratio` 用拆解结果的 ratio（原片 16:9），**不要**用工具默认值。',
+      '  · ⛔⛔ **版式层不是背景，必须逐字重建**（2026-12-06 实测最严重事故：换人成功、版式层文字全丢）：',
+      '    - 读拆解产物 `scene_manifest.json` 的 `effects[]`（desc/pos/size/style/start/end）、逐镜 `subtitle_timeline` 与',
+      '      `objects[]` 里的卡片/标签/标题/画中画小窗——**原片实际有什么版式元素，就逐条按原片的时间窗与位置重建**；',
+      '    - 上面这些**每一个元素都必须在成片对应时间窗里出现，位置/字号/配色/文案逐字一致**；',
+      '    - ⛔ 成片只剩「纯底色 + 人物小窗」= 不合格。底色保留 ≠ 版式层保留。',
+      '  · 画中画/人物缩窗的形状、位置、切换时间**逐段按原片核对**（例如某个时间点从矩形切成圆形遮罩）；',
+      '    成片若全程保持同一种形状 = 不合格（实测事故：圆形窗被画成方形圆角）。',
+      '  · 镜头切点、版式层位置全部按拆解结果的 start/end。',
+      '  · ⭐⭐**交付前必须把成片缩放回原片分辨率**（2026-12-06 三轮实测：上游无视我们的',
+      '    ratio/分辨率要求，一律按自己的档位出片 —— 原片 1200×672 连续三次被放大成',
+      '    1280×720 / 1344×768 / 1344×768）。所以**必须**在成片交付前加一步：',
+      '    ```',
+      '    ffmpeg -i <成片> -vf "scale=<原片宽>:<原片高>:flags=lanczos" -c:a copy <最终成片>',
+      '    ```',
+      '    （宽高取拆解结果里的 width/height；⛔ 不许交给上游去「猜」分辨率。）',
+      '  · 自检：交付前 `ffprobe` 核对 width/height **必须等于原片**，不等则重缩。',
+      '  · ⭐ 正确做法：在 prompt 里把版式层的**逐字文案**写清楚（这是原片自带的字，不是「描述背景」）；',
+      '    铁律②禁止的是描述**实拍场景/光线/材质**，不禁止、而且**必须**写明版式层的文字与卡片。',
+      '',
+      '  · prompt 的结构（四块，缺一返工）：',
+      '    **① 替换什么（必须放最前、单独成句、用「必须」二字）** ',
+      '    **② 其余保持不变** ',
+      '    **③ 版式层逐字文案（原片自带的字）** ',
+      '    **④ 台词与情绪**',
+      '',
+      '  ### ⛔⛔⛔ 铁律④：「换什么」必须是 prompt 的第一句，且带强制语气（2026-12-06 实测回归）',
+      '  · **事故**：铁律③要求版式层逐字还原后，模型把整片照抄了——**版式层 ✅、背景 ✅、字幕 ✅，唯独脸没换**。',
+      '    根因：「其余保持不变 + 版式层逐字」权重太高，把「换人物」压掉了。',
+      '  · **修法**：prompt 第一句必须显式写清替换动作，且**用「必须/务必」**，例如：',
+      '    - 换人物：`必须把视频里的人物换成参考图 1 中的这个人（脸必须换成他，不是保持原人物）。`',
+      '    - 换产品：`必须把画面中的产品换成参考图中的产品（包装/logo 必须换成新的）。`',
+      '    - 换场景：`必须把实拍背景换成参考场景图（背景必须是新的）。`',
+      '  · ⛔ 绝对不许只写「其余保持不变」就交差——那是「什么都没换」。',
+      '  · ⛔ 用户勾了「换人物」却交出一条没换脸的片子 = **比版式层丢失更严重的返工**。',
+      '  · 自检项：出片后先问自己「脸/货/场到底变了吗」，变了才算交付。',
+    ]
     /* 有口播且文案重写时，旧 O280 的自动纠正仍有效：声音不得 keep（原声念不了新词）。 */
     const text = [
       '【视频复刻 · 向导执行】一切工作必须在当前会话执行（禁止新建/切换会话）。拆解已完成（上一轮），请按以下参数执行复刻，以下参数为用户在创作向导的指定：',
@@ -1900,82 +2069,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
        *   · 学它的打法 → 同样后期烧，但样式可重设（文案本来就重写了）
        * 两者共同点：⛔ 都不许让视频模型烧字幕（会漏句且烧进像素不可改）。 */
       ...(repMode === 'pixel'
-        ? [
-          /* ⭐⭐⭐O309 SUB-M2（2026-12-06 用户实拍裁决「H3 直出复刻字幕比烧录好」）：
-           * 像素复刻模式下，参考视频帧里**本来就带着**原片字幕（画面的一部分）——
-           * H3 是照帧复刻不是凭空渲染，所以直出字幕保真度远高于后期烧录
-           * （真机实锤：段2 H3 原生字幕连「白字+粉色关键词」双色样式都和原片一致；
-           * 而烧录版单色细描边还带「.」前缀，明显更差）。
-           * 新口径：**字幕=版式层的一部分，逐字复刻，H3 直出；烧录只做兜底。**
-           * 「学它的打法」模式不受影响（画面全新，本就要烧新字幕）。 */
-          '- ⭐⭐⭐字幕（像素复刻专用 · 直出复刻硬令）：**画面内所有文字——含底部硬字幕、大字标题、',
-          '  卡片小字、水印——必须与参考视频逐字一致**（含样式/颜色/位置），有就原样复刻，',
-          '  不得增删改写；prompt 里**不要写「画面无字幕」**（那是旧口径，会让 H3 抹掉原片字幕）；',
-          '  · 卡片/计时器上的**小字数字也逐字保持**（播放量、用时计时器等数字禁止改写）；',
-          '  · ⭐**动效逐项点名（带几何锚定）**：manifest `effects[]` 里落在本段时间窗内的动效，',
-          '    逐条写进 prompt 要求复现，且**必须带上该条的 pos/size/style 锚**（位置区域/大小占比/样式要点',
-          '    与原片一致，不是「有就行」）——瞬态动效是再生成最容易丢和漂的部分，点名+几何锚是保真手段；',
-          '  · ⭐**台词读音规则（拉丁/数字逐字母）**：台词中的拉丁字母缩写（AE/AI/OC/UGC 等）在 prompt 里',
-          '    用连字符逐字母标注（「AE」写「A-E」），并明确要求 H3 逐字母读出，⛔ 禁止连读成别的词',
-          '    （真机实锤：「没开 AE」被读成「没开 AI」）；数字串同理（「0.4s」读「零点四秒」）；',
-          '    交付 ASR 验收必须**专项核对缩写读音**与原片一致——不符如实记录，⛔ 不自动重跑；',
-          '  · ⭐⭐**时长必须留余量，不许压缩台词**（2026-12-06 用户实报：成片 5.175s vs 原片 5.441s，',
-          '    台词被压 4.9% → 关键词丢字；字幕也因压缩跑在语音前面）：',
-          '    - 调 `heightlab_video_generate` 时 **`duration` 传 `ceil(本段秒数)`**，',
-          '      ⛔ 不要传更小档——预算不足必然吞字；工具支持 4-15 任意整数。',
-          '    - 成片时长应 ≥ 本段时长；若短了 → 说明被压缩，**必须按上述重传**，不许交付。',
-          /* ⭐⭐⭐O309 SUB-M2 烧录降级为兜底（2026-12-06 用户裁决）：
-           * 仅当某段成片**没有复刻出**原片字幕时才对该段补烧；H3 已带字幕的段⛔禁止二次烧录。 */
-          '  · ⭐⭐字幕兜底烧录（仅当某段成片字幕带**确实没有**复刻出原片字幕时，对该段单独执行）：',
-          '    - 先核对：逐段抽帧看字幕带——原片有字幕而该段没有 → 才允许补烧该段；',
-          '      H3 已复刻出字幕的段 ⛔ **禁止二次烧录**（真机实锤：烧录版劣于 H3 原生版）；',
-          '    - 文本源：拆解产物字幕表/subtitle.srt **逐字**，⛔ 禁止改写润色；',
-          '      ⛔ 每行先 strip 行首标点（. 。 、）——上次烧录带出「.」前缀被用户点名；',
-          '    - 时间轴：用该段成片 ASR 验收的逐句起止区间（实际语音锚点），⛔ 不按原片时间等比缩放；',
-          '    - 样式：**必须先从原片帧采样**字幕样式（位置比例/字号比例/颜色/描边/加粗/底框），',
-          '      映射为 assemble 的 subtitle_style（outline=描边px÷字号px）；样式拿不准就截原片字幕帧对照；',
-          '    - ⛔ 原片无硬字幕或用户字幕设置=关闭 → 保持干净交付，不得画蛇添足。',
-          /* ⭐⭐⭐O471（2026-12-14 用户令：把「多候选择优」整条删除）：
-           * 用户原话：「应该在生成之前就要定好，然后才能生成，而不是生成之后再去重新生成修改。
-           *   如果生成前所有东西都定好了，生成之后还是有问题，重新生成是允许的，
-           *   但这只能作为兜底方案。」
-           *
-           * ## 为什么删（1214 实测代价）
-           * 那条规则要求「每段 2 个候选 + 允许补跑 1 次」，实测一次 18.8 秒的片
-           * 提交了 **19 次**（真正成功提交 11 次），是必需量的 2.75 倍。
-           * 更关键的是它把「重跑」从**兜底**变成了**常规流程**——
-           * 那就等于承认"生成前没定死，靠多试几次赌出来"，方向完全反了。
-           *
-           * ## 现在的原则
-           * · 每段**先一次做对**（所有设置都在生成前定死：文案/时间轴/动作/字幕策略/产品特征处置）
-           * · `heightlab_video_compare` 仍然调，但**只用于验收**，不再是"挑一个"的裁判
-           * · 只有验收不通过才重跑**那一段**（兜底），且重跑必须说明具体哪项不过
-           * ⛔ 不许再引入"多候选""每段 N 次"这类规则。 */
-          '  · ⭐⭐⭐**一次成片，一次 OK（O508 用户铁律）**：每段只提交 1 次，⛔ 绝不自动重跑。',
-          '    · ⭐O538（用户批准）：若该段生成失败或逐段质检未通过，**工具层会自动用同一份契约原样重提 1 次**（不改提示词/不换参数）——你直接看工具返回即可；工具重提仍不达标时，把结果如实交给用户，等用户说「重做这一段」才带标记重做（每段最多 1 次）。',
-          '    · 生成前必须已定死：文案定稿 / 逐句时间轴 / 动作 / 字幕策略 / 产品特征处置——缺一项不许生成；',
-          '    · 生成后调 `heightlab_video_compare` 是**验收打分**（不是挑最好的一个）；',
-          '    · ⛔ **即使验收不通过（对齐分 < 80 或有明确缺陷）也直接交付结果**，在回报里写清哪一项不过，把决定权交回用户；',
-          '    · ⛔ 绝不许自作主张重跑 / 换提示词再提交一次（生成守卫按段记账：同段第 2 次必须用户明确说「重做这一段」后由用户确认触发并传 user_requested_regenerate:true，每段最多重做 1 次）；',
-          '    · ⛔ 禁止"为了保险多生成几个挑一个"——那是拿额度赌，不是做流程。',
-          '  · ⭐⭐交付自检（逐段，缺一不可）：① **先调 `heightlab_video_compare` 出分**（不许只靠人工帧检），',
-          '    再按 manifest `effects[]` 逐项核对——每项在其时间窗内抽帧验证**在位 + 位置/大小/样式与锚一致**，',
-          '    缺失或漂移 → 如实记录并告诉用户（⛔ 不自动重跑；用户明确要求重做时才传 user_requested_regenerate:true 重做该段 1 次）；',
-          '    ② 字幕带逐段核对（原片有→成片有且逐字；样式对照原片帧）；',
-          '    ③ 版式小字逐字（卡片数字/计时器/水印）；④ **缩写读音核对**（台词中拉丁缩写与原片读音一致）；',
-          '    ⑤ 基线六项（人脸/台词/版式/圆窗/字幕行为/时长画幅）。',
-        ].join('\n')
+        ? buildPixelDispatchBlocks(PIXEL_SUBTITLE_DIRECT_LINES, PIXEL_LAYOUT_CONTRACT_LINES, { textMode, effectMode })[0]
         : [
           '- ⭐⭐字幕（学它的打法 · 后期烧录硬令）：画面里不得出现文字，合成阶段后期烧录；',
-          '  · 调 `heightlab_video_assemble` 时传 `subtitle_srt`（定稿文案逐句 SRT，时间轴按各段起止对齐）；',
+          '  · 调 heightlab_video_assemble 时传 subtitle_srt（定稿文案逐句 SRT，时间轴按各段起止对齐）；',
           '  · 样式可按新视频调（本模式画面本来就全新）；',
           '  · ⛔ 不许把字幕烧进生成画面（会漏句且不可改）。',
-        ].join('\n')),
-      /* ⭐O533（1218 审计）：像素复刻要求画面文字逐字照抄原片（铁律③），这一行原来无条件输出
-       * → 同一个任务里同时出现「文字必须逐字一致」和「不得出现文字」，H3 只能二选一（实测抹字）。
-       * 现在只在「学它的打法」分支（画面全新 + 后期烧字幕）输出。 */
+        ]),
+      /* ⭐O533（1218 审计）+ 1227 J3：字幕模式为 keep 时才要求原片文字逐字照抄，rewrite/remove 按本次字幕契约执行。 */
       ...(repMode === 'pixel'
-        ? ['  · 注意区分：**台词写进 prompt 是给模型「说」的（口播/口型）**；画面里的原片文字按铁律③逐字照抄，⛔ 不要新增原片没有的字幕或字幕条。']
+        ? [textMode === 'keep' ? '  · 注意区分：**台词写进 prompt 是给模型「说」的（口播/口型）**；画面里的原片文字按铁律③逐字照抄，⛔ 不要新增原片没有的字幕或字幕条。' : (textMode === 'rewrite' ? '  · 注意区分：台词口播与字幕文字本次按定稿新文案执行（口字同源），只有非字幕类物理印刷文字保持原片。' : '  · 注意区分：本次字幕已选择去掉，成片不出现原片硬字幕/花字。')]
         : ['  · 注意区分：**台词写进 prompt 是给模型「说」的（口播/口型），不是让它「显示」的**——画面里仍不得出现文字。']),
       /* ⭐⭐O309 P0（Hypit 词级锚定方法论）：改一句台词后字幕/B-roll/特效必须自动重排。
        * Hypit 的核心不是「按秒对齐」而是「按词对齐」——每个词有起止时间，
@@ -1987,95 +2090,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       '  · ⛔禁止：改文案后沿用旧时间轴硬套（会出现「话说完了字还在」或「字跳得太快」）',
       '  · B-roll / 特效 / 贴纸的出入点绑定到**词**（不是绑定到秒）',
       /* O175：复刻方式由第一步胶囊选择（与经典 generate() 逐字同源）。 */
-      repMode === 'pixel'
-        ? [
-          '- 复刻方式：像素复刻（1:1 主体替换）——**rea-video 的 V2V 编辑方法论**：',
-          '  · 分段与参考视频：一镜到底（无真硬切）且总时长 ≤15s 优先整段一次生成（video_paths 直接传完整原片，duration 取覆盖原片时长的整数档如 8s，不拆两段不接末帧）；有真硬切需拆段时按 seg_plan 方案并用工具切段保留音轨（禁手写 ffmpeg -an），video_paths 传对应原片段',
-          '  · 参考顺序与接力约束：image_paths 里产品参考（无损裁剪优先）永远排第一，⛔ 禁止把上一段末帧放在 image_paths 第 1 位；只有连续同一镜头且上一段产品已换对时才衔接末帧（跨硬切或上段产品未换对时绝不传上段末帧防串色）；换人物时⛔ 不许用原片分段的末帧（带原脸）',
-          '  · ⭐**只替换用户勾选的图层**（人物/产品/场景，见下方 markers），其余全部保留：',
-          '    - 保留：动作、表情、口型、手势',
-          '    - 保留：镜头运动（推/拉/摇/移）、景别、机位、构图',
-          '    - 保留：背景（除非用户勾了「换场景」）、光线、色调',
-          '    - 保留：节奏、时长、切点位置、字幕位置',
-          '    - 保留：BGM 与音效（用 stems 分轨里的 music/effects，不要重新生成）',
-          '  · ⛔禁止：重新生成背景、改变动作幅度、改变镜头运动、改变节奏、改变时长',
-          '  · ⛔禁止：把「保持原片构图」理解成「重新画一个类似构图」——是**在原片画面上替换**，不是重建',
-          '',
-          '  ## ⛔⛔ 三条铁律（2026-12-06 用户逐帧对比实测后补充，违反即返工）',
-          '  ### （铁律③含「版式层逐字重建」「缩窗逐段核对」「画幅=原片」三组硬要求）',
-          '',
-          '  ### 铁律①：原片段必须真的传进去（1:1 的唯一前提）',
-          '  · 逐段调 heightlab_video_generate 时**必须同时传四个参数**：',
-          '    ① `pixel_replicate: true`（声明这是像素复刻，服务端会硬校验）',
-          '    ② `video_paths=[该段原片分段]`（本地路径）或 `video_urls=[该段原片URL]`',
-          '    ③ ⛔⛔ `attach_pref_assets: false`（**只管克隆视频**：禁止把资产人物的整段视频拼进参考）',
-          !changes.character
-            ? '    ④ ✅ `attach_pref_assets: false` + ⛔ `attach_pref_frames: false` + ⛔ `attach_pref_voice: false`（本次不换人物：不附加全局人物关键帧/克隆视频/克隆音色，手部与原片动作完全由原片参考视频保留）'
-            : voiceLayer === 'keep_original'
-              ? '    ④ ✅ `attach_pref_frames: true` + ⛔ `attach_pref_voice: false`（本次换人物且保留原片音轨：脸参考要开、**人物声音不许附加**）'
-              : '    ④ ✅✅ `attach_pref_voice: true` + `attach_pref_frames: true`',
-          '       （④ 的参考开关只在「换人物」时开启——声音来自克隆音色、脸来自关键帧；不换人物任务必须全关，防无关人物资产串入产品画面）',
-          '  · ⛔ 缺 `pixel_replicate=true` 或 缺视频参考 → 服务端直接拒绝（错误码 PIXEL_NEEDS_VIDEO_REF）；',
-          '  · ⛔ 不传 `attach_pref_assets=false` → 工具会把人物**克隆视频**塞进参考，',
-          '    参考秒数翻倍计费，且把「复刻」偷换成「用资产人物重新生成」',
-          '    （2026-09-18 复刻劫持事故；2026-12-06 实测 ref=20.009s＝5s 原片被算成 20s）；',
-          '  · ⚠️ 三个开关**各管一路**（2026-12-06 拆开，之前是一个开关连带关掉全部）',
-          '    —— assets 管视频、voice 管声音、frames 管关键帧。**别把 voice/frames 也关掉**。',
-          '  · ⛔ 不许只靠 prompt 描述背景——那是让模型按文字**重画**，实拍质感必然丢。',
-          '    （实测事故：原片是实拍书房，成片背景元素都在但材质/光影全变。）',
-          '',
-          '  ### 铁律②：prompt 只写「换什么」，⛔ 禁止描述实拍场景/背景/光线',
-          '  · ✅ 正确：「把视频里的人物换成参考人物，其余保持不变。」——这句是主干；',
-          '  · ⛔ 错误：「暖光室内书房：人物身后右侧是暖黄色落地灯与花艺、左侧后景是深色显示器……」',
-          '    ——一旦这样写，模型就会按文字重画背景；',
-          '  · 实拍背景/光线/家具/道具一律不写进 prompt——由原片 video 底稿提供。',
-          '  · ⚠️ 例外（见铁律③）：**版式层的文字与卡片不是背景**，必须写、必须逐字还原。',
-          '',
-          '  ### 铁律③：画幅、构图、**版式层文字全部照抄原片**（缺一即返工）',
-          '  · 输出分辨率 = **原片分辨率**（实测事故两次：原片 1200×672 → 成片 1280×720 / 1344×768，被放大变糊）；',
-          '    调 heightlab_video_generate 时 `ratio` 用拆解结果的 ratio（原片 16:9），**不要**用工具默认值。',
-          '  · ⛔⛔ **版式层不是背景，必须逐字重建**（2026-12-06 实测最严重事故：换人成功、版式层文字全丢）：',
-          '    - 读拆解产物 `scene_manifest.json` 的 `effects[]`（desc/pos/size/style/start/end）、逐镜 `subtitle_timeline` 与',
-          '      `objects[]` 里的卡片/标签/标题/画中画小窗——**原片实际有什么版式元素，就逐条按原片的时间窗与位置重建**；',
-          '    - 上面这些**每一个元素都必须在成片对应时间窗里出现，位置/字号/配色/文案逐字一致**；',
-          '    - ⛔ 成片只剩「纯底色 + 人物小窗」= 不合格。底色保留 ≠ 版式层保留。',
-          '  · 画中画/人物缩窗的形状、位置、切换时间**逐段按原片核对**（例如某个时间点从矩形切成圆形遮罩）；',
-          '    成片若全程保持同一种形状 = 不合格（实测事故：圆形窗被画成方形圆角）。',
-          '  · 镜头切点、版式层位置全部按拆解结果的 start/end。',
-          '  · ⭐⭐**交付前必须把成片缩放回原片分辨率**（2026-12-06 三轮实测：上游无视我们的',
-          '    ratio/分辨率要求，一律按自己的档位出片 —— 原片 1200×672 连续三次被放大成',
-          '    1280×720 / 1344×768 / 1344×768）。所以**必须**在成片交付前加一步：',
-          '    ```',
-          '    ffmpeg -i <成片> -vf "scale=<原片宽>:<原片高>:flags=lanczos" -c:a copy <最终成片>',
-          '    ```',
-          '    （宽高取拆解结果里的 width/height；⛔ 不许交给上游去「猜」分辨率。）',
-          '  · 自检：交付前 `ffprobe` 核对 width/height **必须等于原片**，不等则重缩。',
-          '  · ⭐ 正确做法：在 prompt 里把版式层的**逐字文案**写清楚（这是原片自带的字，不是「描述背景」）；',
-          '    铁律②禁止的是描述**实拍场景/光线/材质**，不禁止、而且**必须**写明版式层的文字与卡片。',
-          '',
-          '  · prompt 的结构（四块，缺一返工）：',
-          '    **① 替换什么（必须放最前、单独成句、用「必须」二字）** ',
-          '    **② 其余保持不变** ',
-          '    **③ 版式层逐字文案（原片自带的字）** ',
-          '    **④ 台词与情绪**',
-          '',
-          '  ### ⛔⛔⛔ 铁律④：「换什么」必须是 prompt 的第一句，且带强制语气（2026-12-06 实测回归）',
-          '  · **事故**：铁律③要求版式层逐字还原后，模型把整片照抄了——**版式层 ✅、背景 ✅、字幕 ✅，唯独脸没换**。',
-          '    根因：「其余保持不变 + 版式层逐字」权重太高，把「换人物」压掉了。',
-          '  · **修法**：prompt 第一句必须显式写清替换动作，且**用「必须/务必」**，例如：',
-          '    - 换人物：`必须把视频里的人物换成参考图 1 中的这个人（脸必须换成他，不是保持原人物）。`',
-          '    - 换产品：`必须把画面中的产品换成参考图中的产品（包装/logo 必须换成新的）。`',
-          '    - 换场景：`必须把实拍背景换成参考场景图（背景必须是新的）。`',
-          '  · ⛔ 绝对不许只写「其余保持不变」就交差——那是「什么都没换」。',
-          '  · ⛔ 用户勾了「换人物」却交出一条没换脸的片子 = **比版式层丢失更严重的返工**。',
-          '  · 自检项：出片后先问自己「脸/货/场到底变了吗」，变了才算交付。',
-        ].join('\n')
+      ...(repMode === 'pixel'
+        ? buildPixelDispatchBlocks(PIXEL_SUBTITLE_DIRECT_LINES, PIXEL_LAYOUT_CONTRACT_LINES, { textMode, effectMode })[1]
         : [
           '- 复刻方式：学它的打法（结构重做）——按分镜方案逐段生成新画面：',
           '  · 携带产品/人物/场景参考图（image_paths），以分镜提示词驱动',
           '  · 保留原片的叙事结构与节奏（hook 位置、切点密度），但画面全新',
           '  · ⛔不要求也不得伪造原片分段视频参考',
-        ].join('\n'),
+        ]),
       '- 执行方式：一次生成——无需中途确认，但每个阶段完成时必须调用 workflow_stage 输出进度',
       /* ⭐⭐⭐O176g（1202 用户实测「拆了脚本却没用上」——本轮最贵的教训）
        *
@@ -5091,119 +5113,121 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     const textQcRedSegs = segQcList.filter(s => s.textQc !== null && s.textQc.status === 'red' && textQcAccepted[s.seg] !== true)
     const textQcAcceptedSegs = segQcList.filter(s => s.textQc !== null && s.textQc.status === 'red' && textQcAccepted[s.seg] === true)
     return shell(
-    <>
-      <div className={css.wizTitle}>完成了</div>
-      <div className={css.wizSub}>{safeNote(resultNote) !== '' ? safeNote(resultNote) : '成片已生成，可直接在下方播放与下载。'}</div>
-      <div className={css.wizCompare}>
-        <div className={css.wizCompareCard}>
-          <span className={css.wizCompareLabel}>原视频</span>
-          <div className={css.wizCompareMedia}>
-            {sourcePlay !== undefined
-              ? (
-                <video
-                  src={`${sourcePlay}#t=0.1`}
-                  poster={posterFor(sourceVideo ?? source?.path)}
-                  controls
-                  playsInline
-                  preload="metadata"
-                />
-              )
-              : <span className={css.wizCompareEmpty}>原片路径未回传</span>}
+      <>
+        <div className={css.wizTitle}>完成了</div>
+        <div className={css.wizSub}>{safeNote(resultNote) !== '' ? safeNote(resultNote) : '成片已生成，可直接在下方播放与下载。'}</div>
+        <div className={css.wizCompare}>
+          <div className={css.wizCompareCard}>
+            <span className={css.wizCompareLabel}>原视频</span>
+            <div className={css.wizCompareMedia}>
+              {sourcePlay !== undefined
+                ? (
+                  <video
+                    src={`${sourcePlay}#t=0.1`}
+                    poster={posterFor(sourceVideo ?? source?.path)}
+                    controls
+                    playsInline
+                    preload="metadata"
+                  />
+                )
+                : <span className={css.wizCompareEmpty}>原片路径未回传</span>}
+            </div>
+          </div>
+          <div className={css.wizCompareCard}>
+            <span className={css.wizCompareLabel}>最终效果</span>
+            <div className={css.wizCompareMedia}>
+              {finalPlay !== undefined
+                ? (
+                  <video
+                    src={`${finalPlay}#t=0.1`}
+                    poster={posterFor(deliverable)}
+                    controls
+                    playsInline
+                    preload="metadata"
+                  />
+                )
+                : <span className={css.wizCompareEmpty}>{generating === false && deliverable === null ? '成片路径未回传（可在左侧对话查看）' : '成片准备中…'}</span>}
+            </div>
           </div>
         </div>
-        <div className={css.wizCompareCard}>
-          <span className={css.wizCompareLabel}>最终效果</span>
-          <div className={css.wizCompareMedia}>
-            {finalPlay !== undefined
-              ? (
-                <video
-                  src={`${finalPlay}#t=0.1`}
-                  poster={posterFor(deliverable)}
-                  controls
-                  playsInline
-                  preload="metadata"
-                />
-              )
-              : <span className={css.wizCompareEmpty}>{generating === false && deliverable === null ? '成片路径未回传（可在左侧对话查看）' : '成片准备中…'}</span>}
-          </div>
-        </div>
-      </div>
-      {/* ⭐O175s（1130 用户明确要求）：「封面应该在下一步，而不是这一步，
+        {/* ⭐O175s（1130 用户明确要求）：「封面应该在下一步，而不是这一步，
        * 不然的话还得向下滑动。我们每一步一个页面，只有一步，不然的话，
        * 这里面既有视频又有封面是不对的。」
        *
        * 所以结果页**只放视频对比**，封面拆到独立一步（cover 屏）。
        * 这里只留一个前进按钮，不再渲染封面列表/封面生成按钮。
        * ⛔不要把封面卡塞回本屏——那会重新违反「一步一页」。 */}
-      {upgrade2kNote !== '' ? (
-        <div className={css.wizSub} style={{ marginTop: 6 }}>{upgrade2kNote}</div>
-      ) : null}
-      <QualityUpgradePanel
-        open={upgradeOpen}
-        current={upgradedTier ?? resolution}
-        busy={upgrade2kBusy}
-        onUpgrade={() => { upgradeTo2k() }}
-      />
-      {refineNote !== '' ? (
-        <div className={css.wizSub} style={{ marginTop: 6 }}>{refineNote}</div>
-      ) : null}
-      {textQcRedSegs.length > 0 || textQcAcceptedSegs.length > 0
-        ? (
-          <div className={css.tqCard}>
-            <div className={css.tqHead}>
-              <span className={css.tqTitle}>画面文字质检（只标红，不自动重跑）</span>
-              <span className={`${css.tqBadge} ${textQcRedSegs.length > 0 ? css.tqBadgeRed : css.tqBadgeOk}`}>
-                {textQcRedSegs.length > 0 ? `标红 ${String(textQcRedSegs.length)} 段` : '已接受'}
-              </span>
-            </div>
-            {textQcRedSegs.map(s => {
-              const t = s.textQc
-              if (t === null) return null
-              const busy = textQcRedoBusy[s.seg] === true
-              return (
-                <div key={s.seg} className={css.tqItem}>
-                  <div className={css.tqItemTitle}>第 {String(s.seg)} 段 · 文字可能没写清（缺失 {String(t.missing.length)} / 多余 {String(t.extra.length)}）</div>
-                  <div className={css.tqItemLine}>{t.message}</div>
-                  {t.missing.length > 0 ? <div className={css.tqItemLine}>缺失：{t.missing.map(x => `「${x}」`).join(' ')}</div> : null}
-                  {t.extra.length > 0 ? <div className={css.tqItemLine}>多余/不一致：{t.extra.map(x => `「${x}」`).join(' ')}</div> : null}
-                  <div className={css.tqBtnRow}>
-                    <button
-                      type="button"
-                      className={`${css.wizBtn} ${css.wizBtnPrimary}`}
-                      disabled={busy}
-                      onClick={() => { void redoTextQcSegment(s.seg, t.missing, t.extra) }}
-                    >
-                      {busy ? '下发中…' : '重生成这一段'}
-                    </button>
-                    <button
-                      type="button"
-                      className={`${css.wizBtn} ${css.wizBtnGhost}`}
-                      onClick={() => setTextQcAccepted(prev => ({ ...prev, [s.seg]: true }))}
-                    >
-                      接受
-                    </button>
+        {upgrade2kNote !== '' ? (
+          <div className={css.wizSub} style={{ marginTop: 6 }}>{upgrade2kNote}</div>
+        ) : null}
+        <QualityUpgradePanel
+          open={upgradeOpen}
+          current={upgradedTier ?? resolution}
+          busy={upgrade2kBusy}
+          onUpgrade={() => { upgradeTo2k() }}
+        />
+        {refineNote !== '' ? (
+          <div className={css.wizSub} style={{ marginTop: 6 }}>{refineNote}</div>
+        ) : null}
+        {textQcRedSegs.length > 0 || textQcAcceptedSegs.length > 0
+          ? (
+            <div className={css.tqCard}>
+              <div className={css.tqHead}>
+                <span className={css.tqTitle}>画面文字质检（只标红，不自动重跑）</span>
+                <span className={`${css.tqBadge} ${textQcRedSegs.length > 0 ? css.tqBadgeRed : css.tqBadgeOk}`}>
+                  {textQcRedSegs.length > 0 ? `标红 ${String(textQcRedSegs.length)} 段` : '已接受'}
+                </span>
+              </div>
+              {textQcRedSegs.map((s) => {
+                const t = s.textQc
+                if (t === null) return null
+                const busy = textQcRedoBusy[s.seg] === true
+                return (
+                  <div key={s.seg} className={css.tqItem}>
+                    <div className={css.tqItemTitle}>
+                      第 {String(s.seg)} 段 · 文字可能没写清（缺失 {String(t.missing.length)} / 多余 {String(t.extra.length)}）
+                    </div>
+                    <div className={css.tqItemLine}>{t.message}</div>
+                    {t.missing.length > 0 ? <div className={css.tqItemLine}>缺失：{t.missing.map(x => `「${x}」`).join(' ')}</div> : null}
+                    {t.extra.length > 0 ? <div className={css.tqItemLine}>多余/不一致：{t.extra.map(x => `「${x}」`).join(' ')}</div> : null}
+                    <div className={css.tqBtnRow}>
+                      <button
+                        type="button"
+                        className={`${css.wizBtn} ${css.wizBtnPrimary}`}
+                        disabled={busy}
+                        onClick={() => { void redoTextQcSegment(s.seg, t.missing, t.extra) }}
+                      >
+                        {busy ? '下发中…' : '重生成这一段'}
+                      </button>
+                      <button
+                        type="button"
+                        className={`${css.wizBtn} ${css.wizBtnGhost}`}
+                        onClick={() => setTextQcAccepted(prev => ({ ...prev, [s.seg]: true }))}
+                      >
+                        接受
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )
-            })}
-            {textQcAcceptedSegs.map(s => (
-              <div key={`acc-${String(s.seg)}`} className={css.tqItemAccepted}>第 {String(s.seg)} 段 · 已接受（保留当前成片）</div>
-            ))}
-            {textQcRedoNote !== '' ? <div className={css.tqNote}>{textQcRedoNote}</div> : null}
-          </div>
-        )
-        : null}
-      {/* ⭐O573（1219 用户令）：每行最多 2 个按钮（否则窄栏会溢出）——上排两个选项，下一步单独一行。 */}
-      <div className={css.wizActions}>
-        {(upgradedTier ?? resolution) !== '2K'
-          ? ghostBtn(upgradeOpen ? '收起升级' : '升级更高画质', () => { setUpgradeOpen(v => !v) })
+                )
+              })}
+              {textQcAcceptedSegs.map(s => (
+                <div key={`acc-${String(s.seg)}`} className={css.tqItemAccepted}>第 {String(s.seg)} 段 · 已接受（保留当前成片）</div>
+              ))}
+              {textQcRedoNote !== '' ? <div className={css.tqNote}>{textQcRedoNote}</div> : null}
+            </div>
+          )
           : null}
-        {ghostBtn(refineBusy ? '正在导入…' : '人工精修', () => { void openManualRefine() })}
-      </div>
-      <div className={css.wizActions}>
-        {primaryBtn('下一步：做标题封面', false, () => goNext('cover'))}
-      </div>
-    </>,
+        {/* ⭐O573（1219 用户令）：每行最多 2 个按钮（否则窄栏会溢出）——上排两个选项，下一步单独一行。 */}
+        <div className={css.wizActions}>
+          {(upgradedTier ?? resolution) !== '2K'
+            ? ghostBtn(upgradeOpen ? '收起升级' : '升级更高画质', () => { setUpgradeOpen(v => !v) })
+            : null}
+          {ghostBtn(refineBusy ? '正在导入…' : '人工精修', () => { void openManualRefine() })}
+        </div>
+        <div className={css.wizActions}>
+          {primaryBtn('下一步：做标题封面', false, () => goNext('cover'))}
+        </div>
+      </>,
     )
   }
 
