@@ -265,7 +265,8 @@ describe('direct Messages HTTP', () => {
       resolveUserId: () => 'fixture-user' as import('@deepseek-ai/dsh-anonymous-user-id').AnonymousUserId,
       prepareExtensions,
     })
-    await expect(chunks(llm.stream(options()))).rejects.toMatchObject({ code: 'AUTH', failure: { status: 401 } })
+    // O82：无登录态证据的裸 401 由 transport 归 SERVER；本用例验证回调抛错时原错误不被存储异常覆盖。
+    await expect(chunks(llm.stream(options()))).rejects.toMatchObject({ code: 'SERVER', failure: { status: 401 } })
   })
 
   it('rejects a successful response with no readable body', async () => {
@@ -344,7 +345,9 @@ describe('Cordis provider composition', () => {
     ctx.provide('deepseekAccount', { resolveToken: async (_url: string): Promise<string | undefined> => 'fixture-token',
       rejectToken: (token: string): Promise<void> => rejectToken(token) } as DeepSeekAccount)
     expect((await chunks(ctx.llm.stream(options({ provider })))).at(-1)).toMatchObject({
-      type: 'finish', reason: { kind: 'error', failure: { code: provider === 'deepseek-account' ? 'ACCOUNT_TOKEN_INVALID' : 'AUTH' } },
+      // O82：deepseek-official 的上游鉴权透传/裸 401 归 SERVER（不误报用户登录过期）；
+      // deepseek-account 仍由 onRequestError 按 status===401 映射 ACCOUNT_TOKEN_INVALID 并 rejectToken。
+      type: 'finish', reason: { kind: 'error', failure: { code: provider === 'deepseek-account' ? 'ACCOUNT_TOKEN_INVALID' : 'SERVER' } },
     })
     expect(rejectToken.mock.calls).toEqual(provider === 'deepseek-account' ? [['fixture-token']] : [])
   })
@@ -401,7 +404,7 @@ describe('Cordis provider composition', () => {
     ctx.provide('deepseekAccount', { resolveToken: async (_url: string): Promise<string | undefined> => 'fixture-token',
       rejectToken: (token: string): Promise<void> => rejectToken(token) } as DeepSeekAccount)
     expect((await chunks(ctx.llm.stream(options({ provider: 'deepseek-account' })))).at(-1)).toMatchObject({
-      type: 'finish', reason: { kind: 'error', failure: { code: 'AUTH' } },
+      type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER' } }, // O82：403 上游 authentication_error 归 SERVER，且不触发 rejectToken
     })
     expect(rejectToken).not.toHaveBeenCalled()
   })

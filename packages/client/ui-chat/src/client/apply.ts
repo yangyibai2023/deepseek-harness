@@ -40,6 +40,7 @@ import { ChatFlow } from './chat/ChatFlow.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
 import { ActivityPill, UsagePill } from './chat/StatsPills.tsx'
 import { registerConversationNodes } from './conversation-nodes/register.ts'
+import { displayFailure } from './conversation-nodes/event-projection.ts'
 import { QuotaNoticeHost } from './chat/QuotaNoticeHost.tsx'
 import { en, NS, zh } from './locale.ts'
 import { TranscriptViewRow, type TranscriptViewRowInjected } from './settings/TranscriptViewRow.tsx'
@@ -112,14 +113,19 @@ export function apply(ctx: Context): void {
           if (change.kind !== 'append') return
           for (const { event } of change.entries) {
             if (event.type !== 'turn/end' || event.data.reason.kind !== 'error') continue
-            const { code } = event.data.reason.error
+            /* O82：先经 displayFailure 归一化——上游欠费/预扣失败/上游鉴权透传归一为
+             * UPSTREAM_BUSY（或 SERVER），网络归一为 NETWORK，未知归一为 UNKNOWN，
+             * 不再拿原始 error.code 直接弹全局 Toast。只有真用户积分不足（QUOTA/
+             * ACCOUNT_QUOTA）与真登录过期（AUTH）才会命中下方分支。 */
+            const { code } = displayFailure(event.data.reason.error)
             /* L2（0.5.7）：quota 类照旧；banner 类判决（AUTH/MODEL_UNAVAILABLE/
              * RATE_LIMITED）经同一宿主呈现——仲裁器 showBanner=true 的消费面。 */
             const bannerCodes: ReadonlyArray<'AUTH' | 'MODEL_UNAVAILABLE' | 'RATE_LIMITED'> = ['AUTH', 'MODEL_UNAVAILABLE', 'RATE_LIMITED']
             const isQuota = code === 'QUOTA' || code === 'ACCOUNT_QUOTA'
-            const isBanner = bannerCodes.includes(code as 'AUTH' | 'MODEL_UNAVAILABLE' | 'RATE_LIMITED')
+            const isBanner = code !== undefined && bannerCodes.includes(code as 'AUTH' | 'MODEL_UNAVAILABLE' | 'RATE_LIMITED')
             if (quotaNoticeHolds.size > 0 || !(isQuota || isBanner)) continue
-            quotaNotice.set({ code: isQuota ? code : code as 'AUTH' | 'MODEL_UNAVAILABLE' | 'RATE_LIMITED', seq: ++quotaNoticeSeq })
+            const noticeCode = isQuota ? (code === 'ACCOUNT_QUOTA' ? 'ACCOUNT_QUOTA' : 'QUOTA') : code as 'AUTH' | 'MODEL_UNAVAILABLE' | 'RATE_LIMITED'
+            quotaNotice.set({ code: noticeCode, seq: ++quotaNoticeSeq })
           }
         })
         return () => {

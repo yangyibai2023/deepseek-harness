@@ -1372,8 +1372,9 @@ describe('DeepSeekAdapter against a mock server', () => {
   )
 
   it.each([
-    [401, 'AUTH'],
-    [403, 'AUTH'],
+    // O82：无登录态证据的通用 401/403（及上游渠道拒绝）归 SERVER，不冒充用户登录过期。
+    [401, 'SERVER'],
+    [403, 'SERVER'],
     [429, 'RATE_LIMIT'],
     [400, 'INVALID_REQUEST'],
     [500, 'SERVER'],
@@ -1509,10 +1510,28 @@ describe('DeepSeekAdapter against a mock server', () => {
     expect(providerError({ error: { code: 'context_length_exceeded' } }, 413).code).toBe('CONTEXT_WINDOW_EXCEEDED')
   })
 
-  it('distinguishes terminal quota exhaustion from transient HTTP 429 throttling', () => {
+  it('distinguishes gateway user-credit quota from upstream insufficient_quota and transient HTTP 429 throttling (O82)', () => {
+    // O82：insufficient_quota 属上游渠道额度拒绝 → SERVER（不归 QUOTA，避免弹用户充值 Toast）。
     expect(providerError({ error: { code: 'insufficient_quota', message: 'account credits exhausted' } }, 429).code)
+      .toBe('SERVER')
+    // 正向保护：网关显式 BILLING_QUOTA_EXCEEDED 仍归 QUOTA。
+    expect(providerError({ code: 'BILLING_QUOTA_EXCEEDED', error: '积分不足：本次预计需要 10 积分，请充值后继续。' }, 402).code)
       .toBe(QUOTA_EXCEEDED_CODE)
     expect(providerError({ error: { message: 'request rate limit exceeded' } }, 429).code).toBe('RATE_LIMIT')
+  })
+
+  it('maps explicit gateway JWT 401 to AUTH with status retained (O82)', async () => {
+    const server = await mockServer([{
+      kind: 'http-error',
+      status: 401,
+      body: JSON.stringify({ success: false, code: 'AUTH_TOKEN_EXPIRED', error: 'Authentication token expired' }),
+    }])
+    const ctx = await harness(server.url)
+    const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
+    expect(result.finish).toEqual({
+      kind: 'error',
+      failure: { message: 'Authentication token expired', code: 'AUTH', status: 401 },
+    })
   })
 
   it('includes the status for JSON error bodies without a message', async () => {

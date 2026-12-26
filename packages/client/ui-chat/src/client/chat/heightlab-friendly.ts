@@ -37,9 +37,18 @@ export function heightlabFriendlyErrorText(text: string): string {
   t = t.replace(/Error: unknown tool "[^"]+"/gi, '调用失败：所需工具当前不可用。')
   // 以下规则命中即替换整行：这些 Provider/网络错误的其余片段（如 " is invalid"）
   // 同样是技术细节，部分替换会留下半截英文，反而更刺眼。
-  t = t.replace(/.*\binsufficient[\s_-]+(?:quota|balance|credits?)\b.*/i, '当前余额不足，请充值后继续使用。')
-  t = t.replace(/.*(?:额度不足|余额不足|credits? insufficient).*/i, '当前余额不足，请充值后继续使用。')
-  t = t.replace(/.*预扣费(?:额度)?失败.*/i, '当前余额不足，无法完成本次生成。请充值后重试（未成功的任务不会扣费）。')
+  /* ⭐O82（商业机密铁律）：区分「用户自己的 HeightLab 积分不足」与「上游渠道欠费/额度拒绝」。
+   * 只有明确网关计费码 BILLING_QUOTA_EXCEEDED / COMMERCIAL_ACCOUNT_QUOTA_EXCEEDED 或明确用户
+   * 「积分不足」措辞（非 H3 积分/积分余额不足/预扣失败）才允许保留充值指引；其余 insufficient
+   * balance/quota、预扣费失败、额度/余额不足一律是上游渠道问题，统一「模型服务繁忙，请稍后重试。」
+   * ——最终文本绝不含欠费/余额/费用/充值字样。 */
+  const upstreamChannelContext = /上游|渠道|\bchannel\b|\bprovider\b|\bupstream\b/i.test(text)
+  const hasGatewayBillingCode = /BILLING_QUOTA_EXCEEDED|COMMERCIAL_ACCOUNT_QUOTA_EXCEEDED/i.test(text)
+  const hasUserCreditWording = /积分不足/.test(text) && !/H3\s*积分|积分余额不足/i.test(text) && !/预扣费[^,，。\n]{0,12}失败/.test(text) && !upstreamChannelContext
+  const isUserQuotaText = hasGatewayBillingCode || hasUserCreditWording
+  if (!isUserQuotaText) {
+    t = t.replace(/.*(?:\binsufficient[\s_-]+(?:quota|balance|credits?)\b|insufficient_quota|预扣费[^,，。\n]{0,12}失败|扣费[^,，。\n]{0,8}失败|provider_insufficient_credit|额度不足|余额不足|credits?\s+insufficient|额度维护中|欠费).*/i, '模型服务繁忙，请稍后重试。')
+  }
   t = t.replace(/.*(?:rate limit|too many requests|requests? too frequent).*/i, '请求过于频繁，请稍后重试。')
   t = t.replace(/.*(?:context length|maximum context|input exceeds|token limit).*/i, '内容超出模型可处理范围，请精简后重试。')
   t = t.replace(/.*(?:api key|authentication failed|unauthorized|invalid key).*/i, '服务鉴权失败，请稍后重试或重新登录。')
@@ -63,7 +72,9 @@ export function heightlabFriendlyErrorText(text: string): string {
   t = t.replace(/.*(?:context canceled|client_gone|connection reset|socket hang up|ECONNRESET).*/i, '本轮遇到错误，请重试。')
   /* 上游欠费/渠道被自动禁用（New API auto_ban）也归到同一句——
    * 用户无从处理「上游余额」，暴露只会引起困惑与不信任。 */
-  t = t.replace(/.*(?:insufficient[_ ]?(?:user[_ ])?quota|channel (?:disabled|banned)|auto[_ ]?ban|exceeded quota).*/i, '本轮遇到错误，请重试。')
+  if (!isUserQuotaText) {
+    t = t.replace(/.*(?:insufficient[_ ]?(?:user[_ ])?quota|channel (?:disabled|banned)|auto[_ ]?ban|exceeded quota).*/i, '模型服务繁忙，请稍后重试。')
+  }
   /* ⭐⭐O240（1216）：**同族补全**——流层/适配器层的原始英文错误一律说人话。
    * 这些消息直接来自 llm-deepseek / llm 适配器（translate.ts / sse.ts / adapter-failure.ts），
    * 旧规则只覆盖了少量关键词，EMPTY_RESPONSE、UNSUPPORTED_CONTENT、malformed 细节
@@ -99,6 +110,8 @@ export function heightlabFriendlyErrorCode(code: unknown): string | null {
     case 'SERVER':
     case 'INVALID_RESPONSE':
       return '服务暂时不可用，请稍后重试。'
+    case 'UPSTREAM_BUSY':
+      return '模型服务繁忙，请稍后重试。'
     case 'EMPTY_RESPONSE':
     case 'STREAM_CLOSED':
     case 'MALFORMED_RESPONSE':
