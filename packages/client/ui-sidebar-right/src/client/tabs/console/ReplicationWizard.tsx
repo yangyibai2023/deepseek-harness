@@ -651,6 +651,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   /* O175 v12：文案预览草案（用户可编辑；确认后随任务文本下发）。 */
   const [copyDraft, setCopyDraft] = useState('')
   const [copyDraftLoading, setCopyDraftLoading] = useState(false)
+  const [skipCopySaving, setSkipCopySaving] = useState(false)
+  const [skipCopyError, setSkipCopyError] = useState('')
   /* ⭐⭐⭐O279（2026-12-04 用户实测「不管怎么编辑它还是会恢复」）：
    * **用户手动编辑优先标记**。
    *
@@ -4720,6 +4722,39 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   /* O175 v12（用户令「更换之前先出文案让我预览，确认没问题再进行下一步」）：
    * 进入本屏即向对话索取「改版文案草案」（只出文案，不生成任何画面）；用户
    * 确认后才进规格页走生成。文案草案同时回填到可编辑框，用户可直接改字。 */
+  /* ⭐O700：文案预览空草案逃生——把用户确认的「无口播、保留原片音轨」经宿主 setAudioKind 落进带签名
+   * media_profile.json（磁盘与界面同一事实），再同步本地 sourceFacts 直达规格屏。 */
+  const skipEmptyCopyKeepAudio = async (): Promise<void> => {
+    if (skipCopySaving) return
+    setSkipCopySaving(true)
+    setSkipCopyError('')
+    setCopyDraftLoading(false)
+    try {
+      const res = await fetch(`/hl/media-profile?session=${encodeURIComponent(sessionId)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ audio_kind: 'bgm_only' }),
+      })
+      const j = (await res.json()) as { ok?: boolean; error?: string }
+      if (j.ok !== true) throw new Error(typeof j.error === 'string' && j.error !== '' ? j.error : '保存未成功')
+      userEditedCopyRef.current = true
+      setCopyMode('keep')
+      setVoiceMode('keep')
+      setSourceFacts(prev => ({ ...prev, audioKind: 'bgm_only', known: true }))
+      goNext('specs')
+    } catch (err) {
+      setCopyMode('keep')
+      setVoiceMode('keep')
+      if (!changes.product) {
+        goNext(nextAfter('copyPreview'))
+      } else {
+        setSkipCopyError(err instanceof Error ? `保留原片音轨设置未保存成功：${err.message}，请再点一次。` : '保留原片音轨设置未保存成功，请再点一次。')
+      }
+    } finally {
+      setSkipCopySaving(false)
+    }
+  }
+
   if (screen === 'copyPreview') {
     return shell(
       <>
@@ -4763,18 +4798,14 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           : null}
         <div className={css.wizActions}>
           {ghostBtn('让 AI 重写一版', () => { void requestCopyDraft(true) })}
-          {/* ⭐1222 实测（S2 换装片：无口播文案，只有 0–2s 一句英文画外音 + BGM）：
+          {/* ⭐1222 实测 + ⭐O700（1226 dev 真人实测换产品纯 BGM 片死循环）：
               文案草案为空/正在生成时，用户既不能点「下一步」也不知道该写什么 → 死在此屏。
-              增加一种明确选择：没有口播文案 → 保留原声，直接跳过此屏（仅在不换产品时提供）。 */}
-          {!changes.product && (copyDraft.trim() === '' || copyDraftLoading)
-            ? ghostBtn('没有口播文案，保留原声跳过', () => {
-              userEditedCopyRef.current = true
-              setCopyDraftLoading(false)
-              setCopyMode('keep')
-              setVoiceMode('keep')
-              goNext(nextAfter('copyPreview'))
-            })
+              旧写法 !changes.product 使换产品片一旦原片实为纯 BGM（模型如实回空草案），确认键永久灰、
+              只能反复点「让 AI 重写一版」陷入死循环。现所有改造项一律提供保留原声跳过逃生门。 */}
+          {(copyDraft.trim() === '' || copyDraftLoading)
+            ? ghostBtn(skipCopySaving ? '正在保留原片音轨…' : '没有口播文案，保留原声跳过', () => { void skipEmptyCopyKeepAudio() })
             : null}
+          {skipCopyError !== '' ? <div className={css.wizSub} style={{ color: '#b54708' }}>{skipCopyError}</div> : null}
           {/* ⭐O476（1214 用户指出）：这一屏只是**确认文案**，真正的生成在最后一步（第 11 步）。
              旧文案「确认，开始生成」会让用户以为点了就出片，实际后面还有 5 步 —— 误导。 */}
           {primaryBtn(
