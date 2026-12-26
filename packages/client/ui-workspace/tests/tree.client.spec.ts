@@ -66,15 +66,16 @@ const rowState = (options: {
 const noRows = rowState()
 
 describe('owningGroupKey', () => {
-  it('returns the owning Workspace id or the Ungrouped key', () => {
+  it('returns the owning Workspace id, default fallback id for loose sessions, or UNGROUPED_KEY only when no personal Workspace exists', () => {
     const workspaces = [workspace('first', ['owned'])]
     expect(owningGroupKey(workspaces, sid('owned'))).toBe('first')
-    expect(owningGroupKey(workspaces, sid('loose'))).toBe(UNGROUPED_KEY)
+    expect(owningGroupKey(workspaces, sid('loose'))).toBe('first')
+    expect(owningGroupKey([], sid('loose'))).toBe(UNGROUPED_KEY)
   })
 })
 
 describe('Session ordering', () => {
-  it.each(['workspace', 'ungrouped', 'flat'] as const)('keeps the current New Session before pins in %s', (mode) => {
+  it.each(['workspace', 'fallback', 'flat'] as const)('keeps the current New Session before pins in %s', (mode) => {
     const sessions = withMain(list(
       summary('pin', 30),
       summary('ordinary', 20),
@@ -86,10 +87,10 @@ describe('Session ordering', () => {
       ? deriveFlat(sessions, order, state, noAttention)
       : deriveGroups(
         sessions,
-        mode === 'workspace' ? [workspace('alpha', order)] : [],
+        [workspace('alpha', mode === 'workspace' ? order : [])],
         state,
         noAttention,
-        view([mode === 'workspace' ? 'alpha' : UNGROUPED_KEY], order),
+        view(['alpha'], order),
       )[0]!.sessions
     expect(rows.map(row => row.id)).toEqual([sid('blank'), sid('pin'), sid('ordinary')])
   })
@@ -181,7 +182,7 @@ describe('Session ordering', () => {
       .toEqual(['source', 'orphan', 'self'])
   })
 
-  it.each(['workspace', 'ungrouped', 'flat'] as const)('keeps forks of pinned sources in the ordinary %s section', (mode) => {
+  it.each(['workspace', 'fallback', 'flat'] as const)('keeps forks of pinned sources in the ordinary %s section', (mode) => {
     const sessions = list(
       summary('source', 1), summary('other-pin', 2), summary('ordinary', 3),
       { ...summary('fork', 4), parentId: sid('source') },
@@ -191,8 +192,8 @@ describe('Session ordering', () => {
     const rows = mode === 'flat'
       ? deriveFlat(sessions, order, state, noAttention)
       : deriveGroups(
-        sessions, mode === 'workspace' ? [workspace('alpha', order)] : [], state, noAttention,
-        view([mode === 'workspace' ? 'alpha' : UNGROUPED_KEY], order),
+        sessions, [workspace('alpha', mode === 'workspace' ? order : [])], state, noAttention,
+        view(['alpha'], order),
       )[0]!.sessions
     expect(rows.map(row => row.id)).toEqual(['source', 'other-pin', 'fork', 'ordinary'])
   })
@@ -253,24 +254,26 @@ describe('deriveGroups', () => {
     },
   )
 
-  it('puts only real unaccounted Sessions in the trailing Ungrouped group', () => {
+  it('assigns unaccounted Sessions to the default Workspace and never emits an Ungrouped group', () => {
     const sessions = list(summary('owned', 1, '/projects/first'), summary('loose', 9, '/other'))
     const groups = deriveGroups(
-      sessions, [workspace('first', ['owned'])], noRows, noAttention, view([UNGROUPED_KEY]),
+      sessions, [workspace('first', ['owned'])], noRows, noAttention, view(['first']),
     )
-    expect(groups.map(group => group.key)).toEqual(['first', UNGROUPED_KEY])
-    expect(groups[1]!.sessions.map(session => session.id)).toEqual([sid('loose')])
+    expect(groups.map(group => group.key)).toEqual(['first'])
+    expect(groups.map(group => group.label)).not.toContain('未分组')
+    expect(groups[0]!.sessions.map(session => session.id)).toEqual([sid('owned'), sid('loose')])
   })
 
-  it('applies stored Ungrouped order and appends new loose Sessions by recency', () => {
+  it('applies stored fallback order and appends new loose Sessions by recency inside the default Workspace', () => {
     const sessions = list(summary('one', 3), summary('two', 2), summary('new', 4))
     const groups = deriveGroups(
       sessions,
-      [],
+      [workspace('first', [])],
       noRows,
       noAttention,
-      view([UNGROUPED_KEY], ['two', 'stale', 'two']),
+      view(['first'], ['two', 'stale', 'two']),
     )
+    expect(groups.map(group => group.key)).toEqual(['first'])
     expect(groups[0]!.sessions.map(session => session.id)).toEqual([
       sid('two'), sid('new'), sid('one'),
     ])
@@ -393,7 +396,7 @@ describe('deriveGroups', () => {
     expect(counts(statuses)).toEqual([0, 0, 0])
   })
 
-  it('ignores fork lineage and sorts every ungrouped session as a top-level row', () => {
+  it('ignores fork lineage and sorts fallback sessions as top-level rows in the default Workspace', () => {
     const parent = summary('parent', 1)
     const oldChild = { ...summary('old-child', 10), parentId: parent.id }
     const newChild = { ...summary('new-child', 20), parentId: parent.id }
@@ -405,13 +408,14 @@ describe('deriveGroups', () => {
     const cycleB = { ...summary('cycle-b', 5), parentId: sid('cycle-a') }
     const groups = deriveGroups(
       list(parent, oldChild, newChild, tieB, tieA, self, orphan, cycleA, cycleB),
-      [],
+      [workspace('first', [])],
       noRows,
       noAttention,
-      { expandedGroups: [UNGROUPED_KEY] },
+      view(['first']),
     )
 
     expect(groups).toHaveLength(1)
+    expect(groups[0]!.key).toBe('first')
     expect(groups[0]!.sessions.map(node => node.id)).toEqual([
       newChild.id, tieA.id, tieB.id, oldChild.id,
       cycleB.id, cycleA.id, orphan.id, self.id, parent.id,
@@ -419,9 +423,11 @@ describe('deriveGroups', () => {
 
     // Equal timestamps use ids as a deterministic tiebreak in either input order.
     expect(deriveGroups(
-      list(summary('tie-a', 1), summary('tie-b', 1)), [], noRows, noAttention, view([UNGROUPED_KEY]),
+      list(summary('tie-a', 1), summary('tie-b', 1)), [workspace('first', [])], noRows, noAttention, view(['first']),
     )[0]!
       .sessions.map(node => node.id)).toEqual([sid('tie-a'), sid('tie-b')])
+    // Empty Workspace inventory never fabricates an Ungrouped ghost bucket.
+    expect(deriveGroups(list(summary('tie-a', 1)), [], noRows, noAttention, view())).toEqual([])
   })
 
   it('tolerates Workspace membership arriving before its Session summary', () => {
@@ -506,7 +512,7 @@ describe('deriveGroups', () => {
     ])
   })
 
-  it('marks selected Workspace and Ungrouped sessions without relying on an Intent', () => {
+  it('marks selected Workspace sessions including loose sessions in their fallback Workspace', () => {
     const owned = summary('owned', 1)
     const loose = summary('loose', 2)
     const ws = workspace('project', ['owned'])
@@ -517,7 +523,8 @@ describe('deriveGroups', () => {
     const looseGroups = deriveGroups(
       withMain(list(owned, loose), loose.id), [ws], noRows, noAttention, view(),
     )
-    expect(looseGroups.find(group => group.key === UNGROUPED_KEY)!.containsCurrent).toBe(true)
+    expect(looseGroups.map(group => group.key)).toEqual(['project'])
+    expect(looseGroups.find(group => group.key === 'project')!.containsCurrent).toBe(true)
   })
 })
 

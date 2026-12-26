@@ -911,7 +911,7 @@ describe('duplicate session ownership healing', () => {
 })
 
 describe('header-validated membership projection', () => {
-  it('requires both candidate id and matching canonical cwd without re-reading on list()', async () => {
+  it('keeps durable membership projection without pruning on list() or setTitle (O310/O315/O316)', async () => {
     const owned = await makeDir('owned')
     const elsewhere = await makeDir('projection-elsewhere')
     const id = WorkspaceId('00000000-0000-4000-8000-000000000001')
@@ -928,14 +928,16 @@ describe('header-validated membership projection', () => {
       ],
     })
     const workspace = result.registry.list()[0]!
-    expect(workspace.sessionIds).toEqual(['good'])
-    expect(result.registry.list()[0]!.sessionIds).toEqual(['good'])
+    /* HeightLab O310/O316：cwd-only 由启动 heal 补登；O316 起已持久化归属不再按 cwd 二次过滤或剪枝。 */
+    const persisted = storedRecord(pool, id).sessionIds
+    expect(persisted).toEqual(expect.arrayContaining(['good', 'mismatch', 'missing', 'cwd-only']))
+    expect(workspace.sessionIds).toEqual(persisted)
+    expect(result.registry.list()[0]!.sessionIds).toEqual(persisted)
     expect(result.list).toHaveBeenCalledTimes(1)
-    expect(storedRecord(pool, id).sessionIds).toEqual(['good', 'mismatch', 'missing'])
 
-    await workspace.setTitle('pruned')
-    expect(storedRecord(pool, id).sessionIds).toEqual(['good'])
-    expect(workspace.sessionIds).not.toContain('cwd-only')
+    await workspace.setTitle('renamed-keeps-membership')
+    expect(storedRecord(pool, id).sessionIds).toEqual(persisted)
+    expect(workspace.sessionIds).toEqual(persisted)
   })
 
   /* HeightLab 0.5.9：双归属不再抛错，改由 healDuplicateSessionOwnership 自愈

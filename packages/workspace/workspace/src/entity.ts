@@ -14,6 +14,7 @@ import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { WorkspaceRecord } from './spec.ts'
 import type { Workspace, WorkspaceId } from './types.ts'
 import { realpathNormalize } from './paths.ts'
+import { isSameOrChildWorkspacePath } from './ownership.ts'
 
 /** An insertSessionBefore request named a session or anchor not on the account (storage failures stay plain errors). */
 export class WorkspaceMoveInvalidError extends Error {
@@ -99,7 +100,11 @@ export class WorkspaceEntity implements Workspace {
   }
 
   get sessionIds(): readonly SessionId[] {
-    return this.record.sessionIds.filter(id => this.host.sessionPath(id) === this.record.path)
+    /* HeightLab O316：持久化记录里的显式归属是唯一权威投影。
+     * 子目录归属与「我的工作区」兜底归属的会话 cwd 本就不等于 record.path，
+     * 旧实现按 sessionPath(id) === record.path 二次过滤，导致 heal 已落盘的
+     * 条目在 baseline 投影里被隐藏（前端仍显示未分组）。 */
+    return this.record.sessionIds
   }
 
   async setTitle(title: string): Promise<void> {
@@ -135,7 +140,10 @@ export class WorkspaceEntity implements Workspace {
           + `its cwd '${header.cwd}' is not a directory`,
         )
       }
-      if (cwd !== this.record.path) {
+      /* HeightLab O316：工作区拥有其目录子树；cwd 等于工作区 path 或位于其子目录
+       * 下均为合法 attach（与 O315/O316 heal 的最长 path 子目录归属规则一致）。
+       * 完全无关的 cwd 仍拒绝，保持显式 attach 的校验防线。 */
+      if (!isSameOrChildWorkspacePath(cwd, this.record.path)) {
         throw new Error(
           `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
           + `its cwd resolves to '${cwd}'`,
@@ -189,28 +197,29 @@ export class WorkspaceEntity implements Workspace {
 
   /**
    * The single write path: run `fn` on the domain write chain via
-   * `table.update`, stamping `updatedAt` and pruning candidates that no
-   * longer pass the id-plus-canonical-cwd membership check, then swap the
-   * snapshot.
+   * `table.update` and stamp `updatedAt`, then swap the snapshot.
+   *
+   * HeightLab O316：mutate 绝不再按 `sessionPath(id) === record.path` 剪枝
+   * `sessionIds`。旧剪枝会在用户改标题、attach/detach 任意会话或拖拽排序时，
+   * 把 heal 刚落盘的子目录/默认兜底归属整批删回磁盘（即「registry 写入不落盘」
+   * 的真实机制）。显式归属一经写入即受保护，只有显式 detach 或跨工作区重复裁决
+   * 才允许移除归属。
    *
    * `fn` sees the value current at its chain slot, so membership decisions
    * (attach/detach idempotence) are race-free against queued writes; a fn
    * signalling no change by returning `current` verbatim aborts the slot
-   * through the sentinel when pruning also finds nothing, so a no-op neither
-   * rewrites the medium nor emits a change event.
+   * through the sentinel, so a no-op neither rewrites the medium nor emits a
+   * change event.
    */
   private async mutate(fn: (record: WorkspaceRecord) => WorkspaceRecord): Promise<void> {
     let next: WorkspaceRecord
     try {
       next = await this.host.table().update(this.id, (current) => {
         const changed = fn(current)
-        const sessionIds = changed.sessionIds.filter(
-          id => this.host.sessionPath(id) === changed.path,
-        )
-        if (changed === current && sessionIds.length === current.sessionIds.length) {
+        if (changed === current) {
           throw unchangedSentinel
         }
-        return { ...changed, sessionIds, updatedAt: new Date().toISOString() }
+        return { ...changed, updatedAt: new Date().toISOString() }
       })
     } catch (error) {
       if (error === unchangedSentinel) return

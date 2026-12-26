@@ -165,11 +165,11 @@ describe('WorkspaceBrowser', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it.each(['workspace', 'flat', 'ungrouped'] as const)('keeps %s recency independent of arrival order and saved manual positions', (mode) => {
+  it.each(['workspace', 'flat'] as const)('keeps %s recency independent of arrival order and saved manual positions', (mode) => {
     localStorage.clear()
     const preferences = createWorkspaceViewStore().create()
     preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')
-    const account = mode === 'ungrouped' ? UNGROUPED_KEY : 'alpha'
+    const account = 'alpha'
     preferences.actions.setSessionOrder(account, ['older', 'newer'], {})
     preferences.actions.setSessionOrder(UNGROUPED_KEY, ['older', 'newer'], {})
     preferences.actions.setSessionOrder(FLAT_SESSION_ORDER_KEY, ['older', 'newer'], {})
@@ -178,7 +178,7 @@ describe('WorkspaceBrowser', () => {
     localStorage.setItem('dsh.workspace.view.v5', JSON.stringify({ ...preferences.getSnapshot(), orderBy: 'updated' }))
     const b = mount({
       useSessions: hook(sessionState([summary('newer', 100)])),
-      useWorkspaces: hook(workspaceState(mode === 'ungrouped' ? [] : [workspace(account, ['older', 'newer'])])),
+      useWorkspaces: hook(workspaceState([workspace(account, ['older', 'newer'])])),
     })
     const names = () => screen.getAllByRole('treeitem')
       .filter(row => row.getAttribute('aria-expanded') === null)
@@ -203,15 +203,15 @@ describe('WorkspaceBrowser', () => {
     expect(names()).toEqual(['newer', 'older'])
   })
 
-  it.each(['workspace', 'flat', 'ungrouped'] as const)('starts Manual from the current %s order and forgets discarded layouts', (mode) => {
+  it.each(['workspace', 'flat'] as const)('starts Manual from the current %s order and forgets discarded layouts', (mode) => {
     localStorage.clear()
     const preferences = createWorkspaceViewStore().create()
     preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')
-    const account = mode === 'flat' ? FLAT_SESSION_ORDER_KEY : mode === 'ungrouped' ? UNGROUPED_KEY : 'alpha'
+    const account = mode === 'flat' ? FLAT_SESSION_ORDER_KEY : 'alpha'
     preferences.actions.setGroupExpanded(account, true)
     const b = mount({
       useSessions: hook(sessionState([summary('a', 30), summary('b', 20), summary('c', 10)])),
-      useWorkspaces: hook(workspaceState(mode === 'ungrouped' ? [] : [workspace('alpha', ['c', 'a', 'b'])])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['c', 'a', 'b'])])),
     })
     const names = () => screen.getAllByRole('treeitem').filter(row => row.getAttribute('aria-expanded') === null)
       .map(row => row.querySelector('[class*="title"]')?.textContent)
@@ -332,12 +332,12 @@ describe('WorkspaceBrowser', () => {
     })
   })
 
-  it.each(['workspace', 'flat', 'ungrouped'] as const)('retains the new Session position through a %s Workspace reconnect', (mode) => {
-    const account = mode === 'flat' ? FLAT_SESSION_ORDER_KEY : mode === 'ungrouped' ? UNGROUPED_KEY : 'alpha'
+  it.each(['workspace', 'flat'] as const)('retains the new Session position through a %s Workspace reconnect', (mode) => {
+    const account = mode === 'flat' ? FLAT_SESSION_ORDER_KEY : 'alpha'
     const old = summary('old', 10)
     const absent = summary('absent', 5)
     const blank = summary('blank', 1, { blank: true })
-    const groups = (ids: string[]) => workspaceState(mode === 'ungrouped' ? [] : [workspace('alpha', ids)])
+    const groups = (ids: string[]) => workspaceState([workspace('alpha', ids)])
     const preferences = createWorkspaceViewStore().create()
     preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')
     preferences.actions.setGroupExpanded(account, true)
@@ -1101,10 +1101,10 @@ describe('WorkspaceBrowser', () => {
     expect(screen.queryByText('gone-s')).toBeNull()
   })
 
-  it.each(['workspace', 'flat', 'ungrouped'] as const)(
+  it.each(['workspace', 'flat'] as const)(
     'keeps complete %s order through archived filters and both drag partitions',
     async (mode) => {
-      const account = mode === 'flat' ? FLAT_SESSION_ORDER_KEY : mode === 'ungrouped' ? UNGROUPED_KEY : 'alpha'
+      const account = mode === 'flat' ? FLAT_SESSION_ORDER_KEY : 'alpha'
       const saved = ['a', 'p', 'kept-archive', 'b', 'q', 'c']
       const preferences = createWorkspaceViewStore().create()
       preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')
@@ -1115,7 +1115,7 @@ describe('WorkspaceBrowser', () => {
       const b = mount({
         useSessions: hook(sessionState(items)),
         useWorkspaces: hook(workspaceState(
-          mode === 'ungrouped' ? [] : [workspace('alpha', items.map(item => item.id))],
+          [workspace('alpha', items.map(item => item.id))],
           [sid('kept-archive'), sid('missing-archive')],
           [sid('p'), sid('q')],
         )),
@@ -1264,18 +1264,19 @@ describe('WorkspaceBrowser', () => {
     expect(startSession).toHaveBeenCalledWith(wid('alpha'))
   })
 
-  it('auto-expands the Ungrouped bucket for a loose current session; its header has no menu and its ＋ is inert', () => {
+  it('auto-expands the default Workspace for a loose current session and never renders an Ungrouped bucket', () => {
     const startSession = vi.fn()
     mount({
       useSessions: hook(sessionState([summary('loose', 1)], { main: sid('loose') })),
-      useWorkspaces: hook(workspaceState([workspace('alpha', [])])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', [], '我的工作区')])),
       startSession,
     })
-    // The loose session's group is UNGROUPED_KEY: expanded by the effect.
+    // O316: loose current session falls back into 我的工作区; its group is auto-expanded by the effect.
     expect(screen.getByText('loose')).toBeTruthy()
+    expect(screen.queryByText('未分组')).toBeNull()
     expect(screen.queryByRole('button', { name: '项目“未分组”的操作' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '在“未分组”中新建会话' }))
-    expect(startSession).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '在“我的工作区”中新建会话' }))
+    expect(startSession).toHaveBeenCalledWith(wid('alpha'))
   })
 
   it('keeps an already-expanded group when the selection moves within it', () => {
@@ -1323,13 +1324,13 @@ describe('WorkspaceBrowser', () => {
     expect(screen.queryByText('新会话')).toBeNull()
   })
 
-  it.each(['workspace', 'flat', 'ungrouped'] as const)('keeps a new blank first across %s mode switches and enables drag after the first prompt', (mode) => {
+  it.each(['workspace', 'flat'] as const)('keeps a new blank first across %s mode switches and enables drag after the first prompt', (mode) => {
     localStorage.clear()
     const preferences = createWorkspaceViewStore().create()
     preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')
-    const account = mode === 'flat' ? FLAT_SESSION_ORDER_KEY : mode === 'ungrouped' ? UNGROUPED_KEY : 'alpha'
+    const account = mode === 'flat' ? FLAT_SESSION_ORDER_KEY : 'alpha'
     preferences.actions.setGroupExpanded(account, true)
-    const groups = (ids: string[]) => hook(workspaceState(mode === 'ungrouped' ? [] : [workspace('alpha', ids)]))
+    const groups = (ids: string[]) => hook(workspaceState([workspace('alpha', ids)]))
     const b = mount({
       useSessions: hook(sessionState([summary('old', 100), summary('mid', 200)])),
       useWorkspaces: groups(['old', 'mid']),
@@ -2125,13 +2126,16 @@ describe('WorkspaceBrowser', () => {
       .toEqual(['two', 'one', 'three'])
   })
 
-  it('persists Ungrouped drag order in both modes', async () => {
+  it('persists fallback drag order inside the default Workspace and renders no Ungrouped bucket', async () => {
     const sessions = sessionState([summary('one', 3), summary('two', 2), summary('three', 1)])
+    // Give a backing Workspace that owns these members; loose-session fallback is covered in tree tests.
+    const ws = [workspace('alpha', ['one', 'two', 'three'], '我的工作区')]
     const b = mount({
       useSessions: hook(sessions),
-      useWorkspaces: hook(workspaceState([])),
+      useWorkspaces: hook(workspaceState(ws)),
     })
-    fireEvent.click(screen.getByText('未分组'))
+    act(() => { b.store.actions.setGroupExpanded('alpha', true) })
+    expect(screen.queryByText('未分组')).toBeNull()
 
     const dragAfter = (sourceTitle: string, targetTitle: string): void => {
       const source = screen.getByText(sourceTitle).closest('[role="treeitem"]') as HTMLElement
@@ -2144,9 +2148,9 @@ describe('WorkspaceBrowser', () => {
     }
 
     dragAfter('one', 'three')
-    expect(b.store.getSnapshot().sessionOrderByAccount[UNGROUPED_KEY]).toEqual(['two', 'three', 'one'])
+    expect(b.store.getSnapshot().sessionOrderByAccount.alpha).toEqual(['two', 'three', 'one'])
     dragAfter('two', 'one')
-    expect(b.store.getSnapshot().sessionOrderByAccount[UNGROUPED_KEY]).toEqual(['three', 'one', 'two'])
+    expect(b.store.getSnapshot().sessionOrderByAccount.alpha).toEqual(['three', 'one', 'two'])
 
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '最近更新' }))
@@ -2157,14 +2161,14 @@ describe('WorkspaceBrowser', () => {
       expect(b.store.getSnapshot().sessionOrderByAccount).toEqual({})
     })
     dragAfter('one', 'three')
-    expect(b.store.getSnapshot().sessionOrderByAccount[UNGROUPED_KEY]).toEqual(['two', 'three', 'one'])
+    expect(b.store.getSnapshot().sessionOrderByAccount.alpha).toEqual(['two', 'three', 'one'])
 
     b.view.unmount()
     const restored = mount({
       useSessions: hook(sessions),
-      useWorkspaces: hook(workspaceState([])),
+      useWorkspaces: hook(workspaceState(ws)),
     })
-    expect(restored.store.getSnapshot().sessionOrderByAccount[UNGROUPED_KEY]).toEqual(['two', 'three', 'one'])
+    expect(restored.store.getSnapshot().sessionOrderByAccount.alpha).toEqual(['two', 'three', 'one'])
     expect(screen.getAllByRole('treeitem').slice(1).map(row => row.textContent)).toEqual([
       expect.stringContaining('two'),
       expect.stringContaining('three'),
@@ -2340,7 +2344,7 @@ describe('WorkspaceBrowser', () => {
     const dialog = screen.getByRole('dialog', { name: '删除项目' })
     expect(dialog.textContent).toContain('将把“Alpha”从项目列表中移除')
     expect(dialog.textContent).toContain('文件夹与会话记录会保留')
-    expect(dialog.textContent).toContain('其会话将显示在“未分组”下')
+    expect(dialog.textContent).toContain('其会话将归入默认工作区')
 
     const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '删除项目' })
     fireEvent.click(confirm)

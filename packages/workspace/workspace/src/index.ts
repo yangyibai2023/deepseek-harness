@@ -16,6 +16,7 @@ import type { WorkspaceEntityHost } from './entity.ts'
 
 export { WorkspaceMoveInvalidError } from './entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
+import { isSameOrChildWorkspacePath, isTeamWorkspacePath, normalizeComparablePath } from './ownership.ts'
 import { workspaceDomainSpec } from './spec.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 import type { SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
@@ -177,6 +178,8 @@ export class WorkspaceRegistry extends Service {
   private readonly headers = new Map<SessionId, SessionHeader>()
   private readonly sessionPaths = new Map<SessionId, string>()
   private readonly invalidSessionPaths = new Map<SessionId, string>()
+  /** Whether the registry was already initialized before this boot's bootstrap ran (O316). */
+  private wasInitializedAtBoot = false
   private operationTail: Promise<void> = Promise.resolve()
 
   private readonly host: WorkspaceEntityHost = {
@@ -218,6 +221,7 @@ export class WorkspaceRegistry extends Service {
     await this.replaceHeaderIndex(headers)
     await this.healDuplicateSessionOwnership()
     this.validateStoredState(this.state)
+    this.wasInitializedAtBoot = this.state.initialized
     if (!this.state.initialized) {
       await this.bootstrap(headers)
     }
@@ -231,14 +235,16 @@ export class WorkspaceRegistry extends Service {
      * attachSession 的会话（bot/复刻/历史遗留）全部落入「未分组」桶——注册表
      * 只登记 1 条而持久化会话 900+。
      *
-     * 规则（与 attachSession 同一前提：cwd 严格等于工作区 path）：
-     *   · 未被任何工作区登记 + cwd === 某非团队工作区 path → 补登记进该工作区
-     *   · 团队工作区（标题「团队」）绝不接收（「个人绝不停团队」铁律）
-     *   · 无匹配 → 保持未分组（不硬塞）
-     * 幂等：已登记的跳过；每次宿主启动跑一遍，收敛后零写入。
+     * O316（2026-12-27）升级为「彻底取消未分组」：
+     *   · 未被任何工作区登记的会话，按最长 path 优先归入匹配的非团队工作区
+     *     （含子目录 cwd 及 cwd 目录已不存在的历史会话）；无匹配 → 归入默认
+     *     非团队工作区（优先标题「我的工作区」，否则 registry order 首个非团队）。
+     *   · 已归属某工作区的会话绝不迁移、绝不摘除；团队工作区绝不接收新迁入。
+     *   · 写后读回校验 + validateStoredState 安全网；幂等（收敛后零写入）。
      * 老用户影响：只补 sessionIds 登记索引，会话内容/云端记录零改动；
-     * 补登记决策逐条落日志可审计。 */
+     * 补登记决策汇总落日志可审计。 */
     await this.healUnownedSessionsByCwd()
+    this.validateStoredState(this.requireState())
     this.rebuildEntities()
     this.reportFilteredCandidates()
   }
@@ -869,7 +875,12 @@ export class WorkspaceRegistry extends Service {
               /* 保留在「最新记录」里做唯一归属（不摘 = 不丢可见内容）。 */
               /* 保留在「最新的那条记录」里（唯一归属即可，不猜 path）。 */
               const keep = [...claimants].sort((a, b) => freshness(b.record) - freshness(a.record))[0]
-              if (keep?.id === id) {
+              if (keep === undefined) {
+                /* O316 防御：claimants 非空时理论上不会走到；万一走到绝不全摘。 */
+                kept.push(sessionId)
+                continue
+              }
+              if (keep.id === id) {
                 decisions.push(
                   `keep ${sessionId} in ${id}: cwd unindexed but session still on disk (O270; not a ghost)`,
                 )
@@ -886,16 +897,29 @@ export class WorkspaceRegistry extends Service {
             continue
           }
           const winner = [...claimants].sort((a, b) => {
-            // ① cwd 严格匹配工作区 path 者优先（唯一合法归属）
-            const aCwdMatch = a.record.path === cwd
-            const bCwdMatch = b.record.path === cwd
+            // ① cwd 严格匹配工作区 path 者优先（唯一精确归属）
+            const aCwdMatch = isSameOrChildWorkspacePath(a.record.path, cwd) && normalizeComparablePath(a.record.path) === normalizeComparablePath(cwd)
+            const bCwdMatch = isSameOrChildWorkspacePath(b.record.path, cwd) && normalizeComparablePath(b.record.path) === normalizeComparablePath(cwd)
             if (aCwdMatch !== bCwdMatch) return aCwdMatch ? -1 : 1
-            // ② 都匹配不上 / 都匹配时，时间戳较新者优先
+            // ② O316：子目录前缀匹配次之，最长 path（最具体的父工作区）优先
+            const aChild = isSameOrChildWorkspacePath(cwd, a.record.path)
+            const bChild = isSameOrChildWorkspacePath(cwd, b.record.path)
+            if (aChild !== bChild) return aChild ? -1 : 1
+            if (aChild && bChild && a.record.path.length !== b.record.path.length) {
+              return b.record.path.length - a.record.path.length
+            }
+            // ③ 都匹配不上时，时间戳较新者优先
             return freshness(b.record) - freshness(a.record)
-              // ③ registry order，最后 id 字典序
+              // ④ registry order，最后 id 字典序
               || (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER)
               || String(a.id).localeCompare(String(b.id))
-          })[0] as { id: WorkspaceId; record: WorkspaceRecord }
+          })[0]
+          if (winner === undefined) {
+            /* O316 保护断言：winner 缺失时保留在当前记录，绝不出现 winner undefined 全摘。 */
+            decisions.push(`keep ${sessionId} in ${id}: defensive keep (no winner resolved); cwd=${cwd}`)
+            kept.push(sessionId)
+            continue
+          }
           if (winner.id !== id) {
             const why = winner.record.path === cwd ? 'cwd match' : 'freshest record'
             decisions.push(`drop ${sessionId} from ${id}: winner ${winner.id} (${why}); cwd=${cwd}`)
@@ -924,90 +948,101 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
-   * HeightLab O310（2026-12-07）掉队会话补登记自愈。
+   * HeightLab O316（2026-12-27）未分组彻底根治：无归属会话全部补登进非团队工作区。
    *
-   * 「未分组」堆积的根因：会话 cwd 与某工作区 path 匹配，但创建路径未走
-   * attachSession → sessionIds 缺登记 → 树里归入未分组。
-   * 规则：未被任何工作区登记 + cwd === 某非团队工作区 path → 补登记；
-   * 团队（标题「团队」）绝不接收；无匹配保持未分组。
-   * 幂等（includes 去重）；决策逐条落 console.warn 可审计。
+   * 相比 O310/O315 修复了三处真实漏源（Dev 1450+ 会话实测核对）：
+   *   ① 数据源不再只看 `this.sessionPaths`（仅收 cwd 目录当前仍存在的会话），
+   *     合并 `this.headers`——旧 bot/workspace 目录改名、临时目录删除、无 cwd 头
+   *     的会话此前永远进不了 heal 视野；
+   *   ② 无 cwd/路径匹配会话兜底归入默认非团队工作区（排除团队 → 优先标题
+   *     「我的工作区」→ 否则 registry order 首个非团队），团队绝不接收迁入；
+   *   ③ 已归属任意工作区的会话一律跳过（单归属绝不摘除、绝不迁移）。
+   *
+   * 持久化：沿用 `table.put`（domain 写链 + storage-json 原子临时文件 fsync+rename，
+   * resolve 时即已落盘）；同一工作区整批累积后只 put 一次；每次 put 后读回校验
+   * `table.get(id)` 与目标完全一致。幂等：干净数据 `additions.size === 0`，零写入零日志。
    */
   private async healUnownedSessionsByCwd(): Promise<void> {
     const table = this.requireTable()
     if (table.size === 0) return
-    /* ⛔ O310 教训（本次事故）：记录对象**不带 id 字段**——Map 的键才是 id。
-     * 用 `record.id` 当写入键会造出 key=undefined 的幽灵工作区，
-     * validateStoredState 直接 throw「absent from registry order」→
-     * 全部下游服务 pending（正是 0.5.9 自愈要防的那类启动事故）。
-     * 因此：① 以 entries() 的键为权威 id；② 只允许写回
-     * requireState().workspaceIds 里登记过的既有工作区。 */
     const orderedIds = this.requireState().workspaceIds
-    const updates = new Map<WorkspaceId, { record: WorkspaceRecord; sessionIds: SessionId[] }>()
+    const owned = new Set<SessionId>()
+    for (const [, record] of table.entries()) {
+      for (const sessionId of record.sessionIds) owned.add(sessionId)
+    }
+    const personalCandidates: Array<{ id: WorkspaceId; record: WorkspaceRecord; matchPath: string }> = []
+    for (const id of orderedIds) {
+      const record = table.get(id)
+      if (record === undefined) continue
+      if (record.title === '团队') continue
+      if (isTeamWorkspacePath(record.path)) continue
+      if (!orderedIds.includes(id)) continue
+      personalCandidates.push({ id, record, matchPath: normalizeComparablePath(record.path) })
+    }
+    if (personalCandidates.length === 0) return
+    /* 默认非团队工作区：优先标题「我的工作区」，否则 registry order 首个非团队。 */
+    const defaultTarget = personalCandidates.find(candidate => candidate.record.title === '我的工作区')
+      ?? personalCandidates[0]!
+
+    const additions = new Map<WorkspaceId, SessionId[]>()
     const decisions: string[] = []
-    for (const [sessionId, cwdPath] of this.sessionPaths) {
-      let owned = false
+    const candidateSessionIds = new Set<SessionId>([...this.sessionPaths.keys(), ...this.headers.keys()])
+    for (const sessionId of candidateSessionIds) {
+      if (owned.has(sessionId)) continue // 单归属保护：已归属任何工作区的会话绝不迁移/摘除
+      /* 首次历史 bootstrap 保持上游「按现存目录建工作区」契约；已初始化注册表的
+       * 后续启动才把 cwd 目录已不存在或无 cwd 头的历史会话也兜底收编。 */
+      if (!this.wasInitializedAtBoot && !this.sessionPaths.has(sessionId)) continue
+      const cwdPath = this.sessionPaths.get(sessionId) ?? this.headers.get(sessionId)?.cwd
       let targetId: WorkspaceId | undefined
-      let targetRecord: WorkspaceRecord | undefined
-      for (const [id, record] of table.entries()) {
-        if (record.sessionIds.includes(sessionId)) { owned = true; break }
-        if (record.title === '团队') continue
-        /* ⭐⭐⭐O315（2026-12-08 用户实测「视频复刻的对话记录怎么消失了」）：
-         * 原来只认 **cwd 与 workspace.path 严格相等**，于是「工作区子目录里跑的会话」
-         * 永远进不了分组，全堆「未分组」——实测 dev home 153 条未分组里有 27 条是
-         * `~/HeightLab/双十一项目组`（=「我的工作区」path `~/HeightLab` 的子目录）。
-         *
-         * 现在补一条**子目录归属**规则：cwd 以 `record.path + '/'` 开头也归该工作区。
-         *
-         * ## 为什么安全（不会误抢）
-         * ① 仍要求 `orderedIds.includes(id)`（只写回 registry 里已有的工作区）；
-         * ② 团队工作区仍在上面被 `continue` 跳过（铁律「个人绝不停团队」）；
-         * ③ 多工作区嵌套时取**最长 path 匹配**（最深的那层），避免父目录抢子工作区；
-         * ④ 只对**未被任何工作区登记**的会话生效（owned 判定在前）。
-         *
-         * ## 不迁的（保守）
-         * · cwd = `~`（用户家目录本身）：它不是任何工作区的子目录，语义上不属于
-         *   具体项目，保持未分组等用户决定（dev 实测 101 条属此类，未动）。
-         * · cwd 在 `bot/workspace` 下：团队区，跳过。 */
-        const isSame = record.path === cwdPath
-        const isChild = cwdPath.startsWith(record.path + '/')
-        if ((isSame || isChild) && orderedIds.includes(id)) {
-          /* 最长匹配优先：同层有多个候选时选 path 更长的（更具体的那个）。
-           * isSame 一定比 isChild 更具体，直接优先。 */
-          if (targetId === undefined
-              || isSame
-              || (targetRecord !== undefined && record.path.length > targetRecord.path.length)) {
+      let bestLength = -1
+      if (cwdPath !== undefined) {
+        const normalizedCwd = normalizeComparablePath(cwdPath)
+        for (const candidate of personalCandidates) {
+          const { id, record, matchPath } = candidate
+          const isSame = record.path === cwdPath || matchPath === normalizedCwd
+          const isChild = cwdPath.startsWith(record.path + '/') || normalizedCwd.startsWith(matchPath + '/')
+          if (!isSame && !isChild) continue
+          if (targetId === undefined || matchPath.length > bestLength) {
             targetId = id
-            targetRecord = record
+            bestLength = matchPath.length
           }
         }
       }
-      if (owned || targetId === undefined || targetRecord === undefined) continue
-      let entry = updates.get(targetId)
-      if (entry === undefined) {
-        entry = { record: targetRecord, sessionIds: [...targetRecord.sessionIds] }
-        updates.set(targetId, entry)
+      const usedFallback = targetId === undefined
+      if (targetId === undefined) targetId = defaultTarget.id
+      const targetRecord = table.get(targetId)
+      if (targetRecord === undefined || !orderedIds.includes(targetId)) continue
+      let nextIds = additions.get(targetId)
+      if (nextIds === undefined) {
+        nextIds = [...targetRecord.sessionIds]
+        additions.set(targetId, nextIds)
       }
-      if (entry.sessionIds.includes(sessionId)) continue
-      entry.sessionIds.push(sessionId)
-      decisions.push(`${sessionId} → ${targetId}(${targetRecord.title}) by cwd`)
+      if (nextIds.includes(sessionId)) continue
+      nextIds.push(sessionId)
+      owned.add(sessionId)
+      decisions.push(`${sessionId} → ${targetId}(${targetRecord.title}) ${usedFallback ? 'by default fallback' : 'by cwd'}`)
     }
-    if (updates.size === 0) return
-    /* ⭐⭐⭐O315（2026-12-08 实踩）：**同一工作区只能 put 一次**。
-     *
-     * 原实现把 `updates` Map 逐条 put，每条都 `{ ...record }` —— 而 `record` 是
-     * **循环开始时的内存快照**。当多个会话归入同一工作区时（本次实测 27 条全归
-     * 「我的工作区」），每次 put 都用同一份旧 `sessionIds` 覆盖上一次的结果
-     * → **只剩最后 1 条生效**（实测 registry 从 619 → 620，而 heal 日志说 attached 27）。
-     *
-     * 现在改为：内存里已经把 `entry.sessionIds` 累积完整（含所有新增），
-     * 每个工作区**一次性** put。这样 N 条新增全部落盘。 */
+    if (additions.size === 0) return
+
     const now = new Date().toISOString()
-    for (const [id, { record, sessionIds }] of updates) {
-      if (!orderedIds.includes(id)) continue
-      await table.put(id, { ...record, sessionIds: [...sessionIds], updatedAt: now })
+    let written = 0
+    for (const [id, sessionIds] of additions) {
+      if (!orderedIds.includes(id)) continue // O310 键守卫：只写 registry order 里的既有工作区
+      const record = table.get(id)
+      if (record === undefined) continue
+      const nextRecord: WorkspaceRecord = { ...record, sessionIds: [...sessionIds], updatedAt: now }
+      await table.put(id, nextRecord)
+      /* 写后读回：DomainImpl 只在 backend putRecord（原子 fsync+rename 落盘）成功后
+       * 才更新 table 内存快照并返回，这里再断言持久态与目标完全一致。 */
+      const persisted = table.get(id)
+      if (persisted === undefined || !sameSessionIds(persisted.sessionIds, nextRecord.sessionIds)) {
+        throw new Error(`workspace heal persistence read-back mismatch for workspace '${id}'`)
+      }
+      written += nextRecord.sessionIds.length - record.sessionIds.length
     }
+    this.rebuildEntities()
     console.warn(
-      `[workspace-heal] attached ${decisions.length} unowned session(s) by cwd: `
+      `[workspace-heal] attached ${written} unowned session(s) into durable workspaces (longest cwd + default fallback): `
       + decisions.slice(0, 8).join(', ')
       + (decisions.length > 8 ? ` …(+${decisions.length - 8})` : ''),
     )
@@ -1155,17 +1190,16 @@ export class WorkspaceRegistry extends Service {
   }
 
   private reportFilteredCandidates(): void {
+    /* O316：entity.sessionIds 不再按 cwd 过滤归属（子目录/默认兜底归属是合法成员），
+     * 因此只对「当前索引里连 header 都没有」的保留记录给出提示，不再把正常的
+     * 子目录或兜底归属误报成 filtered from membership。 */
     for (const entity of this.entities.values()) {
       const record = this.requireTable().get(entity.id) as WorkspaceRecord
       for (const sessionId of record.sessionIds) {
-        const path = this.sessionPaths.get(sessionId)
-        if (path === record.path) continue
-        const reason = this.invalidSessionPaths.get(sessionId)
-          ?? (this.headers.has(sessionId)
-            ? `canonical cwd '${path}' differs from workspace path '${record.path}'`
-            : 'session header is missing')
+        if (this.headers.has(sessionId)) continue
+        const reason = this.invalidSessionPaths.get(sessionId) ?? 'session header is not currently indexed'
         this.ctx.logger.warn(
-          `workspace '${entity.id}' filtered session '${sessionId}' from membership: ${reason}`,
+          `workspace '${entity.id}' retains session '${sessionId}' from durable account; header not listed now: ${reason}`,
         )
       }
     }

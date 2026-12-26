@@ -1,7 +1,8 @@
 /**
  * Derives the workspace browser tree from caller-projected Workspace and
- * Session order. Unassigned Sessions trail under Ungrouped; only the selected
- * blank Session remains visible.
+ * Session order. Sessions outside explicit Workspace membership fall back to
+ * the default non-team Workspace (HeightLab O316: no Ungrouped bucket); only the
+ * selected blank Session remains visible.
  */
 import {
   type SessionListState, type SessionSearchResultItem, type SessionSummary,
@@ -14,21 +15,25 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 
-/** Group key for Sessions outside every Workspace. */
+/** Legacy group key retained for local order storage; never emitted by {@link deriveGroups}. */
 export const UNGROUPED_KEY = ''
 
 /**
- * Resolve the Workspace browser group that owns one Session.
+ * Resolve the Workspace browser group that owns one Session. Sessions without
+ * explicit membership resolve to the default non-team fallback Workspace when
+ * one exists (HeightLab O316), so current/reveal/pin accounts match deriveGroups.
  * @param workspaces - authoritative Workspace membership.
  * @param sessionId - Session whose browser group is required.
- * @returns owning Workspace id, or {@link UNGROUPED_KEY} when no Workspace accounts for it.
+ * @returns owning or fallback Workspace id, or {@link UNGROUPED_KEY} when no personal Workspace exists.
  */
 export function owningGroupKey(
   workspaces: readonly WorkspaceView[],
   sessionId: SessionId,
 ): string {
   return (workspaces.find(workspace => workspace.sessionIds.includes(sessionId))
-    ?.workspaceId as string | undefined) ?? UNGROUPED_KEY
+    ?.workspaceId as string | undefined)
+    ?? (fallbackWorkspaceOf(workspaces)?.workspaceId as string | undefined)
+    ?? UNGROUPED_KEY
 }
 
 /** Pending interaction kinds with dedicated Workspace-row presentation. */
@@ -327,9 +332,16 @@ function orderedUngrouped(
 
 /**
  * Group Sessions by Workspace: one group per caller-ordered entity, with
- * members resolved from caller-ordered sessionIds. Sessions outside every
- * Workspace trail in the browser-local Ungrouped order, which falls back to
- * recency before that order is initialized.
+ * members resolved from caller-ordered sessionIds.
+ *
+ * HeightLab O316（彻底取消「未分组」桶）：
+ *   · 未显式命中任何给定工作区归属的会话，并入默认非团队工作区（排除团队 →
+ *     优先 title「我的工作区」→ 否则调用方顺序首个非团队），不再产生
+ *     `UNGROUPED_KEY` 分组；
+ *   · `excludeFromStray`（由 deriveGroups 传入被当前模式隐藏的已归属会话 id）
+ *     不属于未归属会话，不并入个人默认工作区，也不造幽灵分组；
+ *   · 若无可接收的默认工作区（列表为空或全是团队），不硬造幽灵桶，返回现有
+ *     工作区分组本身，交现有初始化流程创建默认工作区后再完整展示。
  */
 function groupByWorkspace(
   list: SessionListState,
@@ -337,39 +349,54 @@ function groupByWorkspace(
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
+  excludeFromStray?: ReadonlySet<SessionId>,
 ): Group[] {
   const current = mainSessionId(list)
-  const groups: Group[] = []
+  const membersByWorkspace = new Map<string, SessionSummary[]>()
   const accounted = new Set<SessionId>()
   for (const workspace of workspaces) {
     const members: SessionSummary[] = []
+    const seen = new Set<SessionId>()
     for (const id of workspace.sessionIds) {
+      accounted.add(id)
+      if (seen.has(id)) continue
+      seen.add(id)
       const summary = list.byId[id]
       if (summary === undefined) continue // account may lead the list pull; the row appears when the summary lands
-      accounted.add(id)
       if (!sessionVisible(summary, current, archived, archivedFilter)) continue
       members.push(summary)
     }
-    // The archived-only view lists archives, not the Workspace inventory, so
-    // a Workspace without archived Sessions contributes no group.
-    if (archivedFilter === 'only' && members.length === 0) continue
-    groups.push(buildGroup(
-      workspace.workspaceId, workspace.workspaceId, workspace.path,
-      Date.parse(workspace.createdAt), workspace.title, members,
-    ))
+    membersByWorkspace.set(workspace.workspaceId, members)
   }
   const stray = list.ids
     .map(id => list.byId[id])
     .filter((s): s is SessionSummary =>
-      s !== undefined && !accounted.has(s.id) && sessionVisible(s, current, archived, archivedFilter))
+      s !== undefined
+      && !accounted.has(s.id)
+      && !(excludeFromStray?.has(s.id) ?? false)
+      && sessionVisible(s, current, archived, archivedFilter))
   if (stray.length > 0) {
+    const fallback = fallbackWorkspaceOf(workspaces)
+    if (fallback !== undefined) {
+      const members = membersByWorkspace.get(fallback.workspaceId) ?? []
+      const present = new Set(members.map(session => session.id))
+      for (const session of orderedUngrouped(stray, ungroupedOrder, list.byId)) {
+        if (present.has(session.id)) continue
+        present.add(session.id)
+        members.push(session)
+      }
+      membersByWorkspace.set(fallback.workspaceId, members)
+    }
+  }
+  const groups: Group[] = []
+  for (const workspace of workspaces) {
+    const members = membersByWorkspace.get(workspace.workspaceId) ?? []
+    // The archived-only view lists archives, not the Workspace inventory, so
+    // a Workspace without visible (archived or fallback) Sessions contributes no group.
+    if (archivedFilter === 'only' && members.length === 0) continue
     groups.push(buildGroup(
-      UNGROUPED_KEY,
-      undefined,
-      undefined,
-      undefined,
-      '',
-      orderedUngrouped(stray, ungroupedOrder, list.byId),
+      workspace.workspaceId, workspace.workspaceId, workspace.path,
+      Date.parse(workspace.createdAt), workspace.title, members,
     ))
   }
   return groups
@@ -438,9 +465,27 @@ export function sessionNode(
 /** The team workspace ds-bot creates under `$DSH_HOME`; its sessions belong to team mode only. */
 const TEAM_WORKSPACE_MARKER = '-dsh-home-bot-workspace'
 
-/** Whether one workspace is the team (ds-bot) workspace. */
-function isTeamWorkspace(workspace: { readonly path?: string | undefined }): boolean {
-  return workspace.path !== undefined && workspace.path.includes(TEAM_WORKSPACE_MARKER)
+/** Whether one workspace is the team (ds-bot) workspace (slug marker, bot/workspace path, or title「团队」). */
+function isTeamWorkspace(workspace: { readonly path?: string | undefined; readonly title?: string | undefined }): boolean {
+  if (workspace.title === '团队') return true
+  if (workspace.path === undefined) return false
+  return workspace.path.includes(TEAM_WORKSPACE_MARKER) || /(?:^|[\\/])bot[\\/]workspace\/?$/i.test(workspace.path)
+}
+
+/** Whether a workspace is eligible as the personal default fallback target. */
+function isNonTeamFallbackWorkspace(workspace: WorkspaceView): boolean {
+  if (isTeamWorkspace(workspace)) return false
+  try {
+    const teamId = (globalThis as { __hlTeamWorkspaceId?: unknown }).__hlTeamWorkspaceId
+    if (typeof teamId === 'string' && teamId !== '' && workspace.workspaceId === teamId) return false
+  } catch { /* best-effort global read */ }
+  return true
+}
+
+/** Default fallback target: prefer title「我的工作区」, else first non-team in caller order. */
+function fallbackWorkspaceOf(workspaces: readonly WorkspaceView[]): WorkspaceView | undefined {
+  const personal = workspaces.filter(isNonTeamFallbackWorkspace)
+  return personal.find(workspace => workspace.title === '我的工作区') ?? personal[0]
 }
 
 /**
@@ -478,15 +523,27 @@ export function deriveGroups(
   const visibleWorkspaces = isTeamSurface()
     ? workspaces
     : workspaces.filter(workspace => !isTeamWorkspace(workspace))
+  /* 已归属「当前模式隐藏的工作区」（如个人模式下被过滤的团队工作区）的会话
+   * 已有明确归属，不能当成 stray 塞进个人默认工作区。 */
+  const visibleIds = new Set(visibleWorkspaces.map(workspace => workspace.workspaceId))
+  const hiddenWorkspaceOwned = new Set<SessionId>()
+  for (const workspace of workspaces) {
+    if (visibleIds.has(workspace.workspaceId)) continue
+    for (const id of workspace.sessionIds) hiddenWorkspaceOwned.add(id)
+  }
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const expandedGroups = new Set(view.expandedGroups)
   const current = mainSessionId(list)
+  const grouped = groupByWorkspace(
+    list, visibleWorkspaces, archived, rowState.archivedFilter, view.ungroupedOrder, hiddenWorkspaceOwned,
+  )
   const currentGroup = current === undefined
     ? undefined
-    : owningGroupKey(visibleWorkspaces, current)
+    : (grouped.find(group => group.sessions.some(session => session.id === current))?.key
+      ?? owningGroupKey(visibleWorkspaces, current))
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, visibleWorkspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
+  for (const g of grouped) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,
