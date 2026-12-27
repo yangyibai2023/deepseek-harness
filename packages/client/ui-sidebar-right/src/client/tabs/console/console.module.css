@@ -1945,7 +1945,7 @@
 .pfFoot { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .pfNote { font-size: 11px; color: #a8aeb5; }
 
-/* O619 方案 A：结果页画面文字质检（只标红不自动重跑） */
+/* O619 方案 A：结果页画面文字质检卡片样式（1227 16:24 用户口径：审核/质检仅内部留存，用户端不再渲染，样式保留作内部参考） */
 .tqCard { border: 1px solid var(--dsw-alias-state-error-secondary, #fecaca); border-radius: 14px; padding: 12px; margin: 10px 0 12px; background: var(--dsw-alias-bg-layer-1, #fff); min-width: 0; }
 .tqHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .tqTitle { font-size: 13px; font-weight: 700; color: var(--dsw-alias-text-primary, #111); }

@@ -274,7 +274,7 @@ interface WfStateResponse {
 }
 
 const ANALYZE_TEXTS = ['读取视频信息…', '按秒抽帧建立画面网格…', '提取脚本与口播文案…', '定位分镜切点…', '分析前 3 秒钩子结构…']
-const GENERATE_TEXTS = ['生成第一段画面…', '生成中段画面…', '逐段拼接与时长对齐…', '烧录字幕…', '成片质检中…']
+const GENERATE_TEXTS = ['生成第一段画面…', '生成中段画面…', '逐段拼接与时长对齐…', '烧录字幕…', '正在合成成片…']
 
 /**
  * ⭐⭐⭐O480（1214 用户实测「右侧显示正在生成 68% / 第 1/4 段，实际什么都没在生成」）：
@@ -631,15 +631,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [specsFactsLoading, setSpecsFactsLoading] = useState(false)
   const [specsFactsError, setSpecsFactsError] = useState('')
   const [specsFactsTick] = useState(0)
-  /* ⭐O619 方案 A（1222 用户拍板）：结果页画面文字质检（/hl/segment-qc）；只标红不自动重跑，用户点「重生成这一段 / 接受」。 */
-  const [segQcList, setSegQcList] = useState<Array<{
-    seg: number
-    pass: boolean
-    textQc: { status: string; expectedCount: number; matched: number; missing: string[]; extra: string[]; message: string } | null
-  }>>([])
-  const [textQcAccepted, setTextQcAccepted] = useState<Record<number, boolean>>({})
-  const [textQcRedoBusy, setTextQcRedoBusy] = useState<Record<number, boolean>>({})
-  const [textQcRedoNote, setTextQcRedoNote] = useState('')
+  /* ⭐1227 16:24 用户口径：审核/质检/红黄绿/合格不合格等仅内部留存，结果页不再向用户展示任何质检卡片或标红按钮。
+   * 原 O619A 结果页外显（/hl/segment-qc 轮询 + 标红/重生成/接受）已隐藏；后端 QC 数据与宿主 /hl/segment-qc 接口保留供内部使用。 */
   /* ⭐O417：上传槽类型提示（图片槽收到视频/非图片时明确告知，不再静默吞掉）。 */
   const [uploadNote, setUploadNote] = useState('')
   /* O175aq：失败提示独立存放（只给失败屏用），不与会画在「拆解完成」/「完成了」屏的
@@ -852,36 +845,6 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     const preflightTimer = setInterval(() => { void pull() }, 5000)
     return () => { cancelled = true; clearInterval(preflightTimer) }
   }, [hydrated, sessionId, screen, specsFactsTick])
-  /* ⭐O619 方案 A：结果页读逐段文字质检（宿主 /hl/segment-qc 汇总 qc/seg_XX.json 的 textQc）。 */
-  useEffect(() => {
-    if (!hydrated || sessionId === '' || screen !== 'result') return
-    let cancelled = false
-    void (async () => {
-      try {
-        const res = await fetch(`/hl/segment-qc?session=${encodeURIComponent(sessionId)}`)
-        const j = (await res.json()) as {
-          ok?: boolean
-          known?: boolean
-          segments?: Array<{
-            seg: number
-            pass: boolean
-            textQc: {
-              status: string
-              expectedCount: number
-              matched: number
-              missing: string[]
-              extra: string[]
-              message: string
-            } | null
-          }>
-        }
-        if (cancelled) return
-        if (j?.ok === true && j.known === true && Array.isArray(j.segments)) setSegQcList(j.segments)
-        else setSegQcList([])
-      } catch { if (!cancelled) setSegQcList([]) }
-    })()
-    return () => { cancelled = true }
-  }, [hydrated, sessionId, screen, resultNote])
   /* ⭐O563：进选段屏时读原片时长与已保存的选段（/hl/trim）。默认全片；用户没动过就不覆盖。 */
   useEffect(() => {
     if (!hydrated || sessionId === '') return
@@ -1923,15 +1886,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
            * · 只有验收不通过才重跑**那一段**（兜底），且重跑必须说明具体哪项不过
            * ⛔ 不许再引入"多候选""每段 N 次"这类规则。 */
       '  · ⭐⭐⭐**一次成片，一次 OK（O508 用户铁律）**：每段只提交 1 次，⛔ 绝不自动重跑。',
-      '    · ⭐O538（用户批准）：若该段生成失败或逐段质检未通过，**工具层会自动用同一份契约原样重提 1 次**（不改提示词/不换参数）——你直接看工具返回即可；工具重提仍不达标时，把结果如实交给用户，等用户说「重做这一段」才带标记重做（每段最多 1 次）。',
+      '    · ⭐O683（用户三原则，取代旧 O538 自动重提）：能出片不限制；内部质检有瑕疵也照常完成全部段落并合成成片交付，⛔ 禁止自动重提（工具层不会因质量分/质检未过静默重跑）；内部质检/审核结论不向用户展示，只有用户明确说「重做这一段」时才传 user_requested_regenerate:true 重做该段 1 次（每段最多 1 次）。',
       '    · 生成前必须已定死：文案定稿 / 逐句时间轴 / 动作 / 字幕策略 / 产品特征处置——缺一项不许生成；',
       '    · 生成后调 `heightlab_video_compare` 是**验收打分**（不是挑最好的一个）；',
-      '    · ⛔ **即使验收不通过（对齐分 < 80 或有明确缺陷）也直接交付结果**，在回报里写清哪一项不过，把决定权交回用户；',
+      '    · ⛔ **即使内部验收不通过（对齐分 < 80 或有明确缺陷）也直接交付结果**；验收/质检结论属内部记录，⛔ 不得向用户展示或复述任何审核标签、评分、红黄绿/标红/合格或不合格等字样，用户侧只交付成片与必要产品说明；',
       '    · ⛔ 绝不许自作主张重跑 / 换提示词再提交一次（生成守卫按段记账：同段第 2 次必须用户明确说「重做这一段」后由用户确认触发并传 user_requested_regenerate:true，每段最多重做 1 次）；',
       '    · ⛔ 禁止"为了保险多生成几个挑一个"——那是拿额度赌，不是做流程。',
       '  · ⭐⭐交付自检（逐段，缺一不可）：① **先调 `heightlab_video_compare` 出分**（不许只靠人工帧检），',
       '    再按 manifest `effects[]` 逐项核对——每项在其时间窗内抽帧验证**在位 + 位置/大小/样式与锚一致**，',
-      '    缺失或漂移 → 如实记录并告诉用户（⛔ 不自动重跑；用户明确要求重做时才传 user_requested_regenerate:true 重做该段 1 次）；',
+      '    缺失或漂移 → 如实记录在内部即可（⛔ 不自动重跑；⛔ 不向用户展示质检/不合格/标红等审核字样；用户明确要求重做时才传 user_requested_regenerate:true 重做该段 1 次）；',
       '    ② 字幕带逐段核对（原片有→成片有且逐字；样式对照原片帧）；',
       '    ③ 版式小字逐字（卡片数字/计时器/水印）；④ **缩写读音核对**（台词中拉丁缩写与原片读音一致）；',
       '    ⑤ 基线六项（人脸/台词/版式/圆窗/字幕行为/时长画幅）。',
@@ -2809,7 +2772,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           stageBase = Math.max(stageBase, floor)
           /* ⭐O480：只把**下限**抬上去，文案如实写「已进入 X 阶段」，
            * ⛔ 不再写「${w.stage}中…」这种暗示"正在高速推进"的说法。 */
-          setProg(p => (floor > p.pct ? { pct: floor, text: `已进入「${w.stage}」阶段（等待真实进度）` } : p))
+          const userStage = w.stage === '质检' ? '合成成片' : w.stage
+          setProg(p => (floor > p.pct ? { pct: floor, text: `已进入「${userStage}」阶段（等待真实进度）` } : p))
         }
         /* ⭐⭐O616（R4，1222）：生成屏读**真实分段进度**（/hl/task-progress ← 任务目录 seg 台账），
          * 有真实段数后覆盖 68% 台阶下限；缺少任务目录时如实显示「正在准备分段…」。 */
@@ -5090,28 +5054,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     }
   }
 
-  /** ⭐O619 方案 A：用户点「重生成这一段」才重做该段 1 次（只标红不自动重跑；每段最多 1 次）。 */
-  const redoTextQcSegment = async (seg: number, missing: string[], extra: string[]): Promise<void> => {
-    setTextQcRedoBusy(prev => ({ ...prev, [seg]: true }))
-    setTextQcRedoNote('')
-    const missTxt = missing.length > 0 ? `缺失：${missing.map(x => `「${x}」`).join('、')}；` : ''
-    const extraTxt = extra.length > 0 ? `多余/不一致：${extra.map(x => `「${x}」`).join('、')}；` : ''
-    const text = [
-      `【视频复刻 · 用户明确要求重做第 ${String(seg)} 段（文字质检标红）】`,
-      `- 逐段文字质检标红（只标红不自动重跑）：${missTxt}${extraTxt}`,
-      `- 请只对第 ${String(seg)} 段调用 heightlab_video_generate：segment_index=${String(seg)}、allow_regenerate=true、user_requested_regenerate=true，保持同一份契约与提示词不变重做 1 次（每段最多重做 1 次）；其它段不要动。`,
-      '- 完成后重新调用 heightlab_video_assemble 合成成片（其它参数保持原样），把新成片作为 deliverable 回报。',
-    ].join('\n')
-    try {
-      await sendTask(text, `视频复刻 · 重做第 ${String(seg)} 段`)
-      setTextQcRedoNote(`已下发：重做第 ${String(seg)} 段（只重做该段一次；完成后会刷新成片）。`)
-    } finally {
-      setTextQcRedoBusy(prev => ({ ...prev, [seg]: false }))
-    }
-  }
   if (screen === 'result') {
-    const textQcRedSegs = segQcList.filter(s => s.textQc !== null && s.textQc.status === 'red' && textQcAccepted[s.seg] !== true)
-    const textQcAcceptedSegs = segQcList.filter(s => s.textQc !== null && s.textQc.status === 'red' && textQcAccepted[s.seg] === true)
     return shell(
       <>
         <div className={css.wizTitle}>完成了</div>
@@ -5169,54 +5112,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         {refineNote !== '' ? (
           <div className={css.wizSub} style={{ marginTop: 6 }}>{refineNote}</div>
         ) : null}
-        {textQcRedSegs.length > 0 || textQcAcceptedSegs.length > 0
-          ? (
-            <div className={css.tqCard}>
-              <div className={css.tqHead}>
-                <span className={css.tqTitle}>画面文字质检（只标红，不自动重跑）</span>
-                <span className={`${css.tqBadge} ${textQcRedSegs.length > 0 ? css.tqBadgeRed : css.tqBadgeOk}`}>
-                  {textQcRedSegs.length > 0 ? `标红 ${String(textQcRedSegs.length)} 段` : '已接受'}
-                </span>
-              </div>
-              {textQcRedSegs.map((s) => {
-                const t = s.textQc
-                if (t === null) return null
-                const busy = textQcRedoBusy[s.seg] === true
-                return (
-                  <div key={s.seg} className={css.tqItem}>
-                    <div className={css.tqItemTitle}>
-                      第 {String(s.seg)} 段 · 文字可能没写清（缺失 {String(t.missing.length)} / 多余 {String(t.extra.length)}）
-                    </div>
-                    <div className={css.tqItemLine}>{t.message}</div>
-                    {t.missing.length > 0 ? <div className={css.tqItemLine}>缺失：{t.missing.map(x => `「${x}」`).join(' ')}</div> : null}
-                    {t.extra.length > 0 ? <div className={css.tqItemLine}>多余/不一致：{t.extra.map(x => `「${x}」`).join(' ')}</div> : null}
-                    <div className={css.tqBtnRow}>
-                      <button
-                        type="button"
-                        className={`${css.wizBtn} ${css.wizBtnPrimary}`}
-                        disabled={busy}
-                        onClick={() => { void redoTextQcSegment(s.seg, t.missing, t.extra) }}
-                      >
-                        {busy ? '下发中…' : '重生成这一段'}
-                      </button>
-                      <button
-                        type="button"
-                        className={`${css.wizBtn} ${css.wizBtnGhost}`}
-                        onClick={() => setTextQcAccepted(prev => ({ ...prev, [s.seg]: true }))}
-                      >
-                        接受
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-              {textQcAcceptedSegs.map(s => (
-                <div key={`acc-${String(s.seg)}`} className={css.tqItemAccepted}>第 {String(s.seg)} 段 · 已接受（保留当前成片）</div>
-              ))}
-              {textQcRedoNote !== '' ? <div className={css.tqNote}>{textQcRedoNote}</div> : null}
-            </div>
-          )
-          : null}
+        {/* 1227 16:24 用户口径：结果页不向用户展示任何审核/质检/红黄绿/合格不合格信息；质检数据仅内部留存（qc/seg_XX.json 与 /hl/segment-qc）。 */}
         {/* ⭐O573（1219 用户令）：每行最多 2 个按钮（否则窄栏会溢出）——上排两个选项，下一步单独一行。 */}
         <div className={css.wizActions}>
           {(upgradedTier ?? resolution) !== '2K'
