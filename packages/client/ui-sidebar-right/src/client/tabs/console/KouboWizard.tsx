@@ -1190,6 +1190,8 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
   const [voiceList, setVoiceList] = useState<VoicePick[]>([])
   /* ⭐O573（1219 用户令）：「现在录制」——点开后下方展开录音面板，录完直接生成音色并使用。 */
   const [voiceRecordOpen, setVoiceRecordOpen] = useState(false)
+  /* ⭐O729：克隆声音远程开关（/hl/voice-clone/status，默认关；与复刻向导共用同一云端开关）。 */
+  const [voiceCloneEnabled, setVoiceCloneEnabled] = useState(false)
   /* ⭐O323：区分「正在读资产」与「真的一个都没有」——
    * 不加这两个标记的话，进屏瞬间会闪一句「还没有可用的人物资产」，
    * 用户以为资产丢了（实际是请求还没回来）。 */
@@ -1350,6 +1352,16 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
       .then(r => r.json())
       .then((d: { styles?: MotionStyleMeta[] }) => { if (alive && Array.isArray(d.styles)) setSubStyles(d.styles) })
       .catch(() => { /* 宿主未就绪 */ })
+    return () => { alive = false }
+  }, [screen])
+  /* ⭐O729：进入人物/声音屏读取克隆声音远程开关（默认关；云端翻开关即生效，无需发版）。 */
+  useEffect(() => {
+    if (screen !== 'figure') return
+    let alive = true
+    void fetch('/hl/voice-clone/status')
+      .then(r => r.json().catch(() => ({})))
+      .then((j: { enabled?: unknown }) => { if (alive) setVoiceCloneEnabled(j.enabled === true) })
+      .catch(() => { if (alive) setVoiceCloneEnabled(false) })
     return () => { alive = false }
   }, [screen])
   const activeMotionStyle = subStyles.find(st => st.id === subStyleId) ?? subStyles[0]
@@ -3531,15 +3543,18 @@ export function KouboWizard(props: TemplateWizardProps): ReactNode {
                 <div className={css.wizChoiceDesc}>{v.desc}</div>
               </button>
             ))}
-            {/* ⭐O573（1219 用户令）：「现在录制」——现场录一段 15 秒音频，直接生成专属声音使用，不用去资产页克隆。 */}
-            <button type="button" className={`${css.wizChoice} ${voice === 'asset' && voiceRecordOpen ? css.wizChoiceOn : ''}`}
-              onClick={() => { setVoice('asset'); setVoiceAsset(null); setVoiceRecordOpen(true) }}>
-              <div className={css.wizChoiceTitle}>现在录制</div>
-              <div className={css.wizChoiceDesc}>现场录一段 15 秒音频，直接生成专属声音</div>
-            </button>
+            {/* ⭐O573（1219 用户令）：「现在录制」——现场录一段 15 秒音频，直接生成专属声音使用，不用去资产页克隆。
+              * ⭐O729：仅当云端克隆声音开关打开时显示。 */}
+            {voiceCloneEnabled ? (
+              <button type="button" className={`${css.wizChoice} ${voice === 'asset' && voiceRecordOpen ? css.wizChoiceOn : ''}`}
+                onClick={() => { setVoice('asset'); setVoiceAsset(null); setVoiceRecordOpen(true) }}>
+                <div className={css.wizChoiceTitle}>现在录制</div>
+                <div className={css.wizChoiceDesc}>现场录一段 15 秒音频，直接生成专属声音</div>
+              </button>
+            ) : null}
           </div>
         ) : null}
-        {voice === 'asset' && voicePickable && voiceRecordOpen ? (
+        {voice === 'asset' && voicePickable && voiceRecordOpen && voiceCloneEnabled ? (
           <VoiceRecorderPanel onCreated={(v) => {
             setVoiceList(prev => prev.some(x => x.ref === v.ref) ? prev : [{ ref: v.ref, name: v.name }, ...prev])
             setVoiceAsset({ ref: v.ref, name: v.name })

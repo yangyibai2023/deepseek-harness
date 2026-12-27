@@ -564,6 +564,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [voiceMode, setVoiceMode] = useState<'keep' | 'ai' | 'asset'>('keep')
   /* ⭐O573（1219 用户令）：「现在录制」——点开后下方展开录音面板，录完直接生成音色并使用。 */
   const [voiceRecordOpen, setVoiceRecordOpen] = useState(false)
+  /* ⭐O729：克隆声音远程开关（/hl/voice-clone/status，默认关；上游 MiniMax 声音克隆充值后云端翻开关即可，无需发版）。 */
+  const [voiceCloneEnabled, setVoiceCloneEnabled] = useState(false)
   /* ⭐O570（1219 用户令）：配音语言（默认中文）。 */
   const [voiceLanguage, setVoiceLanguage] = useState('zh')
   /* ⭐O571（1219 用户令）：智能改造——描述文本 + Agent 理解方案 + 加载/错误。 */
@@ -2875,6 +2877,28 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    *
    * 只收 `status === 'ready'` 的：克隆中的声音拿去合成必然失败，
    * 列出来只会让用户选到一个「选了报错」的项。 */
+  /* ⭐O729：进入声音屏读一次克隆声音远程开关；关闭时不显示「现在录制」，并清掉草稿里残留的克隆音色选择（人物原声 charvoice: 不受影响）。 */
+  useEffect(() => {
+    if (screen !== 'copyVoice') return
+    let cancelled = false
+    void (async () => {
+      try {
+        const r = await fetch('/hl/voice-clone/status')
+        const j = await r.json().catch(() => ({})) as { enabled?: unknown }
+        const on = r.ok && j.enabled === true
+        if (cancelled) return
+        setVoiceCloneEnabled(on)
+        if (!on) {
+          setVoiceRecordOpen(false)
+          setVoiceAsset(prev => (prev !== null && !String(prev.id).startsWith('charvoice:') ? null : prev))
+        }
+      } catch {
+        if (!cancelled) setVoiceCloneEnabled(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [screen])
+
   useEffect(() => {
     if (voiceMode !== 'asset') return
     let cancelled = false
@@ -4675,13 +4699,16 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             <span className={css.wizChoiceTitle}>用我的资产声音</span>
             <span className={css.wizChoiceDesc}>从「形象与声音」里选一个</span>
           </button>
-          {/* ⭐O573（1219 用户令）：「现在录制」——点开后下方出现录制按钮（小字提示录 15 秒），录完直接生成音色使用，不用去资产页克隆。 */}
-          <button type="button" className={`${css.wizChoice} ${voiceShown === 'asset' && voiceRecordOpen ? css.wizChoiceOn : ''}`} onClick={() => { voiceModeTouchedRef.current = true; setVoiceMode('asset'); setVoiceAsset(null); setVoiceRecordOpen(true) }}>
-            <span className={css.wizChoiceTitle}>现在录制</span>
-            <span className={css.wizChoiceDesc}>现场录一段 15 秒音频，直接生成专属声音</span>
-          </button>
+          {/* ⭐O573（1219 用户令）：「现在录制」——点开后下方出现录制按钮（小字提示录 15 秒），录完直接生成音色使用，不用去资产页克隆。
+            * ⭐O729：仅在云端克隆声音开关打开时显示（默认关；上游充值后云端翻开关即可，无需发版）。 */}
+          {voiceCloneEnabled ? (
+            <button type="button" className={`${css.wizChoice} ${voiceShown === 'asset' && voiceRecordOpen ? css.wizChoiceOn : ''}`} onClick={() => { voiceModeTouchedRef.current = true; setVoiceMode('asset'); setVoiceAsset(null); setVoiceRecordOpen(true) }}>
+              <span className={css.wizChoiceTitle}>现在录制</span>
+              <span className={css.wizChoiceDesc}>现场录一段 15 秒音频，直接生成专属声音</span>
+            </button>
+          ) : null}
         </div>
-        {voiceRecordOpen ? (
+        {voiceRecordOpen && voiceCloneEnabled ? (
           <VoiceRecorderPanel onCreated={(v) => {
             setAssetList(prev => prev.some(x => x.id === v.ref) ? prev : [{ id: v.ref, name: v.name }, ...prev])
             setVoiceAsset({ id: v.ref, name: v.name })
