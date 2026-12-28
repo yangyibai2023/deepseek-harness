@@ -19,6 +19,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './console.module.css'
 import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell, QualityUpgradePanel, VoiceLanguagePicker, voiceLanguageLabel, VoiceRecorderPanel, VIDEO_MORE_RATIOS, isVideoRatio, nearestVideoRatio } from './wizardKit.tsx'
 import {
@@ -624,6 +625,25 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   /* ⭐O566 修订：升级画质面板默认折叠，点「升级画质」展开四档状态 */
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [upgradedTier, setUpgradedTier] = useState<'480P' | '768P' | '1080P' | '2K' | null>(null)
+  /* ⭐1228 F1（用户拍板）：结果页「重新生成」中性入口（原生 Modal 确认，预估积分从 /hl/plan-limits 权威单价算） */
+  const [redoOpen, setRedoOpen] = useState(false)
+  const [redoScope, setRedoScope] = useState<'all' | 'segment'>('all')
+  const [redoSegNo, setRedoSegNo] = useState(1)
+  const [videoCreditsPerSecond, setVideoCreditsPerSecond] = useState<Record<string, number> | null>(null)
+  useEffect(() => {
+    let alive = true
+    fetch('/hl/plan-limits')
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: { videoCreditsPerSecond?: Record<string, unknown> } | null) => {
+        if (!alive || d === null || d.videoCreditsPerSecond === undefined) return
+        const v = d.videoCreditsPerSecond
+        if (typeof v['768P'] === 'number') setVideoCreditsPerSecond(v as Record<string, number>)
+      })
+      .catch(() => { /* 拉不到则不硬编码积分，展示按实际扣费说明 */ })
+    return () => { alive = false }
+  }, [])
+  /* 封面单选（用户拍板：封面屏「选一个用于发布」真正可选，交接带 selectedPoster） */
+  const [selectedPosterIdx, setSelectedPosterIdx] = useState(0)
   const [prog, setProg] = useState({ pct: 0, text: ANALYZE_TEXTS[0] ?? '' })
   const [resultNote, setResultNote] = useState('')
   /* ⭐O511：拆解结果全量摘要（拆解完成屏用；null=未加载/旧任务无 manifest）。 */
@@ -5051,6 +5071,31 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     void sendTask(text, '视频复刻 · 提升画质到 2K')
   }
 
+  /** 1228 F1：提交「重新生成」（整片走 dispatchGenerate(true) 同源重试通道；单段走定向 segment_index 重做指令） */
+  const submitRedo = (): void => {
+    const totalSec = trimEnd > trimStart ? trimEnd - trimStart : (trimDuration > 0 ? trimDuration : 0)
+    const segNo = Math.max(1, Math.floor(Number(redoSegNo) || 1))
+    setRedoOpen(false)
+    dispatchedRef.current = null
+    dispatchTimeRef.current = Date.now() - 5000
+    setGenerating(true)
+    setFailureNote('')
+    if (redoScope === 'all') {
+      dispatchGenerate(true)
+      goNext('generating')
+      return
+    }
+    void sendTask([
+      '【视频复刻 · 用户明确要求只重做其中一段】',
+      `- 用户在结果页主动点击「重新生成」并选择只重做第 ${segNo} 段（segment_index=${segNo}），其余段落保持当前已采用版本不变。`,
+      `- ⭐重做第 ${segNo} 段时必须给 heightlab_video_generate 传 segment_index=${segNo} + allow_regenerate:true + user_requested_regenerate:true（用户已确认重做，不要再次询问确认，也不要重做其他段）。`,
+      `- 参考任务目录 ${sourceVideo ?? ''} 与当前采用索引；重做段落盘更新采用索引后，直接调用 heightlab_video_assemble 合成完整成片（output_name 用 final_redo_seg${segNo}，保留旧成片备份）。`,
+      '- 合成成功后调用 workflow_stage（template=视频复刻，stage=交付，status=done），deliverable 传新成片绝对路径、source_video 传原片路径，并 present 新成片。',
+      `- 若合成工具提示存在需用户确认的问题段，按工具三选一要求用大白话向用户说明具体画面偏差（⛔ 禁提红黄绿/质检/评分/审核或工具参数名，遵守 O732）。当前参考时长 ${totalSec.toFixed(2)}s。`,
+    ].join('\n'), '视频复刻 · 重做这一段')
+    goNext('generating')
+  }
+
   /** ⭐O569（1219 用户令）：人工精修——把成片自动导进右侧智能剪辑台并打开标签（不离开创作控制台）。 */
   const openManualRefine = async (): Promise<void> => {
     if (refineBusy) return
@@ -5141,15 +5186,73 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         ) : null}
         {/* 1227 16:24 用户口径：结果页不向用户展示任何审核/质检/红黄绿/合格不合格信息；质检数据仅内部留存（qc/seg_XX.json 与 /hl/segment-qc）。 */}
         {/* ⭐O573（1219 用户令）：每行最多 2 个按钮（否则窄栏会溢出）——上排两个选项，下一步单独一行。 */}
-        <div className={css.wizActions}>
+        {/* ⭐1228 F1 用户拍板：升级更高画质 / 人工精修 / 重新生成 三个小胶囊同一排（wizActionsTrim 原生收紧规范），下一步单独一个大胶囊。 */}
+        <div className={`${css.wizActions} ${css.wizActionsTrim}`}>
           {(upgradedTier ?? resolution) !== '2K'
             ? ghostBtn(upgradeOpen ? '收起升级' : '升级更高画质', () => { setUpgradeOpen(v => !v) })
             : null}
           {ghostBtn(refineBusy ? '正在导入…' : '人工精修', () => { void openManualRefine() })}
+          {ghostBtn('重新生成', () => { setRedoOpen(true) })}
         </div>
         <div className={css.wizActions}>
           {primaryBtn('下一步：做标题封面', false, () => goNext('cover'))}
         </div>
+        <Modal
+          open={redoOpen}
+          onClose={() => { setRedoOpen(false) }}
+          title="重新生成视频"
+          description="选择重做的范围。重做会调用视频模型重新生成画面，当前已生成的版本会保留备份。"
+          closeLabel="关闭"
+          footer={(
+            <>
+              <Button variant="outline" onClick={() => { setRedoOpen(false) }}>取消</Button>
+              <Button variant="primary" onClick={() => { submitRedo() }}>确认重新生成</Button>
+            </>
+          )}
+        >
+          <div className={css.wizChoices} style={{ marginBottom: 12 }}>
+            <button
+              type="button"
+              className={`${css.wizChoice} ${css.wizChoiceSmall} ${redoScope === 'all' ? css.wizChoiceOn : ''}`}
+              onClick={() => { setRedoScope('all') }}
+            >
+              <span className={css.wizChoiceTitle}>整片重做</span>
+              <span className={css.wizChoiceDesc}>保持当前选段、画幅与文案设置，整片重新生成一次</span>
+            </button>
+            <button
+              type="button"
+              className={`${css.wizChoice} ${css.wizChoiceSmall} ${redoScope === 'segment' ? css.wizChoiceOn : ''}`}
+              onClick={() => { setRedoScope('segment') }}
+            >
+              <span className={css.wizChoiceTitle}>重做其中一段</span>
+              <span className={css.wizChoiceDesc}>只重生成指定段落，其余保留并自动重新合成</span>
+            </button>
+          </div>
+          {redoScope === 'segment' ? (
+            <div style={{ marginBottom: 12 }}>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                className={css.wizLinkInput}
+                value={redoSegNo}
+                onChange={(e) => { setRedoSegNo(Math.max(1, Number(e.target.value) || 1)) }}
+                placeholder="要重做的段落序号（从 1 开始，例如 2）"
+              />
+            </div>
+          ) : null}
+          <div className={css.wizSub} style={{ marginBottom: 0 }}>
+            {(() => {
+              const totalSec = trimEnd > trimStart ? trimEnd - trimStart : (trimDuration > 0 ? trimDuration : 0)
+              const estSec = redoScope === 'segment' ? Math.max(4, totalSec / 2) : totalSec
+              const per = videoCreditsPerSecond?.[resolution] ?? null
+              const cost = per !== null && estSec > 0 ? Math.round(estSec * per) : null
+              return cost !== null
+                ? `预计消耗约 ${cost.toLocaleString()} 积分（按当前档 ${resolution} 单价实时估算，以实际扣费为准），预计耗时 1–3 分钟。`
+                : `预计消耗：按当前会员档 ${resolution} 单价与实际生成时长计算（以实际扣费为准），预计耗时 1–3 分钟。`
+            })()}
+          </div>
+        </Modal>
       </>,
     )
   }
@@ -5165,6 +5268,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
  * dispatchPoster 的任务文本里写成硬令（必须与成片同款：颜色/形状/包装/材质）。
  */
 
+  const coverEffIdx = posterSets.length > 0 ? Math.min(Math.max(0, selectedPosterIdx), posterSets.length - 1) : 0
+  const currentPoster = posterSets[coverEffIdx] ?? null
+
   /* screen === 'cover' */
   /* 封面独立屏：三张封面竖排（一屏放下，不需滚动）+ 重生成 + 进入发布。 */
   if (screen === 'cover') return shell(
@@ -5179,16 +5285,25 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       </div>
       {posterSets.length > 0
         ? (
-          <div className={css.wizCoverGrid}>
-            {posterSets.map((p, i) => (
-              <div key={`${p.title}-${i}`} className={css.wizCoverCard}>
-                {mediaUrl(p.image) !== undefined
-                  ? <img src={mediaUrl(p.image)} alt={p.title} className={css.wizCoverImg} />
-                  : <div className={css.wizCoverImgEmpty}>封面图未回传</div>}
-                <span className={css.wizCoverTitle}>{p.title}</span>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className={css.wizCoverGrid}>
+              {posterSets.map((p, i) => (
+                <button
+                  key={`${p.title}-${i}`}
+                  type="button"
+                  className={`${css.wizCoverCardBtn} ${i === coverEffIdx ? css.wizCoverCardBtnOn : ''}`}
+                  onClick={() => { setSelectedPosterIdx(i) }}
+                  aria-pressed={i === coverEffIdx}
+                >
+                  {mediaUrl(p.image) !== undefined
+                    ? <img src={mediaUrl(p.image)} alt={p.title} className={css.wizCoverImg} />
+                    : <div className={css.wizCoverImgEmpty}>封面图未回传</div>}
+                  <span className={css.wizCoverTitle}>{p.title}</span>
+                </button>
+              ))}
+            </div>
+            {currentPoster !== null ? <div className={css.wizSub} style={{ marginBottom: 4 }}>{`已选封面：${currentPoster.title}`}</div> : null}
+          </>
         )
         : null}
       <div className={css.wizActions}>
@@ -5199,11 +5314,15 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
          * ⚠️ 4 平台自动发布是独立工程（平台自动化 + 登录态管理 + 逐个发布进度），
          * 已登记 BACKLOG O176，本屏先给出明确的**交接出口**而不是假装能发。 */}
         {primaryBtn('完成并去发布', false, () => {
-          /* 带上本次产物信息，供运营面板/后续发布流程使用。 */
+          /* 带上本次产物信息（含所选封面 selectedPoster），供运营面板/后续发布流程使用。 */
+          const effIdx = posterSets.length > 0 ? Math.min(Math.max(0, selectedPosterIdx), posterSets.length - 1) : 0
+          const selectedPoster = posterSets[effIdx] ?? null
           try {
             sessionStorage.setItem('hl-publish-handoff', JSON.stringify({
               deliverable,
               posterSets,
+              selectedPoster,
+              posterIndex: posterSets.length > 0 ? effIdx : -1,
               copyDraft,
               at: Date.now(),
             }))

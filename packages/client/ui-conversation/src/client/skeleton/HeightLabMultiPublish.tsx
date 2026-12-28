@@ -74,6 +74,8 @@ export interface PlatformPublishStatus {
 export interface PublishHandoff {
   deliverable?: string | null
   posterSets?: Array<{ title: string; cover: string; image?: string }>
+  /** 1228 F1：封面屏单选带入的封面（缺省回退第 1 组，保持旧交接兼容）。 */
+  selectedPoster?: { title: string; cover: string; image?: string } | null
   copyDraft?: string
   at?: number
 }
@@ -123,13 +125,33 @@ function buildDescription(copyDraft: string, title: string): string {
   return body.join('\n')
 }
 
+/** 本地封面路径转同源 /hl/local-media 地址（带文件名后缀，保证图片类型识别正确）。 */
+function coverImageUrl(p?: string): string | undefined {
+  if (p === undefined || p === '') return undefined
+  if (/^https?:\/\//i.test(p) || p.startsWith('/hl/')) return p
+  const name = p.split('/').pop() || 'cover.jpg'
+  return `/hl/local-media/${encodeURIComponent(name)}?path=${encodeURIComponent(p)}`
+}
+
 export function HeightLabMultiPublish(props: MultiPublishProps): ReactNode {
   const handoff = useMemo(() => readPublishHandoff(), [])
   const [selected, setSelected] = useState<Record<PublishProviderId, boolean>>(() => ({
     douyin: true, xhs: false, shipinhao: false, bilibili: false,
   }))
-  /* 标题默认取交接过来的第一组标题（用户可在下方改）。 */
-  const [title, setTitle] = useState<string>(() => handoff?.posterSets?.[0]?.title ?? '')
+  /* 1228 F1：封面单选——优先取封面屏选中的 selectedPoster 所在下标，缺省第 0 组。 */
+  const [posterIdx, setPosterIdx] = useState<number>(() => {
+    const list = handoff?.posterSets ?? []
+    const target = handoff?.selectedPoster
+    if (target !== undefined && target !== null) {
+      const idx = list.findIndex(p => (target.image !== undefined && p.image === target.image) || p.title === target.title)
+      if (idx >= 0) return idx
+    }
+    return 0
+  })
+  const posters = handoff?.posterSets ?? []
+  const activePoster = posters[posterIdx] ?? handoff?.selectedPoster ?? posters[0] ?? null
+  /* 标题默认取当前选中封面的标题（用户可在下方改）。 */
+  const [title, setTitle] = useState<string>(() => handoff?.selectedPoster?.title ?? handoff?.posterSets?.[0]?.title ?? '')
   const [extraTags, setExtraTags] = useState<string>('')
   const [status, setStatus] = useState<Partial<Record<PublishProviderId, PlatformPublishStatus>>>({})
   const [running, setRunning] = useState(false)
@@ -274,9 +296,54 @@ export function HeightLabMultiPublish(props: MultiPublishProps): ReactNode {
       {/* 成片与文案摘要 */}
       <div style={{ fontSize: 12, opacity: 0.7, lineHeight: 1.7, background: 'rgba(0,0,0,0.03)', padding: 10, borderRadius: 8 }}>
         <div>成片：{handoff?.deliverable ?? '（未取到，请在向导里生成成片后重来）'}</div>
-        <div>封面候选：{(handoff?.posterSets ?? []).length} 组</div>
+        <div>封面：{(handoff?.posterSets ?? []).length} 组可选（当前已选第 {posterIdx + 1} 组）</div>
         <div>文案：{(handoff?.copyDraft ?? '').split('\n').filter(l => l.trim() !== '').length} 句</div>
       </div>
+
+      {/* 1228 F1：发布页直接预览所选封面，点缩略图可换选并同步标题 */}
+      {posters.length > 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px', borderRadius: 'var(--dsw-radius-md, 8px)', background: 'var(--dsw-alias-bg-muted, rgba(127,127,127,0.06))' }}>
+          <div style={{ fontSize: 'var(--dsw-font-caption-font-size, 12px)', fontWeight: 600, color: 'var(--dsw-alias-text-primary, inherit)' }}>本次发布封面</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {activePoster !== null && coverImageUrl(activePoster.image) !== undefined ? (
+              <img
+                src={coverImageUrl(activePoster.image)}
+                alt={activePoster.title}
+                style={{ width: 58, height: 102, objectFit: 'cover', borderRadius: 'var(--dsw-radius-md, 8px)', flexShrink: 0, background: 'var(--dsw-alias-bg-muted, rgba(127,127,127,0.12))' }}
+              />
+            ) : null}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 'var(--dsw-font-base-font-size, 13px)', fontWeight: 600, lineHeight: 1.5, color: 'var(--dsw-alias-text-primary, inherit)' }}>{activePoster?.title ?? ''}</div>
+              <div style={{ fontSize: 'var(--dsw-font-caption-sm-font-size, 11px)', opacity: 0.6, marginTop: 4 }}>点下方小图可换封面，标题会跟着切到该组标题</div>
+            </div>
+          </div>
+          {posters.length > 1 ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {posters.map((p, i) => {
+                const src = coverImageUrl(p.image)
+                const cur = i === posterIdx
+                return (
+                  <button
+                    key={`${p.title}-${i}`}
+                    type="button"
+                    onClick={() => { setPosterIdx(i); setTitle(p.title) }}
+                    aria-pressed={cur}
+                    title={p.title}
+                    style={{
+                      appearance: 'none', border: 'none', padding: 3, margin: -3, borderRadius: 'var(--dsw-radius-md, 8px)', cursor: 'pointer',
+                      background: cur ? 'var(--dsw-alias-brand, rgba(17,17,17,0.9))' : 'rgba(127,127,127,0.1)',
+                    }}
+                  >
+                    {src !== undefined
+                      ? <img src={src} alt={p.title} style={{ width: 32, height: 56, objectFit: 'cover', borderRadius: 'var(--dsw-radius-sm, 6px)', display: 'block' }} />
+                      : <span style={{ fontSize: 'var(--dsw-font-caption-sm-font-size, 11px)', color: 'var(--dsw-alias-text-inverse, #fff)', padding: 6, display: 'inline-block' }}>{i + 1}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* 标题（可改） */}
       <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
