@@ -133,6 +133,22 @@ function coverImageUrl(p?: string): string | undefined {
   return `/hl/local-media/${encodeURIComponent(name)}?path=${encodeURIComponent(p)}`
 }
 
+/** 读取所选封面图为 base64（走同源 /hl/local-media，失败返回空对象不阻断发布填表）。 */
+async function readPosterBase64(p?: string): Promise<{ base64?: string; name?: string }> {
+  try {
+    const url = coverImageUrl(p)
+    if (url === undefined) return {}
+    const r = await fetch(url, { signal: AbortSignal.timeout(60_000) })
+    if (!r.ok) return {}
+    const buf = new Uint8Array(await r.arrayBuffer())
+    let bin = ''
+    for (let i = 0; i < buf.length; i += 0x8000) {
+      bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+    }
+    return { base64: btoa(bin), name: p?.split('/').pop() || 'cover.jpg' }
+  } catch { return {} }
+}
+
 export function HeightLabMultiPublish(props: MultiPublishProps): ReactNode {
   const handoff = useMemo(() => readPublishHandoff(), [])
   const [selected, setSelected] = useState<Record<PublishProviderId, boolean>>(() => ({
@@ -214,6 +230,7 @@ export function HeightLabMultiPublish(props: MultiPublishProps): ReactNode {
       ...extraTags.split(/[,，\s]+/).map(t => t.trim()).filter(t => t !== ''),
     ]
     try {
+      const coverPayload = def.id === 'douyin' ? await readPosterBase64(activePoster?.image) : {}
       const res = await props.invoke('hl_ops_publish', {
         provider: def.id,
         fileBase64: file.base64,
@@ -223,10 +240,16 @@ export function HeightLabMultiPublish(props: MultiPublishProps): ReactNode {
         tags,
         /* 安全默认：只填表不提交（平台风控，不绕过）。用户可在窗口里手动点发布。 */
         submit: false,
-      }, 180_000) as { ok?: boolean; reason?: string } | undefined
+        coverBase64: coverPayload.base64,
+        coverFileName: coverPayload.name,
+      }, 180_000) as { ok?: boolean; reason?: string; cover?: { ok?: boolean; skipped?: boolean } } | undefined
 
       if (res?.ok === true) {
-        setOne(def.id, { state: 'done', message: '已填表完成，请在窗口里确认后点发布' })
+        const cov = res.cover
+        const msg = cov !== undefined && !cov.skipped
+          ? (cov.ok === true ? '封面已设置 · 已填表完成，请在窗口里确认后点发布' : '已填表完成（封面自动设置未完成，请在窗口手动选封面后点发布）')
+          : '已填表完成，请在窗口里确认后点发布'
+        setOne(def.id, { state: 'done', message: msg })
         props.onPublished?.(def.id, {
           title: title.trim(),
           description: buildDescription(handoff?.copyDraft ?? '', title.trim()),
@@ -240,7 +263,7 @@ export function HeightLabMultiPublish(props: MultiPublishProps): ReactNode {
       setOne(def.id, { state: 'failed', message: err instanceof Error ? err.message : String(err) })
       return false
     }
-  }, [handoff, title, extraTags, props, setOne])
+  }, [handoff, title, extraTags, activePoster, props, setOne])
 
   /** 串行发布全部勾选的平台（用户明确要求「挨个发布」）。 */
   const start = useCallback(async (): Promise<void> => {
