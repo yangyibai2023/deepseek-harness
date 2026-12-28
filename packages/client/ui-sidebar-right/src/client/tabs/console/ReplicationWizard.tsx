@@ -230,6 +230,7 @@ interface WizardSnapshot {
   voiceMode: 'keep' | 'ai' | 'asset'
   voiceAsset: VoiceAssetRow | null
   ratio: string
+  ratioTouched?: boolean
   resolution: '480P' | '768P' | '1080P' | '2K'
   /* ⭐O570：配音语言（默认 zh 中文） */
   voiceLanguage?: string
@@ -1248,7 +1249,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         if (snap.voiceMode === 'keep' || snap.voiceMode === 'ai' || snap.voiceMode === 'asset') setVoiceMode(snap.voiceMode)
         if (snap.voiceAsset !== undefined && snap.voiceAsset !== null) setVoiceAsset(snap.voiceAsset as VoiceAssetRow)
         if (snap.characterAsset !== undefined && snap.characterAsset !== null) setCharacterAsset(snap.characterAsset as CharacterAssetRow)
-        if (isVideoRatio(snap.ratio)) { setRatio(snap.ratio); ratioTouchedRef.current = true }
+        if (isVideoRatio(snap.ratio)) {
+          setRatio(snap.ratio)
+          ratioTouchedRef.current = snap.ratioTouched === true
+        }
         if (snap.resolution === '480P' || snap.resolution === '768P' || snap.resolution === '1080P' || snap.resolution === '2K') setResolution(snap.resolution)
         if (typeof snap.voiceLanguage === 'string') setVoiceLanguage(snap.voiceLanguage)
         if (typeof snap.semanticDesc === 'string') setSemanticDesc(snap.semanticDesc)
@@ -1390,6 +1394,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       voiceMode,
       voiceAsset,
       ratio,
+      ratioTouched: ratioTouchedRef.current,
       resolution,
       voiceLanguage,
       semanticDesc,
