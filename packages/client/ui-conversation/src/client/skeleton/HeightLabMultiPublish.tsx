@@ -325,14 +325,14 @@ export function HeightLabMultiPublish(props: MultiPublishProps): ReactNode {
 
       {/* 1228 F1：发布页直接预览所选封面，点缩略图可换选并同步标题 */}
       {posters.length > 0 ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px', borderRadius: 'var(--dsw-radius-md, 8px)', background: 'var(--dsw-alias-bg-muted, rgba(127,127,127,0.06))' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px', borderRadius: 'var(--dsw-radius-md, 8px)', background: 'var(--dsw-alias-fill-secondary, rgba(127,127,127,0.06))' }}>
           <div style={{ fontSize: 'var(--dsw-font-caption-font-size, 12px)', fontWeight: 600, color: 'var(--dsw-alias-text-primary, inherit)' }}>本次发布封面</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {activePoster !== null && coverImageUrl(activePoster.image) !== undefined ? (
               <img
                 src={coverImageUrl(activePoster.image)}
                 alt={activePoster.title}
-                style={{ width: 58, height: 102, objectFit: 'cover', borderRadius: 'var(--dsw-radius-md, 8px)', flexShrink: 0, background: 'var(--dsw-alias-bg-muted, rgba(127,127,127,0.12))' }}
+                style={{ width: 58, height: 102, objectFit: 'cover', borderRadius: 'var(--dsw-radius-md, 8px)', flexShrink: 0, background: 'var(--dsw-alias-fill-secondary, rgba(127,127,127,0.12))' }}
               />
             ) : null}
             <div style={{ minWidth: 0 }}>
@@ -354,12 +354,12 @@ export function HeightLabMultiPublish(props: MultiPublishProps): ReactNode {
                     title={p.title}
                     style={{
                       appearance: 'none', border: 'none', padding: 3, margin: -3, borderRadius: 'var(--dsw-radius-md, 8px)', cursor: 'pointer',
-                      background: cur ? 'var(--dsw-alias-brand, rgba(17,17,17,0.9))' : 'rgba(127,127,127,0.1)',
+                      background: cur ? 'var(--dsw-alias-button-primary-fill, rgba(17,17,17,0.9))' : 'rgba(127,127,127,0.1)',
                     }}
                   >
                     {src !== undefined
                       ? <img src={src} alt={p.title} style={{ width: 32, height: 56, objectFit: 'cover', borderRadius: 'var(--dsw-radius-sm, 6px)', display: 'block' }} />
-                      : <span style={{ fontSize: 'var(--dsw-font-caption-sm-font-size, 11px)', color: 'var(--dsw-alias-text-inverse, #fff)', padding: 6, display: 'inline-block' }}>{i + 1}</span>}
+                      : <span style={{ fontSize: 'var(--dsw-font-caption-sm-font-size, 11px)', color: 'var(--dsw-alias-label-primary-foreground, #fff)', padding: 6, display: 'inline-block' }}>{i + 1}</span>}
                   </button>
                 )
               })}
