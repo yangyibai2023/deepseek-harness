@@ -9,6 +9,7 @@
 // the shell (jsdom's beforeinput lacks the ranges Lexical needs).
 
 import './control-row-dom.ts'
+import { existsSync, readFileSync } from 'node:fs'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -1020,6 +1021,85 @@ describe('running and lock semantics', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('rebuilds the primary svg with a fresh key when running flips to idle so stop and send never coexist', () => {
+    const { button, view, session } = bench({ running: true })
+    expect(button.disabled).toBe(false)
+    expect(button.getAttribute('aria-label')).toBe('停止生成')
+    const runningSvg = button.querySelector('svg')
+    expect(runningSvg).not.toBeNull()
+    expect(runningSvg!.querySelector('rect[data-icon="stop"]')).not.toBeNull()
+    // The send path must NOT exist in DOM at all (not merely style.display === 'none').
+    expect(runningSvg!.querySelector('path[data-icon="send"]')).toBeNull()
+    expect(runningSvg!.childElementCount).toBe(1)
+
+    act(() => { session.set(snapshotOf({ running: false })) })
+    // Button node stays stable so disabled/aria/tooltip semantics update on the same control.
+    expect(view.container.querySelector('button[data-primary-only="1"]')).toBe(button)
+    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('aria-label')).toBe('发送消息')
+    const idleSvg = button.querySelector('svg')
+    expect(idleSvg).not.toBeNull()
+    // Fresh DOM node for the new state: WKWebView cannot reuse the old layer bitmap.
+    expect(idleSvg).not.toBe(runningSvg)
+    expect(runningSvg!.isConnected).toBe(false)
+    // Old stop square must be unmounted from DOM, not hidden with inline display:none.
+    expect(button.querySelector('rect[data-icon="stop"]')).toBeNull()
+    const sendPath = button.querySelector<SVGPathElement>('path[data-icon="send"]')
+    expect(sendPath).not.toBeNull()
+    expect(sendPath!.style.display).toBe('')
+    expect(idleSvg!.childElementCount).toBe(1)
+  })
+
+  it('keeps stop and send DOM subtrees mutually exclusive across draft and running transitions', () => {
+    const { button, shell, session } = bench({ running: true })
+    const assertOnlyOneShape = (mode: 'stop' | 'send'): SVGSVGElement => {
+      const svg = button.querySelector('svg')
+      expect(svg).not.toBeNull()
+      expect(button.querySelectorAll('rect[data-icon="stop"], path[data-icon="send"]')).toHaveLength(1)
+      expect(svg!.childElementCount).toBe(1)
+      if (mode === 'stop') {
+        expect(button.querySelector('rect[data-icon="stop"]')).not.toBeNull()
+        expect(button.querySelector('path[data-icon="send"]')).toBeNull()
+      } else {
+        expect(button.querySelector('path[data-icon="send"]')).not.toBeNull()
+        expect(button.querySelector('rect[data-icon="stop"]')).toBeNull()
+      }
+      return svg!
+    }
+
+    assertOnlyOneShape('stop')
+    // Running with a draft shows queue Send and must drop the stop rect node entirely.
+    writeDraft(shell, '排队改一句')
+    assertOnlyOneShape('send')
+    writeDraft(shell, '')
+    assertOnlyOneShape('stop')
+    act(() => { session.set(snapshotOf({ running: false })) })
+    assertOnlyOneShape('send')
+  })
+
+  it('omits opacity from the primary button transition so idle dimming cannot cross-fade stale layers', () => {
+    const rel = 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css'
+    const cssPath = existsSync(rel) ? rel : `../vendor/deepseek-harness/${rel}`
+    const cssText = readFileSync(cssPath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
+    const readDecl = (selector: string): Map<string, string> => {
+      for (const [, sels = '', body = ''] of cssText.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (sels.split(',').map(v => v.trim()).includes(selector)) {
+          const out = new Map<string, string>()
+          for (const part of body.split(';')) {
+            const idx = part.indexOf(':')
+            if (idx !== -1) out.set(part.slice(0, idx).trim(), part.slice(idx + 1).trim().replace(/\s+/g, ' '))
+          }
+          return out
+        }
+      }
+      throw new Error(`missing selector ${selector}`)
+    }
+    const primary = readDecl('.primary')
+    expect(primary.get('transition')).toBe('background-color 100ms ease')
+    expect(primary.get('transition')).not.toContain('opacity')
+    expect(readDecl('.primary:disabled').get('opacity')).toBe('0.32')
   })
 
   it('running switches the primary between Stop and Queue Send with the draft', async () => {

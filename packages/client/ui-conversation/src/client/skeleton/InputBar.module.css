@@ -479,7 +479,9 @@
   background: var(--dsw-alias-label-primary);
   color: var(--dsh-opaque-base, var(--dsw-alias-bg-base));
   cursor: pointer;
-  transition: background-color 100ms ease, opacity 100ms ease;
+  /* 2027-01-01 残影根治：去掉 opacity 过渡——避免 WKWebView 为按钮跑透明度合成层动画并残留多帧半透明叠画；
+     空闲变淡（opacity 0.32）瞬时生效，保留 background-color 100ms 过渡。 */
+  transition: background-color 100ms ease;
 }
 
 .primary:hover:not(:disabled) {
