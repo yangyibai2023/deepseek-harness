@@ -26,7 +26,7 @@ import {
   buildPixelDispatchBlocks,
   buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable,
   deriveWizardContract, resolveVoiceChoice, DEFAULT_SOURCE_FACTS,
-  normalizeCharacterMode, resolveCopyEditedFlag,
+  normalizeCharacterMode, resolveCopyEditedFlag, buildWardrobeParamInstruction,
   applySemanticPlanToChanges, normalizeSemanticPlanLite, semanticLayerLabel,
   semanticPlanCopy, semanticPlanPrefills, matchSemanticCharacterAsset, needsSemanticBackfill,
   type CharacterMode, type SourceFacts, type WizardChanges,
@@ -2184,14 +2184,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       changes.character && characterMode !== 'wardrobe_only'
         ? `    · 本次换人物（${modeBrief}）→ 传 \`character_swap\`：只描述人物本身（例：「必须把视频里的人物换成参考图中的人物：脸必须换成参考图里的人，不是保持原人物」）；⛔ 里面不要写「参考视频」两个字（唯一的参考视频是原片段，上面是原片那张脸）${characterMode === 'full_person' ? '；换整个人时可以写脸+发型+肤色+手部+服装' : '；⛔ 里面不要写换衣服'}`
         : '    · 本次不换人物 → ⛔ 不要传 `character_swap`',
-      changes.character && characterNeedsWardrobe
-        ? `    · 本次换服装 → 传 \`wardrobe_swap\`：只描述服装本身（款式/颜色/材质/版型/配饰）；⛔ 里面不要写脸/发型/动作/镜头/台词`
-        : changes.character && characterMode === 'full_person'
-          ? '    · 本次换整个人 → ⛔ 不要传 `wardrobe_swap`（服装以人物参考图为准；工具在换整个人下统一按人物图执行服装）'
-          : '    · 本次不换服装 → ⛔ 不要传 `wardrobe_swap`',
+      buildWardrobeParamInstruction(changes.character, characterMode),
       '  · ⭐O540：编译器默认输出 H3 官方 **Ref2VA 六段**（subject_definitions/summary/retention_analysis/detailed_description/overall_soundscape/non_diegetic_music）；',
       '    不换产品时自动锁定原片产品（<Subject 2> fully_preserved + 原片产品参考帧）；跨段字幕按区间重叠裁剪，两段续接不静音。',
-      '    你照常只传 product_swap/character_swap/wardrobe_swap，不要自己写 prompt 或任何 Ref2VA 标签。',
+      changes.character && characterMode === 'full_person'
+        ? '    你照常只传 product_swap/character_swap（本次换整个人不传 wardrobe_swap），不要自己写 prompt 或任何 Ref2VA 标签。'
+        : '    你照常只传 product_swap/character_swap/wardrobe_swap，不要自己写 prompt 或任何 Ref2VA 标签。',
       '  · 为什么：景别/机位/运镜/节奏/字幕样式/动效位置由**代码从 scene_manifest 逐字搬运**，',
       '    你手写一整段 prompt 会把机位和运镜一起改写 → 1:1 复刻被破坏（1214 实测：模型自认「第 3、5 段和原片不是一一对应的」）；',
       '  · ⭐优先传结构化槽位（不要再手写自由文本）：character_swap_ref{mode,asset_name}/scene_swap_ref{target}/product_swap_ref{product_name,features}/wardrobe_swap_ref{description}/text_override/effect_override —— 文本由代码确定性装配；旧 *_swap 自由文本仅作兼容。',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as wf from '../src/client/tabs/console/wizardFlow.ts'
 import { buildSpecsPreflight, type SpecsPreflightFacts } from '../src/client/tabs/console/specsPreflight.ts'
 import type { SpecsPreflightInput } from '../src/client/tabs/console/specsPreflight.ts'
+import { buildWardrobeParamInstruction } from '../src/client/tabs/console/wizardFlow.ts'
 
 const resolveCopyEditedFlag = (wf as unknown as Record<string, unknown>).resolveCopyEditedFlag as
   | ((userEdited: boolean, draft: string, initialDraft: string | null) => boolean)
@@ -72,5 +73,15 @@ describe('下版安装包前端壳 4 处收口（契约对齐修复）', () => {
     expect(fn(false, 'AI 自动草稿', 'AI 自动草稿')).toBe(false)
     // 清空内容 → false（保留逃生门）
     expect(fn(true, '   ', 'AI 初稿')).toBe(false)
+  })
+
+  it('F4 buildWardrobeParamInstruction 分支顺序：full_person 绝不输出「传 wardrobe_swap」正向指令', () => {
+    const fp = buildWardrobeParamInstruction(true, 'full_person')
+    expect(fp).toContain('不要传')
+    expect(fp).toContain('wardrobe_swap')
+    expect(fp).not.toContain('→ 传')
+    expect(buildWardrobeParamInstruction(true, 'wardrobe_only')).toContain('传 `wardrobe_swap`')
+    expect(buildWardrobeParamInstruction(false, 'full_person')).toContain('不换服装')
+    expect(buildWardrobeParamInstruction(true, 'face_only')).toContain('不换服装')
   })
 })

@@ -127,6 +127,19 @@ export function resolveCopyEditedFlag(userEdited: boolean, draft: string, initia
   return initialDraft === null || draft.trim() !== initialDraft.trim()
 }
 
+/**
+ * 参数自检指令里关于 wardrobe_swap 的唯一判据（抽出纯函数以便 vitest 验证分支不走死分支）：
+ *  · 换整个人 full_person：服装随人物参考图 → 明确不要传 wardrobe_swap（放在 characterNeedsWardrobe 判断之前，防止被吞成「传 wardrobe_swap」）。
+ *  · 只换服装 wardrobe_only / 换脸+换服装 face_wardrobe：传 wardrobe_swap。
+ *  · 未勾换人或 face_only：不要传 wardrobe_swap。
+ */
+export function buildWardrobeParamInstruction(changesCharacter: boolean, characterMode: CharacterMode): string {
+  if (!changesCharacter) return '    · 本次不换服装 → ⛔ 不要传 `wardrobe_swap`'
+  if (characterMode === 'full_person') return '    · 本次换整个人 → ⛔ 不要传 `wardrobe_swap`（服装以人物参考图为准；工具在换整个人下统一按人物图执行服装）'
+  if (characterMode !== 'face_only') return '    · 本次换服装 → 传 `wardrobe_swap`：只描述服装本身（款式/颜色/材质/版型/配饰）；⛔ 里面不要写脸/发型/动作/镜头/台词'
+  return '    · 本次不换服装 → ⛔ 不要传 `wardrobe_swap`'
+}
+
 export interface WizardContractView {
   hasSpeech: boolean
   copy: 'none' | 'keep' | 'rewrite'
