@@ -385,14 +385,14 @@ export function PptWizard(props: TemplateWizardProps): ReactNode {
       '执行要求（严格按顺序）：',
       '1. ⭐**第一个动作**先调 `workflow_stage`（template=PPT生成, action=update, stage=逐页内容, status=start）'
         + '——右侧靠它判断任务真的启动了；漏调=界面只能等 60 秒兜底。',
-      '2. 用 `scripts/oil-ppt` 工具链（⛔ 不要自己写 HTML）：',
-      + '`init <项目>` → `status <项目> --json` → 按它返回的**顶层 `next`** 执行。',
-      '3. ⛔**三条硬规则**：',
-      + '① 只处理 `status` 返回的顶层 `next`，不要自己决定下一步（状态机在保护你）；',
-      + '② 不要直接改 `预览.html` / `演示文稿.html`（构建产物会被覆盖），要改就改 `slides/<id>.html` 或 `deck.json`；',
-      + '③ **每次只做一页**——做完检查当前页，再下一页。',
-      '4. ⛔**不许跳过确认**：出大纲后调 `confirm <项目> outline`；出预览后调 `confirm <项目> preview`；'
-        + '最后 `build`。这两个确认是本模板的流程约束，不是可选步骤。',
+      '2. 用 `scripts/oil-ppt` 工具链（⛔ 不要自己写 HTML）：用 `bash scripts/oil-ppt <子命令>` 或直接执行状态机给的 `next.command`；',
+      '`init <项目>` → `status <项目> --json` → 按它返回的**顶层 `next`** 执行。',
+      '3. ⛔**三条硬规则**：'
+        + '① 只处理 `status` 返回的顶层 `next`，不要自己决定下一步（状态机在保护你）；'
+        + '② 不要直接改 `预览.html` / `演示文稿.html`（构建产物会被覆盖），要改就改 `slides/<id>.html` 或 `deck.json`；'
+        + '③ **每次只做一页**——做完检查当前页，再下一页。',
+      '4. ⛔**不许跳过确认**：出大纲后确认 `confirm <项目> outline`；出预览后确认 `confirm <项目> preview`；'
+        + '随后依次执行 `build` 与 `export-pptx`。',
       '5. **版式硬要求**：正文 ≥24pt、标题 ≥40pt、每页尽量 ≤60 字；'
         + '⛔ 不要把要讲的整段话放到页面上（那是讲稿不是幻灯片）；'
         + '⛔ 不要小字号密集表格（投影后看不清）。',
@@ -401,14 +401,15 @@ export function PptWizard(props: TemplateWizardProps): ReactNode {
           ? '本次是用户明确点击「重试」要求重做：过程中如需配图调 `heightlab_image_generate` 时必须传 `user_requested_regenerate: true`（每张最多重做 1 次）；⛔ 仍只重做一次、不许多次尝试。'
           : ''),
       '7. 每页完成后调 `workflow_stage`（template=PPT生成, status=update, detail="第 N 页完成"）。',
-      '8. **交付**：`build` 产出的 `演示文稿.html` 是**主产物**（自包含单文件，双击全屏播放）。'
-        + '如需可编辑 PPTX，可试 `export-pptx`；**若环境缺转换组件，不要失败**——'
-        + '直接交付 HTML 并如实说明「双击即可全屏播放，如需在 PowerPoint 里改还需要装一个转换组件」。',
-      '9. ⭐**交付必须回传产物路径**：`workflow_stage(template=PPT生成, stage=交付, status=done, '
-        + 'deliverable="<演示文稿.html 的绝对路径>")` —— 不传这一项，右侧结果页永远拿不到文件。',
-      '10. 任一环节失败：`workflow_stage(template=PPT生成, status=blocked, detail="<人话原因+用户该做什么>")`，'
+      '8. **默认必交付可编辑 PPTX**：主交付物是 `演示文稿.pptx`（可用 WPS 演示 / PowerPoint 打开编辑文字），'
+        + '`演示文稿.html` 只是附赠的离线预览。`build` 之后**必须执行 `export-pptx`**（工具链会自动准备所需运行库）。',
+      '9. ⛔**禁止静默降级**：若 `export-pptx` 失败，不许只交 HTML 或 PDF 就宣称完成；如实说明原因并走失败分支。'
+        + '只有磁盘上 `演示文稿.pptx` 已生成才算成功。',
+      '10. ⭐**交付必须回传产物路径**：`workflow_stage(template=PPT生成, stage=交付, status=done, '
+        + 'deliverable="<演示文稿.pptx 的绝对路径>")` —— deliverable 必须传 .pptx 路径，HTML 预览可在对话里附带。',
+      '11. 任一环节失败：`workflow_stage(template=PPT生成, status=blocked, detail="<人话原因+用户该做什么>")`，'
         + '⛔禁止静默降级。',
-    ].filter(Boolean).join('\n')
+        ].filter(Boolean).join('\n')
 
     try {
       await fetch('/hl/wizard-task', {
@@ -612,8 +613,8 @@ export function PptWizard(props: TemplateWizardProps): ReactNode {
     <div className={css.wizSub}>
       {hasFile
         ? htmlOnly
-          ? '双击即可全屏播放（离线、不需要装任何软件）。如需在 PowerPoint 里改，还需要装一个转换组件。'
-          : '可以直接下载，用 PowerPoint 打开编辑。'
+          ? '只拿到了预览文件，还没导出可编辑的 PPTX。可以到左侧对话里查看原因后重试。'
+          : '可直接下载，用 WPS 演示或 PowerPoint 打开编辑文字。'
         : '这次没有收到演示文稿文件。可以回去改一下大纲重试，或到左侧对话里看看执行到了哪一步。'}
     </div>
     {hasFile && fileName !== '' ? (
