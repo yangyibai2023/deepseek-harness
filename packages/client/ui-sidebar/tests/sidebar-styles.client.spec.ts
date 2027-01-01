@@ -82,3 +82,24 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations('.fallbackBrandName')?.get('white-space')).toBe('nowrap')
   })
 })
+
+
+describe('品牌行红绿灯让位间距保护（防宽屏/最大化重叠回归）', () => {
+  it('traffic-light clearance on logoRow across all widths: 基础 padding 固定 70px 且无 data-wide 改写规则', () => {
+    const clean = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
+    expect(declarations('.logoRow')?.get('padding')).toBe('0 0 0 70px')
+    // 遍历所有声明块：任何含 .logoRow 的选择器都不得带 data-wide（防视口宽度≥1400 时撤掉红绿灯让位）
+    for (const [, selectorList = '', body = ''] of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!selectorList.includes('.logoRow')) continue
+      expect(selectorList, 'logoRow 不得被 data-wide 宽度规则覆盖: ' + body).not.toContain('data-wide')
+    }
+  })
+
+  it('collapsed rail logoRow stays zero-padding and never gets wide left padding override', () => {
+    const clean = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
+    expect(declarations('.collapsed .logoRow')?.get('padding')).toBe('0')
+    for (const [, selectorList = ''] of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (selectorList.includes('logoRow')) expect(selectorList).not.toContain('data-wide')
+    }
+  })
+})
