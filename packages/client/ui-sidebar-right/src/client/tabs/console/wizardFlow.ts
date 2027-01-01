@@ -117,6 +117,16 @@ export function sourceHasSpeech(audioKind: SourceFacts['audioKind']): boolean {
   return true
 }
 
+/**
+ * 用户是否手改了文案（与 textarea onChange 的 userEditedCopyRef 配合）：
+ *  · 有初稿基线时：用户改过且当前文字与初稿不同 → true；改回原样或 AI 自动填入 → false。
+ *  · 无初稿基线（initialDraft=null，例如 AI 草稿尚未回来就在空框手写）→ 只要用户手打过非空字就判 true（下版安装包修复旧判据漏掉空框手写）。
+ */
+export function resolveCopyEditedFlag(userEdited: boolean, draft: string, initialDraft: string | null): boolean {
+  if (!userEdited || draft.trim() === '') return false
+  return initialDraft === null || draft.trim() !== initialDraft.trim()
+}
+
 export interface WizardContractView {
   hasSpeech: boolean
   copy: 'none' | 'keep' | 'rewrite'

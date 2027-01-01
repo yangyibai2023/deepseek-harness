@@ -54,6 +54,11 @@ export interface SpecsPreflightInput {
    * 由生成端扣费前硬闸（productGateBlocked / 语义闸 / look_refs 闸）指引模型自动补齐，不在按钮前死等。
    */
   uploadedProductCount?: number
+  /**
+   * 是否显式要求独立换装参数（与生成端 explicitWardrobe 对齐）。
+   * 缺省 false：未显式换装。修复旧判据用 把契约 wardrobe 层不等于 replace 当条件（full_person 时 wardrobe 恒为 replace，导致 needLook 恒 false 的死条件）。
+   */
+  explicitWardrobe?: boolean
 }
 
 export type SpecsCheckStatus = 'ok' | 'warn' | 'bad' | 'skip'
@@ -116,7 +121,7 @@ function contractSummary(c: WizardContractView): { summary: string; details: str
 export function buildSpecsPreflight(facts: SpecsPreflightFacts | null, input: SpecsPreflightInput): SpecsPreflightResult {
   const items: SpecsCheckItem[] = []
   const c = input.contract
-  const needLook = c.character === 'replace' && c.characterMode === 'full_person' && c.wardrobe !== 'replace' && facts !== null && facts.manifest.multiLook
+  const needLook = c.character === 'replace' && c.characterMode === 'full_person' && input.explicitWardrobe !== true && facts !== null && facts.manifest.multiLook
 
   if (facts === null) {
     items.push({

@@ -26,7 +26,7 @@ import {
   buildPixelDispatchBlocks,
   buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable,
   deriveWizardContract, resolveVoiceChoice, DEFAULT_SOURCE_FACTS,
-  normalizeCharacterMode,
+  normalizeCharacterMode, resolveCopyEditedFlag,
   applySemanticPlanToChanges, normalizeSemanticPlanLite, semanticLayerLabel,
   semanticPlanCopy, semanticPlanPrefills, matchSemanticCharacterAsset, needsSemanticBackfill,
   type CharacterMode, type SourceFacts, type WizardChanges,
@@ -696,9 +696,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    * ⭐O498：统一契约视图（原片事实 + 用户选择）——所有屏/派发文本/按钮只读它。
    * ⭐⭐O531（1218 用户实测「选了小杨总却去调 TTS」）：此处此前漏传 characterHasVoice，
    * 导致声音屏显示「用我的资产声音」，而派发契约把 asset 降级成 tts → voice_studio 失败。 */
-  const copyEdited = initialCopyDraftRef.current !== null
-    && copyDraft.trim() !== ''
-    && copyDraft.trim() !== initialCopyDraftRef.current
+  const copyEdited = resolveCopyEditedFlag(userEditedCopyRef.current, copyDraft, initialCopyDraftRef.current)
   /* ⭐O533：人物参考是否存在（资产或上传照片）。只换服装不要求人物参考（脸保持原片）。 */
   const characterModeForContract = normalizeCharacterMode(changes.characterMode)
   const hasCharacterRef = characterModeForContract === 'wardrobe_only'
@@ -724,6 +722,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     contract: contractView,
     hasSpeech: contractView.hasSpeech,
     changesProduct: changes.product === true,
+    /* full_person 下服装统一随人物参考图（不传独立 wardrobe_swap），故 explicitWardrobe=false；只换服装等模式才传显式换装标记 */
+    explicitWardrobe: characterMode !== 'full_person' && (wardrobeDesc.trim() !== '' || wardrobeImgs.length > 0),
     uploadedProductCount: productImgs.filter(f => !f.uploading && typeof f.path === 'string' && f.path !== '').length,
     hasVoiceRef: characterAsset?.audioUrl != null,
     ratio,
@@ -1702,11 +1702,12 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         '  供编译器区分原片特征哪些换/哪些禁/哪些保留（重复调用自动复用不重复扣费）。',
       )
     }
-    if (contractView.character === 'replace' && characterMode === 'full_person' && contractView.wardrobe !== 'replace') {
+    /* 修复旧死条件 把 contractView.wardrobe 不等于 replace 当条件（full_person 时 wardrobe 恒为 replace）：full_person 一律提醒多造型前置检查 */
+    if (contractView.character === 'replace' && characterMode === 'full_person') {
       req.push(
         '- ⭐换整个人前置检查：先查看 `scene_manifest.json` 是否为「换装多造型片」（原片含多套不同服装造型且未显式改服装）；',
         '  若是，先调 `heightlab_look_refs`（传 task_dir=当前任务目录）生成各套造型的参考图，再开始逐段生成',
-        '  （单造型、非换装片或已显式选换装时无需调用此工具）。',
+        '  （单造型、非换装片时无需调用此工具；指定服装请用「只换服装」模式）。',
         '  ⛔成本保护（历史正面大脸主角素材身份锚定强易不换脸）：多造型 lookMode 路径请**先只生成第 1 段作为小样**，',
         '  确认人物脸已成功替换后，再批量生成剩余段；小样脸未换成功时停止批量提交并向用户说明备选方案，不要整批重做烧积分。',
       )
@@ -1824,18 +1825,17 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       : ''
     /* ⭐O555/P0-3：服装能力的依据 = 描述 **或** 服装参考图（两条人物参考路径——资产人物/自定义上传——都走同一句）。 */
     const hasWardrobeRef = wardrobeDesc.trim() !== '' || wardrobeImgs.length > 0
-    const wardrobeSwapLine = contractView.wardrobe === 'replace' && hasWardrobeRef
-      ? (characterMode === 'full_person'
-        ? '- ⭐换整个人（服装补充）：每段生成可传 wardrobe_swap 补充服装要求（只写服装本身：款式/颜色/材质/版型/配饰'
-          + (wardrobeDesc.trim() !== '' ? `；用户指定：${wardrobeDesc.trim()}` : '')
-          + `）${wardrobeImgs.length > 0 ? '，并把服装参考图按 image_paths 传参' : ''}；覆盖人物参考图里的衣服，⛔ 不要写脸/发型/动作/镜头/台词。`
-        : `- ⭐换服装（${modeBrief}）：每段生成**必须传 wardrobe_swap**（只写服装本身：款式/颜色/材质/版型/配饰`
+    /* 统一口径：full_person 服装随人物参考图（与工具 Plan 层一致），不再同时发「以人物参考为准」与「传 wardrobe_swap 覆盖」两句矛盾指令 */
+    const wardrobeSwapLine = contractView.character === 'replace' && characterMode === 'full_person'
+      ? '- ⭐换整个人服装口径：服装配饰以人物参考图为准，⛔ 不要传 wardrobe_swap（工具在换整个人下以人物参考图服装为准）。若用户想穿指定服装，请提示其改用「只换服装」模式，或换用人物穿该套服装的参考图。'
+      : contractView.wardrobe === 'replace' && hasWardrobeRef
+        ? `- ⭐换服装（${modeBrief}）：每段生成**必须传 wardrobe_swap**（只写服装本身：款式/颜色/材质/版型/配饰`
           + (wardrobeDesc.trim() !== '' ? `；用户指定：${wardrobeDesc.trim()}` : '；按服装参考图描述')
           + `）${wardrobeImgs.length > 0 ? '，并把服装参考图按 image_paths 传参' : ''}；`
           + '⛔ wardrobe_swap 里不要写脸/发型/动作/镜头/台词，⛔ 不要写「参考视频」。'
           + (characterMode === 'wardrobe_only'
             ? '⛔ 只换服装：脸/五官/发型/肤色/手部保持原片，⛔ 不换脸。'
-            : '⛔ 脸换成参考人物 + 服装配饰换成目标服装；发型/肤色/手部保持原片。'))
+            : '⛔ 脸换成参考人物 + 服装配饰换成目标服装；发型/肤色/手部保持原片。')
       : ''
     const voiceLine = voiceLayer === 'keep_original'
       ? hasSpeech
@@ -2185,8 +2185,10 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         ? `    · 本次换人物（${modeBrief}）→ 传 \`character_swap\`：只描述人物本身（例：「必须把视频里的人物换成参考图中的人物：脸必须换成参考图里的人，不是保持原人物」）；⛔ 里面不要写「参考视频」两个字（唯一的参考视频是原片段，上面是原片那张脸）${characterMode === 'full_person' ? '；换整个人时可以写脸+发型+肤色+手部+服装' : '；⛔ 里面不要写换衣服'}`
         : '    · 本次不换人物 → ⛔ 不要传 `character_swap`',
       changes.character && characterNeedsWardrobe
-        ? `    · 本次${characterMode === 'full_person' ? '换整个人（服装补充，选填）' : '换服装'} → 传 \`wardrobe_swap\`：只描述服装本身（款式/颜色/材质/版型/配饰）；⛔ 里面不要写脸/发型/动作/镜头/台词`
-        : '    · 本次不换服装 → ⛔ 不要传 `wardrobe_swap`',
+        ? `    · 本次换服装 → 传 \`wardrobe_swap\`：只描述服装本身（款式/颜色/材质/版型/配饰）；⛔ 里面不要写脸/发型/动作/镜头/台词`
+        : changes.character && characterMode === 'full_person'
+          ? '    · 本次换整个人 → ⛔ 不要传 `wardrobe_swap`（服装以人物参考图为准；工具在换整个人下统一按人物图执行服装）'
+          : '    · 本次不换服装 → ⛔ 不要传 `wardrobe_swap`',
       '  · ⭐O540：编译器默认输出 H3 官方 **Ref2VA 六段**（subject_definitions/summary/retention_analysis/detailed_description/overall_soundscape/non_diegetic_music）；',
       '    不换产品时自动锁定原片产品（<Subject 2> fully_preserved + 原片产品参考帧）；跨段字幕按区间重叠裁剪，两段续接不静音。',
       '    你照常只传 product_swap/character_swap/wardrobe_swap，不要自己写 prompt 或任何 Ref2VA 标签。',
@@ -4386,7 +4388,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             <>
               <div className={css.wizSub}>
                 {characterMode === 'full_person'
-                  ? '服装（可选）：默认随人物参考一起换；想指定某套服装，可写描述或传参考图（覆盖人物参考里的衣服）。'
+                  ? '服装说明：换整个人模式下，衣服默认随人物参考图一起换。想穿你指定的这套衣服：可换一张「人物本人穿这套衣服」的参考图，或点上方切换「只换服装」模式（脸保持原片、服装按你指定换）。'
                   : '把原片的衣服配饰换成新服装：写清款式/颜色/材质，或传 1~3 张服装参考图（至少填一项）。'}
               </div>
               <div
@@ -4668,9 +4670,9 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             <span className={css.wizChoiceTitle}>按原片结构重写</span>
             <span className={css.wizChoiceDesc}>钩子保留，卖点按新产品重写（换了产品时用）</span>
           </button>
-          <button type="button" className={`${css.wizChoice} ${copyMode === 'keep_product' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('keep_product')}>
-            <span className={css.wizChoiceTitle}>产品没变，文案不动</span>
-            <span className={css.wizChoiceDesc}>只换了人或场景，文案保留</span>
+          <button type="button" className={`${css.wizChoice} ${copyMode === 'keep_product' && !changes.product ? css.wizChoiceOn : ''}`} disabled={changes.product} style={changes.product ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} onClick={() => { if (!changes.product) setCopyMode('keep_product') }}>
+            <span className={css.wizChoiceTitle}>文案不改，保持原样</span>
+            <span className={css.wizChoiceDesc}>{changes.product ? '换产品时不可用：文案必须随新产品重写' : '只换了人或场景时用，等同「保留原片文案」'}</span>
           </button>
           <button type="button" className={`${css.wizChoice} ${copyMode === 'full' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('full')}>
             <span className={css.wizChoiceTitle}>全部重写</span>
