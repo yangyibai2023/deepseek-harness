@@ -789,3 +789,39 @@ export function buildPixelDispatchBlocks(
   const layoutBlock = [...layoutFiltered.slice(0, 1), entryLine, ...layoutFiltered.slice(1)]
   return [subBlock, layoutBlock]
 }
+
+
+/** 2027-01-02：去掉重复的第三个「文案不动」按钮后，旧快照仍归一到 keep 高亮（类型枚举不变保交接）。 */
+export function canonicalCopyMode(mode: CopyChoice): 'keep' | 'rewrite' | 'full' {
+  if (mode === 'rewrite' || mode === 'full') return mode
+  return 'keep'
+}
+
+/**
+ * 文案预览自动起草的刷新判据（纯函数）：
+ * · 空框 → 必须起草；
+ * · 用户手改过 → 绝不自动覆盖（O279 手改优先）；
+ * · 换了不同底稿来源且未手改 → 重新起草（修「退回改选项草稿不刷新」）；
+ * · 同一来源非空回看 → 不重发（O175m/O705 回看预览绝不自动发消息）。
+ * 仅在一次性 autoCopyArmedRef（真前进 goNext('copyPreview') 授权）下由调用方触发，回看 goLook 不置该授权。
+ */
+export function shouldRefreshDraftOnModeSwitch(input: {
+  draftEmpty: boolean
+  userEdited: boolean
+  lastDraftedMode: CopyChoice | null
+  currentMode: CopyChoice
+  /** true = 用户在文案选择屏显式点击选项（换来源时即使旧框有手改也按新选择取底稿）；false/省略 = 被动 effect（绝不覆盖手改）。 */
+  explicitChoice?: boolean
+}): boolean {
+  if (input.draftEmpty) return true
+  if (!input.explicitChoice && input.userEdited) return false
+  const prev = input.lastDraftedMode === null ? null : canonicalCopyMode(input.lastDraftedMode)
+  const cur = canonicalCopyMode(input.currentMode)
+  return prev !== cur
+}
+
+/** 选声音屏「保留原片原声」禁用判据（纯函数，含 rewrite/full：修 full 按钮可点却选不中的假按钮 bug；无口播不误禁）。 */
+export function voiceKeepOriginalDisabled(c: WizardChanges, copyEdited: boolean, copyChoice: CopyChoice, source?: SourceFacts): boolean {
+  if (!sourceHasSpeech((source ?? DEFAULT_SOURCE_FACTS).audioKind)) return false
+  return copyMustChange(c, copyEdited, source) || copyChoice === 'rewrite' || copyChoice === 'full'
+}

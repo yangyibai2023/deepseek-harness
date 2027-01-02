@@ -85,3 +85,52 @@ describe('下版安装包前端壳 4 处收口（契约对齐修复）', () => {
     expect(buildWardrobeParamInstruction(true, 'face_only')).toContain('不换服装')
   })
 })
+
+describe('2027-01-02 复刻向导文案底稿切换与声音禁用纯逻辑（一屏一题 + 选完自动前进安全交接）', () => {
+  const canonical = (wf as unknown as Record<string, unknown>).canonicalCopyMode as
+    | ((mode: string) => string)
+    | undefined
+  const shouldRefresh = (wf as unknown as Record<string, unknown>).shouldRefreshDraftOnModeSwitch as
+    | ((input: { draftEmpty: boolean; userEdited: boolean; lastDraftedMode: string | null; currentMode: string; explicitChoice?: boolean }) => boolean)
+    | undefined
+  const voiceDisabled = (wf as unknown as Record<string, unknown>).voiceKeepOriginalDisabled as
+    | ((c: Record<string, unknown>, copyEdited: boolean, copyChoice: string, source?: { audioKind: string; known: boolean }) => boolean)
+    | undefined
+
+  it('canonicalCopyMode：去掉重复按钮后旧快照 keep_product 仍归一到 keep 高亮，不破坏类型枚举', () => {
+    expect(canonical).toBeDefined()
+    expect(canonical!('keep')).toBe('keep')
+    expect(canonical!('keep_product')).toBe('keep')
+    expect(canonical!('rewrite')).toBe('rewrite')
+    expect(canonical!('full')).toBe('full')
+  })
+
+  it('shouldRefreshDraftOnModeSwitch：换底稿来源才重起草；同来源回看绝不重发；手改稿绝不覆盖', () => {
+    expect(shouldRefresh).toBeDefined()
+    // 空框必起草
+    expect(shouldRefresh!({ draftEmpty: true, userEdited: false, lastDraftedMode: 'keep', currentMode: 'keep' })).toBe(true)
+    // 同来源非空回看 → 不重发（O175m/O705 防自动发消息回归）
+    expect(shouldRefresh!({ draftEmpty: false, userEdited: false, lastDraftedMode: 'keep', currentMode: 'keep' })).toBe(false)
+    // 用户退回上一步把 keep 改成 rewrite，草稿非空未手改 → 必须重新起草（修退回不刷新）
+    expect(shouldRefresh!({ draftEmpty: false, userEdited: false, lastDraftedMode: 'keep', currentMode: 'rewrite' })).toBe(true)
+    // 用户手改过框里的字 → 任何自动效果都不覆盖手改（O279）
+    expect(shouldRefresh!({ draftEmpty: false, userEdited: true, lastDraftedMode: 'keep', currentMode: 'rewrite' })).toBe(false)
+    // keep_product 与 keep 同归一来源，不算来源切换
+    expect(shouldRefresh!({ draftEmpty: false, userEdited: false, lastDraftedMode: 'keep_product', currentMode: 'keep' })).toBe(false)
+    // 用户在文案选择屏显式换来源：即使旧框有手改也按新来源取底稿；不传 explicitChoice（被动）仍保护手改
+    expect(shouldRefresh!({ draftEmpty: false, userEdited: true, lastDraftedMode: 'keep', currentMode: 'rewrite', explicitChoice: true })).toBe(true)
+  })
+
+  it('voiceKeepOriginalDisabled：full 与 rewrite 都禁用保留原声（修 full 假按钮），手改禁用，纯 BGM 不误禁用', () => {
+    expect(voiceDisabled).toBeDefined()
+    const base = { product: false, character: false, scene: false, copy: false }
+    const speech = { audioKind: 'speech', known: true }
+    expect(voiceDisabled!(base, false, 'full', speech)).toBe(true)
+    expect(voiceDisabled!(base, false, 'rewrite', speech)).toBe(true)
+    expect(voiceDisabled!(base, false, 'keep', speech)).toBe(false)
+    expect(voiceDisabled!(base, true, 'keep', speech)).toBe(true)
+    expect(voiceDisabled!({ ...base, product: true }, false, 'keep', speech)).toBe(true)
+    // 原片无口播（纯 BGM）→ 永不需要新配音，声音屏本就不出现
+    expect(voiceDisabled!(base, false, 'rewrite', { audioKind: 'bgm_only', known: true })).toBe(false)
+  })
+})

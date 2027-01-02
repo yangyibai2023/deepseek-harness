@@ -24,9 +24,9 @@ import css from './console.module.css'
 import { safeNote, looksTechnical, userFacingFailureMessage, WizardShell, QualityUpgradePanel, VoiceLanguagePicker, voiceLanguageLabel, VoiceRecorderPanel, VIDEO_MORE_RATIOS, isVideoRatio, nearestVideoRatio } from './wizardKit.tsx'
 import {
   buildPixelDispatchBlocks,
-  buildWizardOrder, copyMustChange as flowCopyMustChange, nextNavigable,
+  buildWizardOrder, nextNavigable,
   deriveWizardContract, resolveVoiceChoice, DEFAULT_SOURCE_FACTS,
-  normalizeCharacterMode, resolveCopyEditedFlag, buildWardrobeParamInstruction,
+  normalizeCharacterMode, resolveCopyEditedFlag, canonicalCopyMode, shouldRefreshDraftOnModeSwitch, voiceKeepOriginalDisabled, buildWardrobeParamInstruction,
   applySemanticPlanToChanges, normalizeSemanticPlanLite, semanticLayerLabel,
   semanticPlanCopy, semanticPlanPrefills, matchSemanticCharacterAsset, needsSemanticBackfill,
   type CharacterMode, type SourceFacts, type WizardChanges,
@@ -674,6 +674,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   const [copyDraftLoading, setCopyDraftLoading] = useState(false)
   const [skipCopySaving, setSkipCopySaving] = useState(false)
   const [skipCopyError, setSkipCopyError] = useState('')
+  const [aiRewriteConfirmOpen, setAiRewriteConfirmOpen] = useState(false)
   /* ⭐⭐⭐O279（2026-12-04 用户实测「不管怎么编辑它还是会恢复」）：
    * **用户手动编辑优先标记**。
    *
@@ -2260,7 +2261,8 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
    *     叙事结构、钩子位、句数、节奏保留）+ 要求输出替换清单供用户核对
    *   · 不换产品 → 保持原样（原片就是同款，照抄是对的）
    */
-  const requestCopyDraft = async (rewrite: boolean): Promise<void> => {
+  const requestCopyDraft = async (rewrite: boolean, explicitMode?: 'keep' | 'rewrite' | 'keep_product' | 'full'): Promise<void> => {
+    const effCopyMode = explicitMode ?? copyMode
     if (copyDraftLoading) return
     /* O279：显式向 AI 索取（首次起草 / 点「让 AI 重写一版」）= 这次就是要
      * AI 的版本 → 清除用户编辑标记，允许轮询回写新草案。 */
@@ -2306,7 +2308,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             + '改了哪些品牌/卖点，在对话回复里用一句话告诉用户即可。',
           '5. 若原片里确实看不出品牌名，直接省略品牌词，不要保留原品牌。',
         ]
-        : copyMode === 'full'
+        : effCopyMode === 'full'
           ? [
             '',
             '【本片文案模式：全部重写（用户已明确选择）】只保留叙事骨架（钩子→痛点→卖点→收尾的节拍、句数与每句时长），表达与切入角度全部换新，⛔ 禁止逐句照抄原片台词；未换产品时原品牌名可保留但不照抄原句。',
@@ -2338,7 +2340,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
             : []),
         '- ⛔ 本会话是全新任务：videos/replication/ 下任何**旧**任务目录都与本片无关——'
           + '禁止读旧任务的 copy_draft.txt / scene_manifest.json 来交差；'
-          + '动笔前先用上面的路径核一遍这条视频（ffprobe 时长 + 抽几帧看画面），再逐句还原文案',
+          + (rewrite ? '动笔前先用上面的路径核一遍这条视频（ffprobe 时长 + 抽几帧看画面），再逐句还原文案' : '优先读本片刚完成的拆解台词产物（当前会话对应任务目录的 scene_manifest.json 字幕行或已有转写文本，先用时长核对确认是本片）直接汇总原片逐句原文，不重新抽帧转写；确认读不到已有原文时才用 ffprobe + 抽帧兜底'),
         `- ${rewrite ? '请按原片结构重写一版' : '请输出本片原口播文案'}：同节奏、同句数、同钩子位置；一句一行，不加解释、不加序号`,
         ...swapRules,
         /* ⭐⭐⭐O175cl（1202 全链审计，**P1·链路断开**）：
@@ -2455,6 +2457,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   /* ⭐O705（二次真机修正）：第一版 prevProgressScreenRef 初值为默认 'upload'，hydrate 异步改成 'copyPreview' 时 prev 也是 'upload'，
    * 切会话重挂载仍被误判真前进（实测切回发了第 2 条）。现在只消费 goNext('copyPreview') 设置的一次性 autoCopyArmedRef 授权。 */
   const draftRequestedRef = useRef(false)
+  const lastDraftedModeRef = useRef<'keep' | 'rewrite' | 'keep_product' | 'full' | null>(null)
   useEffect(() => {
     if (progressScreen !== 'copyPreview') return
     if (!autoCopyArmedRef.current) return
@@ -2463,6 +2466,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     if (!hasSpeech || contractView.copy === 'none') return
     if (copyDraft.trim() !== '') return   /* 已有草案（快照恢复/上次取回）→ 不重复索取 */
     draftRequestedRef.current = true
+    lastDraftedModeRef.current = copyMode
     void requestCopyDraft(copyMode === 'rewrite' || copyMode === 'full')
   }, [progressScreen, copyMode, copyDraft, hasSpeech, contractView.copy])
 
@@ -4009,7 +4013,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     return shell(
       <>
         <div className={css.wizTitle}>想改哪些东西？</div>
-        <div className={css.wizSub}>选中的会依次出现一页让你填；不选 = 完全保持原片。</div>
+        <div className={css.wizSub}>勾了哪项就填哪项素材；口播文案和配音后面都会单独给你确认（文案与原声仍可单独调整）。</div>
         {/* ⭐O341（1216 0.6.0）：长视频/多镜非阻断提示——超过 15 秒或镜头多时告知
          * 质量风险与建议（不阻断，用户仍可继续）。判定用拆解得到的原片时长。 */}
         {sourceFacts.known === true && sourceFacts.durationSec > 15 ? (
@@ -4022,6 +4026,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           {item('character', '换人物', '换成你的形象或资产人物')}
           {item('product', '换产品', '把原片里的产品换成你的')}
           {item('scene', '换场景', '换成你的拍摄场景')}
+          {item('copy', '改口播文案', '想改几句台词或自己写口播稿（后面给你原话框直接改）')}
           {/* ⭐O571（1219 用户令）：换场景右侧新增「智能改造」——用一句话描述想改成什么，
            * 系统按拆解结果自动判断换哪些；选中后下方默认展开文本框。 */}
           <button
@@ -4077,20 +4082,21 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
         </div>
         {/* ⭐O309：人/货/场自由组合（7 种），骨架永远不动。文案单独一屏选。 */}
         <div className={css.wizSub} style={{ marginTop: 8 }}>
-          {hasAnyReplacement(changes)
+          {(hasAnyReplacement(changes) || changes.copy)
             ? `已选：${[
               changes.character && `人物（${CHARACTER_MODE_OPTIONS.find(o => o.mode === characterMode)?.title ?? '只换脸'}）`,
               changes.product && '产品',
               changes.scene && '场景',
+              changes.copy && '口播文案',
               ...MORE_LAYER_OPTIONS.filter(o => changes[o.key]).map(o => o.title),
-            ].filter(Boolean).join(' + ')}（原片动作/节奏/镜头保留）`
-            : '不选 = 完全保持原片'}
+            ].filter(Boolean).join(' + ')}`
+            : '未勾选画面改造项（文案与原声仍可单独确认）'}
         </div>
         <div className={css.wizActions}>
           {/* ⭐2026-12-14 用户令「不管换什么都得有声音」：这个按钮原来直接跳 specs，
               会绕开「文案确认 → 选声音」两屏（等于给了一条后门）。
               现在改成**沿步序走**（goNext(firstSubAfterSelect())），保证任何路径都经过声音屏。 */}
-          {ghostBtn('全不选，保持原片', () => {
+          {ghostBtn('清空勾选（不改画面）', () => {
             const next = { product: false, character: false, scene: false, copy: false, characterMode: 'full_person' as CharacterMode,
               accessory: false, props: false, light: false, audio: false, text: false, effect: false, action: false, camera: false }
             setChanges(next)
@@ -4485,7 +4491,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
       ? '描述想要的光线与色调（时间、天气、冷暖、明暗、影棚感）；不填 = 保持原片。'
       : screen === 'action'
         ? '描述想要的动作或情绪表演；不填 = 保持原片动作。像素复刻会尽量保留原片动作骨架，改动幅度越大风险越高。'
-        : '描述想要的景别、机位、运镜或节奏变化；不填 = 保持原片。像素复刻默认锁定原片镜头骨架，建议在「学它的打法」下使用。'
+        : '描述想要的景别、机位或节奏变化；不填 = 保持原片。当前为像素复刻，默认锁定原片镜头骨架，改动幅度建议小。'
     return shell(
       <>
         <div className={css.wizTitle}>{title}</div>
@@ -4639,42 +4645,46 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
   }
 
 
+  /* ⭐2027-01-02：保留一屏一题；去掉重复的 keep_product 按钮渲染（旧快照 keep_product 由 canonicalCopyMode 归一到 keep 高亮），
+   * 三档底稿来源文案不再承诺「最终不许改」；点击选项直接调 goNext 前进到文案预览（不在 useEffect 自动跳，故点返回不弹回）。 */
+  const pickCopyChoice = (mode: 'keep' | 'rewrite' | 'full'): void => {
+    const target = nextAfter('copyChoice')
+    goNext(target) // 沿用 O705：仅 goNext('copyPreview') 会置一次性 autoCopyArmedRef
+    setCopyMode(mode)
+    setAiRewriteConfirmOpen(false)
+    const shouldRequest = hasSpeech && contractView.copy !== 'none' && shouldRefreshDraftOnModeSwitch({
+      draftEmpty: copyDraft.trim() === '',
+      userEdited: copyEdited,
+      lastDraftedMode: lastDraftedModeRef.current,
+      currentMode: mode,
+      explicitChoice: true,
+    })
+    // 消费/取消本次一次性授权：起草已由本点击显式处理（或明确不重起草），避免下方 effect 重复触发。
+    autoCopyArmedRef.current = false
+    if (shouldRequest) {
+      draftRequestedRef.current = true
+      lastDraftedModeRef.current = mode
+      void requestCopyDraft(mode === 'rewrite' || mode === 'full', mode)
+    }
+  }
   if (screen === 'copyChoice') {
-    /* ⭐O451 part2（1216 0.6.0）：文案（怎么写）与声音（谁念）拆成两屏——
-     * 一屏一个决策（UI 规范 §一）。本屏只问「文案怎么处理」。 */
+    const activeCopyMode = canonicalCopyMode(copyMode)
     return shell(
       <>
         <div className={css.wizTitle}>文案怎么处理？</div>
-        <div className={css.wizSub}>换产品时台词必须跟着产品换；没换产品可选保留或重写。</div>
-        {changes.product
-          ? (
-            <div className={css.wizSub} style={{ color: 'var(--dsw-alias-label-secondary, #8a6d3b)' }}>
-              你选择了换产品：原片台词说的是原产品的卖点，必须按新产品重写，「保留原片文案」本次不可用。
-            </div>
-          )
-          : null}
+        <div className={css.wizSub}>这里只选「先给你填哪版底稿」——下一页文案框里随时能改，改没改系统看最后的字判断。点任一选项直接进下一页。</div>
         <div className={css.wizChoices}>
-          <button
-            type="button"
-            className={`${css.wizChoice} ${copyMode === 'keep' && !changes.product ? css.wizChoiceOn : ''}`}
-            disabled={changes.product}
-            style={changes.product ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
-            onClick={() => { if (!changes.product) setCopyMode('keep') }}
-          >
-            <span className={css.wizChoiceTitle}>保留原片文案</span>
-            <span className={css.wizChoiceDesc}>{changes.product ? '换产品时不可用：台词必须跟着产品换' : '只换画面，台词照旧（推荐）'}</span>
+          <button type="button" className={`${css.wizChoice} ${activeCopyMode === 'keep' ? css.wizChoiceOn : ''}`} onClick={() => { pickCopyChoice('keep') }}>
+            <span className={css.wizChoiceTitle}>用原片原话做底稿（可继续修改）</span>
+            <span className={css.wizChoiceDesc}>把原片台词填进框，想改哪句直接改；不改就保持原片与原声</span>
           </button>
-          <button type="button" className={`${css.wizChoice} ${copyMode === 'rewrite' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('rewrite')}>
-            <span className={css.wizChoiceTitle}>按原片结构重写</span>
-            <span className={css.wizChoiceDesc}>钩子保留，卖点按新产品重写（换了产品时用）</span>
+          <button type="button" className={`${css.wizChoice} ${activeCopyMode === 'rewrite' ? css.wizChoiceOn : ''}`} onClick={() => { pickCopyChoice('rewrite') }}>
+            <span className={css.wizChoiceTitle}>AI 按原片钩子结构改写</span>
+            <span className={css.wizChoiceDesc}>保留开头钩子和节奏，换一批说法（需等 AI 起草十几秒）</span>
           </button>
-          <button type="button" className={`${css.wizChoice} ${copyMode === 'keep_product' && !changes.product ? css.wizChoiceOn : ''}`} disabled={changes.product} style={changes.product ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} onClick={() => { if (!changes.product) setCopyMode('keep_product') }}>
-            <span className={css.wizChoiceTitle}>文案不改，保持原样</span>
-            <span className={css.wizChoiceDesc}>{changes.product ? '换产品时不可用：文案必须随新产品重写' : '只换了人或场景时用，等同「保留原片文案」'}</span>
-          </button>
-          <button type="button" className={`${css.wizChoice} ${copyMode === 'full' ? css.wizChoiceOn : ''}`} onClick={() => setCopyMode('full')}>
-            <span className={css.wizChoiceTitle}>全部重写</span>
-            <span className={css.wizChoiceDesc}>叙事骨架照抄，内容全部换新（换方向时用）</span>
+          <button type="button" className={`${css.wizChoice} ${activeCopyMode === 'full' ? css.wizChoiceOn : ''}`} onClick={() => { pickCopyChoice('full') }}>
+            <span className={css.wizChoiceTitle}>AI 换方向重新写一篇</span>
+            <span className={css.wizChoiceDesc}>只保留叙事节拍骨架，内容主题与表达换方向重写（区别于上面的换措辞）</span>
           </button>
         </div>
         <div className={css.wizActions}>
@@ -4688,7 +4698,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
     /* ⭐⭐⭐O280：文案必变的两种情形——换产品（卖点不同必重写）/ 用户选了重写。
      * 此时「保留原片原声」在物理上不成立，硬禁用并给出原因。 */
     /* ⭐O465：手改文案也算「文案必变」——此时「保留原片原声」在物理上不成立。 */
-    const copyMustChange = flowCopyMustChange(changes, copyEdited, sourceFacts) || copyMode === 'rewrite'
+    const copyMustChange = voiceKeepOriginalDisabled(changes, copyEdited, copyMode, sourceFacts)
     /* ⭐O498：界面选中的声音档只认契约收敛结果（无口播永远 keep；文案重写不得 keep）。 */
     const voiceShown = resolveVoiceChoice({
       changes, source: sourceFacts, voiceChoice: voiceMode, copyChoice: copyMode,
@@ -4718,7 +4728,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           </button>
           <button type="button" className={`${css.wizChoice} ${voiceShown === 'ai' ? css.wizChoiceOn : ''}`} onClick={() => { voiceModeTouchedRef.current = true; setVoiceMode('ai') }}>
             <span className={css.wizChoiceTitle}>AI 生成人声</span>
-            <span className={css.wizChoiceDesc}>按定稿文案合成新配音</span>
+            <span className={css.wizChoiceDesc}>按定稿文案合成新配音（默认合成音色，非原片博主声线）</span>
           </button>
           <button type="button" className={`${css.wizChoice} ${voiceShown === 'asset' && !voiceRecordOpen ? css.wizChoiceOn : ''}`} onClick={() => { voiceModeTouchedRef.current = true; setVoiceMode('asset'); setVoiceRecordOpen(false) }}>
             <span className={css.wizChoiceTitle}>用我的资产声音</span>
@@ -4864,7 +4874,18 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
           )
           : null}
         <div className={css.wizActions}>
-          {ghostBtn('让 AI 重写一版', () => { void requestCopyDraft(true) })}
+          {aiRewriteConfirmOpen
+            ? (
+              <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className={css.wizSub} style={{ margin: 0 }}>重新起草会覆盖当前框里的文案，确定吗？</span>
+                {ghostBtn('确认覆盖重写', () => { setAiRewriteConfirmOpen(false); void requestCopyDraft(true) })}
+                {ghostBtn('保留当前稿', () => { setAiRewriteConfirmOpen(false) })}
+              </span>
+            )
+            : ghostBtn('让 AI 重写一版', () => {
+              if (copyDraft.trim() !== '') setAiRewriteConfirmOpen(true)
+              else { void requestCopyDraft(true) }
+            })}
           {/* ⭐1222 实测 + ⭐O700（1226 dev 真人实测换产品纯 BGM 片死循环）：
               文案草案为空/正在生成时，用户既不能点「下一步」也不知道该写什么 → 死在此屏。
               旧写法 !changes.product 使换产品片一旦原片实为纯 BGM（模型如实回空草案），确认键永久灰、
@@ -4882,7 +4903,7 @@ export function ReplicationWizard(props: TemplateWizardProps): ReactNode {
               /* ⭐O465：文案变了（换产品 / 重写 / 手改）⇒ 原声念不了新文案，
                * 进「选声音」前先落成 AI 人声；用户仍可在下一步改选自己的资产声音。
                * ⛔ 不在这里拦住（死锁）；也⛔ 不直接跳到 specs（那会把选声音跳过——本 bug 的形态）。 */
-              if (flowCopyMustChange(changes, copyEdited) && voiceMode === 'keep') setVoiceMode('ai')
+              if (voiceKeepOriginalDisabled(changes, copyEdited, copyMode, sourceFacts) && voiceMode === 'keep') setVoiceMode('ai')
               goNext(nextAfter('copyPreview'))
             },
           )}
